@@ -29,7 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -45,6 +47,9 @@ import io.github.astrapi69.json.JsonStringToObjectExtensions;
 import io.github.astrapi69.mystic.crypt.gnupg.GnuPgHome;
 import io.github.astrapi69.mystic.crypt.gnupg.KeyRingState;
 import io.github.astrapi69.mystic.crypt.gnupg.KeyState;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumKey;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumSecret;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumState;
 import io.github.astrapi69.mystic.crypt.gnupg.RevocationCertificate;
 import io.github.astrapi69.mystic.crypt.gnupg.SecretPart;
 import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome;
@@ -133,6 +138,94 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 		assertEquals(null, keys.get(0).get("expires"));
 		assertTrue(String.valueOf(keys.get(1).get("expires")).matches("\\d{4}-\\d\\d-\\d\\dT.*Z"),
 			keys.toString());
+	}
+
+	/**
+	 * A medium the way lethenon's release-key steps fill it, from this class's home, whose primary
+	 * key is offline: the secret copy holds a stub, the public copy and gpg's revocation
+	 * certificate are there, the owner trust is not
+	 */
+	private static Path aMedium() throws IOException
+	{
+		Path medium = Files.createDirectories(directory.resolve("medium"));
+		String keyId = release.substring(release.length() - 16);
+		Files.write(medium.resolve(keyId + "-secret.asc"), home.exportArmoredSecretKeys(release));
+		Files.write(medium.resolve(keyId + "-public.asc"), home.exportArmoredPublicKey(release));
+		Files.copy(home.directory().resolve("openpgp-revocs.d").resolve(release + ".rev"),
+			medium.resolve(keyId + "-revoke.asc"), StandardCopyOption.REPLACE_EXISTING);
+		return medium;
+	}
+
+	@Test
+	@DisplayName("a medium with owner trust and a key nothing could be read of says so")
+	void readable_aMediumWithOwnerTrustAndAnUnreadableKey()
+	{
+		MediumState medium = new MediumState(Path.of("/media/offline"), true,
+			List.of(new MediumKey("0123456789ABCDEF", "", MediumSecret.UNREADABLE, false,
+				RevocationCertificate.ABSENT, null)));
+
+		String report = ReleaseKeyStatusCommand.readable(medium, LocalDate.of(2026, 11, 28));
+
+		assertTrue(report.contains("1 key(s), owner trust present"), report);
+		assertTrue(report.contains("0123456789ABCDEF  (unreadable)  secret unreadable"), report);
+		assertTrue(report.contains("public copy no "), report);
+		assertTrue(report.contains("revocation certificate absent"), report);
+	}
+
+	@Test
+	@DisplayName("--medium adds what an offline medium holds: a stub, the public copy, a valid revocation certificate, no owner trust")
+	void status_withAMedium_printsWhatItHolds() throws IOException
+	{
+		Path medium = aMedium();
+
+		assertEquals(0, run("release-key", "status", "--home", home.directory().toString(),
+			"--medium", medium.toString()), err);
+
+		assertTrue(out.contains("Offline medium " + medium + ": 1 key(s), owner trust missing"),
+			out);
+		String line = out.lines().filter(each -> each.contains(release))
+			.filter(each -> each.contains("public copy")).findFirst().orElse("");
+		assertTrue(line.contains("secret stub"), out);
+		assertTrue(line.contains("public copy yes"), out);
+		assertTrue(line.contains("revocation certificate valid"), out);
+		assertTrue(line.contains("expires never"), out);
+	}
+
+	@Test
+	@DisplayName("--json carries the medium under media, and an empty array without one")
+	@SuppressWarnings("unchecked")
+	void status_json_carriesTheMedia() throws Exception
+	{
+		Path medium = aMedium();
+		assertEquals(0,
+			run("release-key", "status", "--home", home.directory().toString(), "--json"), err);
+		Map<String, Object> without = JsonStringToObjectExtensions.toObject(out, Map.class);
+		assertEquals(List.of(), without.get("media"));
+
+		assertEquals(0, run("release-key", "status", "--home", home.directory().toString(),
+			"--medium", medium.toString(), "--json"), err);
+		Map<String, Object> with = JsonStringToObjectExtensions.toObject(out, Map.class);
+		List<Map<String, Object>> media = (List<Map<String, Object>>)with.get("media");
+		assertEquals(1, media.size());
+		assertEquals(medium.toString(), media.get(0).get("folder"));
+		assertEquals(false, media.get(0).get("ownerTrust"));
+		Map<String, Object> key = ((List<Map<String, Object>>)media.get(0).get("keys")).get(0);
+		assertEquals(release, key.get("fingerprint"));
+		assertEquals("STUB", key.get("secret"));
+		assertEquals(true, key.get("publicCopy"));
+		assertEquals("VALID", key.get("revocationCertificate"));
+	}
+
+	@Test
+	@DisplayName("a medium that is not there gives the reason, with exit code 2")
+	void status_aMissingMedium_exitsWithTwo()
+	{
+		Path missing = directory.resolve("not-mounted");
+
+		assertEquals(2, run("release-key", "status", "--home", home.directory().toString(),
+			"--medium", missing.toString()));
+
+		assertTrue(err.contains("cannot read the offline medium " + missing), err);
 	}
 
 	@Test

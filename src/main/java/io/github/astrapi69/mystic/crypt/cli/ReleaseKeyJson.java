@@ -34,6 +34,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.github.astrapi69.mystic.crypt.gnupg.KeyRingState;
 import io.github.astrapi69.mystic.crypt.gnupg.KeyState;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumKey;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumState;
 
 /**
  * The JSON form of {@code release-key status}, written with Jackson, which this library already has
@@ -61,6 +63,16 @@ final class ReleaseKeyJson
 	 */
 	static String of(final Path gnuPgHome, final List<KeyRingState> certificates)
 	{
+		return of(gnuPgHome, certificates, List.of());
+	}
+
+	/**
+	 * The status as JSON, with what each offline medium holds under {@code media}, an empty array
+	 * when no medium was given
+	 */
+	static String of(final Path gnuPgHome, final List<KeyRingState> certificates,
+		final List<MediumState> mediumStates)
+	{
 		ObjectNode status = MAPPER.createObjectNode();
 		status.put("home", gnuPgHome.toString());
 		ArrayNode certificateNodes = status.putArray("certificates");
@@ -74,7 +86,26 @@ final class ReleaseKeyJson
 			ArrayNode keyNodes = certificateNode.putArray("keys");
 			certificate.keys().forEach(keyState -> describe(keyNodes.addObject(), keyState));
 		}
+		ArrayNode mediumNodes = status.putArray("media");
+		mediumStates.forEach(medium -> describe(mediumNodes.addObject(), medium));
 		return status.toString();
+	}
+
+	private static void describe(final ObjectNode mediumNode, final MediumState medium)
+	{
+		mediumNode.put("folder", medium.folder().toString());
+		mediumNode.put("ownerTrust", medium.ownerTrust());
+		ArrayNode keyNodes = mediumNode.putArray("keys");
+		for (MediumKey key : medium.keys())
+		{
+			ObjectNode keyNode = keyNodes.addObject();
+			keyNode.put("keyId", key.keyId());
+			keyNode.put("fingerprint", key.fingerprint());
+			keyNode.put("secret", key.secret().name());
+			keyNode.put("publicCopy", key.publicCopy());
+			keyNode.put("revocationCertificate", key.revocationCertificate().name());
+			keyNode.put("expires", instantOf(key.expires()));
+		}
 	}
 
 	private static void describe(final ObjectNode keyNode, final KeyState keyState)

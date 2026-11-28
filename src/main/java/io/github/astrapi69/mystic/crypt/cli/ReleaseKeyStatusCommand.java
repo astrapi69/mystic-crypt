@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -36,6 +37,9 @@ import java.util.concurrent.Callable;
 import io.github.astrapi69.mystic.crypt.gnupg.GnuPgHome;
 import io.github.astrapi69.mystic.crypt.gnupg.KeyRingState;
 import io.github.astrapi69.mystic.crypt.gnupg.KeyState;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumKey;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumState;
+import io.github.astrapi69.mystic.crypt.gnupg.OfflineMedium;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -49,8 +53,9 @@ import picocli.CommandLine.Option;
  */
 @Command(name = "status", mixinStandardHelpOptions = true, //
 	description = "Show the keys of a GnuPG home: use, expiry, whether each secret part is here "
-		+ "or offline, and the revocation certificate. Reads only. Exit codes: 0 read, 1 the "
-		+ "key named with --key is not in the home, 2 the home cannot be read.")
+		+ "or offline, and the revocation certificate; with --medium also what an offline medium "
+		+ "holds of the key. Reads only. Exit codes: 0 read, 1 the key named with --key is not "
+		+ "in the home, 2 the home or a medium cannot be read.")
 public class ReleaseKeyStatusCommand implements Callable<Integer>
 {
 
@@ -75,6 +80,12 @@ public class ReleaseKeyStatusCommand implements Callable<Integer>
 
 	@Option(names = "--json", description = "Print the same facts as JSON, for scripts.")
 	boolean json;
+
+	@Option(names = "--medium", paramLabel = "DIR", description = "Also read an offline medium "
+		+ "the key was copied to: which copies are there, whether the secret copy holds the "
+		+ "primary key or only a stub, and whether the revocation certificate verifies. May be "
+		+ "given more than once.")
+	List<Path> media = new ArrayList<>();
 
 	@Override
 	public Integer call()
@@ -103,10 +114,57 @@ public class ReleaseKeyStatusCommand implements Callable<Integer>
 			}
 			certificates = List.of(found.get());
 		}
+		List<MediumState> mediumStates = new ArrayList<>();
+		for (Path medium : media)
+		{
+			try
+			{
+				mediumStates.add(OfflineMedium.read(medium));
+			}
+			catch (IOException unreadable)
+			{
+				System.err.println(CliSupport.error(
+					"cannot read the offline medium " + medium + ": " + unreadable.getMessage()));
+				return 2;
+			}
+		}
 		System.out.println(json
-			? ReleaseKeyJson.of(gnuPgHome, certificates)
-			: readable(gnuPgHome, certificates, LocalDate.now(ZoneOffset.UTC)));
+			? ReleaseKeyJson.of(gnuPgHome, certificates, mediumStates)
+			: readable(gnuPgHome, certificates, mediumStates, LocalDate.now(ZoneOffset.UTC)));
 		return 0;
+	}
+
+	static String readable(final Path gnuPgHome, final List<KeyRingState> certificates,
+		final List<MediumState> mediumStates, final LocalDate today)
+	{
+		StringBuilder report = new StringBuilder(readable(gnuPgHome, certificates, today));
+		for (MediumState medium : mediumStates)
+		{
+			report.append("\n\n").append(readable(medium, today));
+		}
+		return report.toString();
+	}
+
+	/**
+	 * The lines of one offline medium: per key its long id and fingerprint, what the secret copy
+	 * holds, whether the public copy and a valid revocation certificate are there, and the expiry
+	 */
+	static String readable(final MediumState medium, final LocalDate today)
+	{
+		StringBuilder report = new StringBuilder();
+		report.append("Offline medium ").append(medium.folder()).append(": ")
+			.append(medium.keys().size()).append(" key(s), owner trust ")
+			.append(medium.ownerTrust() ? "present" : "missing");
+		for (MediumKey key : medium.keys())
+		{
+			report.append("\n  ").append(String.format(
+				"%s  %s  secret %-10s  public copy %-3s  revocation certificate %-9s  expires %s",
+				key.keyId(), key.fingerprint().isEmpty() ? "(unreadable)" : key.fingerprint(),
+				key.secret().name().toLowerCase(), key.publicCopy() ? "yes" : "no",
+				key.revocationCertificate().name().toLowerCase().replace('_', ' '),
+				expiryOf(key.expires(), today)));
+		}
+		return report.toString();
 	}
 
 	/**

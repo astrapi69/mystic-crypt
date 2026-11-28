@@ -143,6 +143,17 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 		return run(null, "--armor", "--export", fingerprint);
 	}
 
+	/**
+	 * The secret key ring of the key with the given fingerprint, armored, as {@code gpg --armor
+	 * --export-secret-keys} writes it onto an offline medium: the primary key's secret part, or
+	 * only its stub once the primary key was taken offline
+	 */
+	public byte[] exportArmoredSecretKeys(final String fingerprint) throws IOException
+	{
+		return run((passphrase + "\n").getBytes(StandardCharsets.UTF_8), "--pinentry-mode",
+			"loopback", "--passphrase-fd", "0", "--armor", "--export-secret-keys", fingerprint);
+	}
+
 	/** An armored detached signature over the given bytes, made with the given key */
 	public byte[] detachSign(final String fingerprint, final byte[] content) throws IOException
 	{
