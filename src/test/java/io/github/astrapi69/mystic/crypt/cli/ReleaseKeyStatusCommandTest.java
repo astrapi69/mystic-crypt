@@ -47,6 +47,9 @@ import io.github.astrapi69.json.JsonStringToObjectExtensions;
 import io.github.astrapi69.mystic.crypt.gnupg.GnuPgHome;
 import io.github.astrapi69.mystic.crypt.gnupg.KeyRingState;
 import io.github.astrapi69.mystic.crypt.gnupg.KeyState;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumKey;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumSecret;
+import io.github.astrapi69.mystic.crypt.gnupg.MediumState;
 import io.github.astrapi69.mystic.crypt.gnupg.RevocationCertificate;
 import io.github.astrapi69.mystic.crypt.gnupg.SecretPart;
 import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome;
@@ -151,6 +154,22 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 		Files.copy(home.directory().resolve("openpgp-revocs.d").resolve(release + ".rev"),
 			medium.resolve(keyId + "-revoke.asc"), StandardCopyOption.REPLACE_EXISTING);
 		return medium;
+	}
+
+	@Test
+	@DisplayName("a medium with owner trust and a key nothing could be read of says so")
+	void readable_aMediumWithOwnerTrustAndAnUnreadableKey()
+	{
+		MediumState medium = new MediumState(Path.of("/media/offline"), true,
+			List.of(new MediumKey("0123456789ABCDEF", "", MediumSecret.UNREADABLE, false,
+				RevocationCertificate.ABSENT, null)));
+
+		String report = ReleaseKeyStatusCommand.readable(medium, LocalDate.of(2026, 11, 28));
+
+		assertTrue(report.contains("1 key(s), owner trust present"), report);
+		assertTrue(report.contains("0123456789ABCDEF  (unreadable)  secret unreadable"), report);
+		assertTrue(report.contains("public copy no "), report);
+		assertTrue(report.contains("revocation certificate absent"), report);
 	}
 
 	@Test

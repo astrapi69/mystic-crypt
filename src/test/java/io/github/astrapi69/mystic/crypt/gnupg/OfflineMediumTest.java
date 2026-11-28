@@ -172,6 +172,33 @@ class OfflineMediumTest
 	}
 
 	@Test
+	@DisplayName("an unreadable public copy beside no secret copy still counts as a public copy")
+	void anUnreadablePublicCopy_isPresentButNamesNoFingerprint() throws IOException
+	{
+		Path medium = medium("unreadable-public");
+		write(medium, "public", "not an exported key".getBytes());
+
+		MediumKey key = OfflineMedium.read(medium).keys().get(0);
+
+		assertEquals(MediumSecret.NONE, key.secret());
+		assertTrue(key.publicCopy());
+		assertEquals("", key.fingerprint());
+	}
+
+	@Test
+	@DisplayName("a secret copy larger than any exported key is not read and counts as unreadable")
+	void anOversizedSecretCopy_isUnreadable() throws IOException
+	{
+		Path medium = medium("oversized");
+		write(medium, "secret", new byte[1024 * 1024 + 1]);
+
+		MediumKey key = OfflineMedium.read(medium).keys().get(0);
+
+		assertEquals(MediumSecret.UNREADABLE, key.secret());
+		assertEquals("", key.fingerprint());
+	}
+
+	@Test
 	@DisplayName("a copy that cannot be read at all names no fingerprint and no expiry")
 	void nothingReadable_namesNoFingerprint() throws IOException
 	{
