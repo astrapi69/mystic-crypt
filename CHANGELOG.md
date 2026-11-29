@@ -17,7 +17,9 @@ ADDED:
   Bouncy Castle's readers and never with a passphrase; a medium that cannot be read exits with 2. In the API:
   `gnupg.OfflineMedium.read(folder)` (PR #344, astrapi69/mystic-crypt-ui#642)
 - `MysticCryptCli.answerFailure` is public, so a consumer that builds its own command line around the root command
-  answers an unhandled failure with one `error:` line and exit code 2, as `mystic-crypt` does (#341)
+  answers an unhandled failure with one `error:` line and exit code 2, as `mystic-crypt` does (#341). Its parameters
+  are picocli's `CommandLine` and `CommandLine.ParseResult`, so the module requires `info.picocli` transitively: a
+  consumer module reads picocli through this one
 
 CHANGED:
 
