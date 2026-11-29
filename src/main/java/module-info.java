@@ -23,7 +23,7 @@
  */
 module io.github.astrapisixtynine.mystic.crypt
 {
-	// The following five modules contribute types to the public API of this module (return types,
+	// The following six modules contribute types to the public API of this module (return types,
 	// parameter types, type arguments and supertypes of exported classes), so they have to be
 	// readable by every consumer of this module as well - hence "requires transitive":
 	// com.google.common ........ BiMap in ObfuscatorExtensions / CharacterObfuscator
@@ -31,6 +31,7 @@ module io.github.astrapisixtynine.mystic.crypt
 	// io.github.astrapisixtynine.crypt.data .. CryptModel, ObfuscationOperationRule
 	// io.github.astrapisixtynine.silly.bean .. KeyValuePair in ObfuscatorExtensions
 	// org.bouncycastle.provider .............. JPAKEParticipant in JpakeKeyExchange
+	// info.picocli ........................... CommandLine in MysticCryptCli.answerFailure (#341)
 	requires transitive com.google.common;
 	requires io.github.astrapisixtynine.file.worker;
 	requires transitive io.github.astrapi69.crypt.api;
@@ -48,7 +49,7 @@ module io.github.astrapisixtynine.mystic.crypt
 	// OpenPGP: the GnuPG home reader; no bcpg type is part of this module's API
 	requires org.bouncycastle.pg;
 	// command-line interface
-	requires info.picocli;
+	requires transitive info.picocli;
 	// the --json output of the command line
 	requires com.fasterxml.jackson.databind;
 
