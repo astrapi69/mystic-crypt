@@ -1,6 +1,38 @@
 ## Change log
 ----------------------
 
+Version 13.12
+---------------
+
+A minor release: `release-key status` reads the offline media of a key, `MysticCryptCli.answerFailure` becomes
+public API, and the runtime dependencies move to jobj-core 10.0, crypt-data 13.3.2 and Bouncy Castle 1.87, the last
+with the security fixes its release notes name.
+
+ADDED:
+
+- `release-key status --medium DIR`, given more than once for several media, reads the folder of an offline medium:
+  which of `<keyid>-secret.asc`, `<keyid>-public.asc`, `<keyid>-revoke.asc` and `ownertrust.txt` are there, whether
+  the secret copy holds the primary key's secret part or only a stub, whether the revocation certificate verifies
+  against the primary key, and when the key expires; readable and under `media` in `--json`. It reads only, with
+  Bouncy Castle's readers and never with a passphrase; a medium that cannot be read exits with 2. In the API:
+  `gnupg.OfflineMedium.read(folder)` (PR #344, astrapi69/mystic-crypt-ui#642)
+- `MysticCryptCli.answerFailure` is public, so a consumer that builds its own command line around the root command
+  answers an unhandled failure with one `error:` line and exit code 2, as `mystic-crypt` does (#341)
+
+CHANGED:
+
+- the runtime dependency Bouncy Castle (bcprov, bcpkix, bcpg) is 1.87 instead of 1.86 (#347), with the fixes of
+  CVE-2026-103605 (the PBES1 and PKCS#12 PBE iteration count honoured unbounded) and CVE-2026-103607 (an OpenPGP key
+  merge that discarded a genuine revocation) among the twelve its release notes name. **Note:** its PKCS12 keystore
+  writes with 300,000 PBE iterations (600,000 for the MAC) by default instead of 600,000
+- the runtime dependency crypt-data is 13.3.2 instead of 13.3.1 (#346): its reader of password protected key files in
+  DER form checks the iteration count a file names against one bound before it derives a key
+- the runtime dependency jobj-core is 10.0 instead of 9.1 (#332). jobj-core 10.0 needs Java 25, as this library does,
+  removes twelve types and changes the answers of seven methods (its CHANGELOG, BREAKING CHANGES); mystic-crypt calls
+  `Check.get().notNull`, `notEmpty` and `Argument.notEmpty`, whose signatures are the same, and links against none of
+  the removed types or changed methods. **Note:** a project that gets jobj-core through mystic-crypt and uses one of
+  those types or methods itself reads the BREAKING CHANGES of jobj-core 10.0
+
 Version 13.11.1
 ---------------
 
