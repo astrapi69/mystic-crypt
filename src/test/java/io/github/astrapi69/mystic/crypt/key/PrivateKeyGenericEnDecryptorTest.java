@@ -60,14 +60,6 @@ public class PrivateKeyGenericEnDecryptorTest
 {
 
 	/**
-	 * Test method for {@link PublicKeyGenericEncryptor#encrypt(Serializable)} and the corresponding
-	 * method {@link PrivateKeyGenericDecryptor#decrypt(byte[])} with serializable test object
-	 * {@link Person}
-	 *
-	 * @throws Exception
-	 *             is thrown if any error occurs
-	 */
-	/**
 	 * Builds the generic encryptor/decryptor pair for one constructor variant; the generic method
 	 * keeps the payload type flexible so the Person and the JSON round trip share the variants.
 	 */
@@ -172,13 +164,6 @@ public class PrivateKeyGenericEnDecryptorTest
 		assertEquals(person, genericDecryptor.decrypt(encrypted), variant.description());
 	}
 
-	/**
-	 * Test method for {@link PublicKeyGenericEncryptor#encrypt(Serializable)} and the corresponding
-	 * method {@link PrivateKeyGenericDecryptor#decrypt(byte[])} with json object
-	 *
-	 * @throws Exception
-	 *             is thrown if any error occurs
-	 */
 	/**
 	 * Test method for {@link PublicKeyGenericEncryptor#encrypt(Serializable)} and the corresponding
 	 * method {@link PrivateKeyGenericDecryptor#decrypt(byte[])} with a json payload, over every

@@ -136,8 +136,8 @@ public class GoogleMapsUrlSignerTest
 		assertEquals(expected, GoogleMapsUrlSigner.signRequest("AAECAwQFBgcICQoLDA0ODxAREhM=",
 			"/maps/api/geocode/json", "address=Lethe&client=gme-test"));
 		assertEquals("https://maps.googleapis.com" + expected,
-			GoogleMapsUrlSigner.signRequest(new java.net.URL(
-				"https://maps.googleapis.com/maps/api/geocode/json?address=Lethe&client=gme-test"),
-				"AAECAwQFBgcICQoLDA0ODxAREhM="));
+			GoogleMapsUrlSigner.signRequest(java.net.URI.create(
+				"https://maps.googleapis.com/maps/api/geocode/json?address=Lethe&client=gme-test")
+				.toURL(), "AAECAwQFBgcICQoLDA0ODxAREhM="));
 	}
 }
