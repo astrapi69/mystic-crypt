@@ -492,17 +492,6 @@ public final class PassphraseEnvelope
 	}
 
 	/**
-	 * Refuses the one marker this layout cannot carry, by name.
-	 * <p>
-	 * A file starting with {@link PassphraseCryptor#MAGIC} is a file in that layout, which has a
-	 * version byte where this one has the first byte of the salt. Letting a caller seal under the
-	 * same marker would make the two indistinguishable in one file out of 256, and no reader could
-	 * be written that is right about both
-	 *
-	 * @param magic
-	 *            the marker the caller wants to use
-	 */
-	/**
 	 * Refuses a passphrase that protects nothing before anything is sealed with it: null, which
 	 * {@link PBEKeySpec} would take as the empty passphrase, and the empty one, under which what is
 	 * sealed opens for anybody (#314). Opening stays possible with the empty passphrase, see
@@ -540,6 +529,17 @@ public final class PassphraseEnvelope
 		Objects.requireNonNull(passphrase, NO_PASSPHRASE);
 	}
 
+	/**
+	 * Refuses the one marker this layout cannot carry, by name.
+	 * <p>
+	 * A file starting with {@link PassphraseCryptor#MAGIC} is a file in that layout, which has a
+	 * version byte where this one has the first byte of the salt. Letting a caller seal under the
+	 * same marker would make the two indistinguishable in one file out of 256, and no reader could
+	 * be written that is right about both
+	 *
+	 * @param magic
+	 *            the marker the caller wants to use
+	 */
 	private static void refuseTheReservedMarker(final byte[] magic)
 	{
 		if (Arrays.equals(magic, PassphraseCryptor.MAGIC))

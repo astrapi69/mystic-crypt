@@ -150,11 +150,6 @@ class OperatedObfuscationCommandTest extends AbstractCliTest
 	}
 
 	/**
-	 * The two separators are looked for by position, so the degenerate placements are pinned: a
-	 * rule that starts with the operation separator has no replacement, and one that starts with
-	 * the position separator has no operation name.
-	 */
-	/**
 	 * One malformed rule and the words its message has to contain.
 	 *
 	 * @param rule

@@ -63,7 +63,11 @@ public class GenericObjectDecryptor<R, D> extends AbstractObjectDecryptor<R, D>
 	/** The Constant serialVersionUID. */
 	private static final long serialVersionUID = 1L;
 
-	/** Every class the decrypted object may be made of */
+	/**
+	 * Every class the decrypted object may be made of. Declared as {@link List}, which is not
+	 * {@link java.io.Serializable}, but always a {@link List#copyOf} list, which is
+	 */
+	@SuppressWarnings("serial")
 	private final List<Class<?>> allowedTypes;
 
 	/**

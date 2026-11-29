@@ -302,6 +302,7 @@ public class ObfuscatorExtensionsTest
 	 * variant resolves every operated and every replacement character back to its origin
 	 */
 	@Test
+	@SuppressWarnings("removal")
 	public void disentangle_withListOfRules_recoversTheObfuscatedText()
 	{
 		List<KeyValuePair<Character, ObfuscationOperationRule<Character, Character>>> rules = ListFactory
@@ -645,6 +646,7 @@ public class ObfuscatorExtensionsTest
 	 * a clone - the open design question of #295, pinned here so it is not rediscovered
 	 */
 	@Test
+	@SuppressWarnings("deprecation")
 	public void inverseAndDisentangleImproved_workForPlainHashBiMapsOfIndependentRules()
 	{
 		assertEquals("abc", ObfuscatorExtensions.disentangleImproved(newIndependentRules(), "xyz"));
@@ -746,6 +748,7 @@ public class ObfuscatorExtensionsTest
 	 */
 	@ParameterizedTest
 	@MethodSource("improvedDisentangleCases")
+	@SuppressWarnings("deprecation")
 	public void disentangleImproved_withACloneableBiMap_restoresTheOriginalCharacters(
 		final ImprovedDisentangleCase testCase)
 	{
@@ -762,6 +765,7 @@ public class ObfuscatorExtensionsTest
 	 * disentangling again has to result in the original input
 	 */
 	@Test
+	@SuppressWarnings("deprecation")
 	public void obfuscateWith_thenDisentangleImproved_recoversTheOriginalInput()
 	{
 		BiMap<Character, ObfuscationOperationRule<Character, Character>> rules = new CloneableBiMap(

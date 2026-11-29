@@ -83,13 +83,6 @@ public class FileEncryptDecryptorTest extends AbstractTestCase<String, String>
 	}
 
 	/**
-	 * Test method for the encrpytion with the class {@link FileEncryptor} and decryption with the
-	 * class {@link FileDecryptor} with given constructor files.
-	 *
-	 * @throws Exception
-	 *             is thrown if any error occurs on the execution
-	 */
-	/**
 	 * One constructor-variant case: the encrypt-decrypt-checksum round trip is identical, only how
 	 * encryptor and decryptor are constructed differs.
 	 */
