@@ -175,8 +175,8 @@ public class PBEFileDecryptorTest extends AbstractTestCase<String, String>
 		encryptor = new PBEFileEncryptor(cryptModel, encryptedCnstr, customEncryptedFileExtension,
 			true);
 		File copyOfToEncrypt = new File(toEncrypt.getParent(), "copyOfToEncrypt.txt");
-		boolean copyFileSuccessful = CopyFileExtensions.copyFile(toEncrypt, copyOfToEncrypt);
-		assertTrue(copyFileSuccessful);
+		CopyFileExtensions.copyFile(toEncrypt, copyOfToEncrypt);
+		assertTrue(copyOfToEncrypt.exists());
 		encrypted = encryptor.encrypt(copyOfToEncrypt);
 		assertFalse(copyOfToEncrypt.exists());
 
@@ -185,8 +185,8 @@ public class PBEFileDecryptorTest extends AbstractTestCase<String, String>
 
 		File copyOfToEncrypted = new File(toEncrypt.getParent(),
 			"copyOfEncryptedCnstr" + customEncryptedFileExtension);
-		copyFileSuccessful = CopyFileExtensions.copyFile(toEncrypt, copyOfToEncrypted);
-		assertTrue(copyFileSuccessful);
+		CopyFileExtensions.copyFile(toEncrypt, copyOfToEncrypted);
+		assertTrue(copyOfToEncrypted.exists());
 		decrypted = decryptor.decrypt(copyOfToEncrypted);
 		assertFalse(copyOfToEncrypted.exists());
 		// clean up...
