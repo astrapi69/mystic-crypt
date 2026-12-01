@@ -20,8 +20,8 @@ PIT_FIXTURE := src/test/resources/crypt/test.txt
 
 .PHONY: help build build-fast test clean cli run spotless spotless-java spotless-misc \
 	pitest jacoco-coverage jacoco-report jar javadoc dependencies dependency-updates \
-	version-catalog-format version-catalog-update publish-local publish-central tag-release \
-	install-hooks
+	version-catalog-format version-catalog-update gradle-update publish-local publish-central \
+	tag-release install-hooks
 
 help:
 	@echo "mystic-crypt - make targets"
@@ -47,6 +47,7 @@ help:
 	@echo "  dependency-updates      report newer versions of dependencies and plugins"
 	@echo "  version-catalog-format  sort and format gradle/libs.versions.toml"
 	@echo "  version-catalog-update  write the newer versions into the catalog"
+	@echo "  gradle-update           raise the Gradle wrapper to the newest stable Gradle, checksums checked"
 	@echo ""
 	@echo "  publish-local           install into the local Maven repository"
 	@echo "  publish-central         upload to Maven Central (needs CONFIRM=yes)"
@@ -117,6 +118,12 @@ version-catalog-format:
 
 version-catalog-update:
 	$(GRADLE) versionCatalogUpdate
+
+# Raises the wrapper and nothing else: the wrapper task twice with the published checksum of the
+# distribution, then the wrapper jar and gradle-wrapper.properties checked (scripts/gradle-update.sh
+# says against what). It comes before version-catalog-update, in a pull request of its own.
+gradle-update:
+	JAVA_HOME=$(JAVA_HOME) scripts/gradle-update.sh
 
 publish-local:
 	$(GRADLE) publishToMavenLocal
