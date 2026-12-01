@@ -192,6 +192,24 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 	}
 
 	@Test
+	@DisplayName("a medium whose copies of a key are no exported keys names no fingerprint, and prints the expiry as never")
+	void status_withAMediumOfUnreadableCopies_printsNeverForTheExpiry() throws IOException
+	{
+		Path medium = Files.createDirectories(directory.resolve("medium-of-unreadable-copies"));
+		String keyId = release.substring(release.length() - 16);
+		Files.writeString(medium.resolve(keyId + "-secret.asc"), "not an exported key");
+		Files.writeString(medium.resolve(keyId + "-public.asc"), "not an exported key");
+
+		assertEquals(0, run("release-key", "status", "--home", home.directory().toString(),
+			"--medium", medium.toString()), err);
+
+		String line = out.lines().filter(each -> each.contains("(unreadable)")).findFirst()
+			.orElse("");
+		assertEquals("  " + keyId + "  (unreadable)  secret unreadable  public copy yes  "
+			+ "revocation certificate not valid  expires never", line, out);
+	}
+
+	@Test
 	@DisplayName("--json carries the medium under media, and an empty array without one")
 	@SuppressWarnings("unchecked")
 	void status_json_carriesTheMedia() throws Exception
