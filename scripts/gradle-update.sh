@@ -13,9 +13,12 @@
 #
 # It refuses, and writes nothing, when the service does not answer, when what it names is no final
 # release (a snapshot, a nightly, a release candidate, a broken release) or when a checksum is not 64
-# hex digits. It fails after the two runs when the wrapper jar does not match its published checksum.
+# hex digits. It fails after the two runs when the wrapper jar does not match its published checksum,
+# or when gradle-wrapper.properties does not name the new version and the checksum of its
+# distribution.
 #
-# GRADLE_VERSION_SERVICE names another address for the version service; the test sets it.
+# GRADLE_VERSION_SERVICE names another address for the version service; the test sets it
+# (scripts/gradle_update_test.py).
 
 set -euo pipefail
 
@@ -67,6 +70,13 @@ jar=gradle/wrapper/gradle-wrapper.jar
 written="$(sha256sum "$jar" | cut -d' ' -f1)"
 [ "$written" = "$wrapper_checksum" ] \
   || fail "$jar has sha256 $written, Gradle publishes $wrapper_checksum for $version"
+
+properties=gradle/wrapper/gradle-wrapper.properties
+[ -f "$properties" ] || fail "$properties is missing after the wrapper task"
+grep -qxF "distributionSha256Sum=$checksum" "$properties" \
+  || fail "$properties does not carry distributionSha256Sum=$checksum"
+grep -qE "^distributionUrl=.*/gradle-${version//./\\.}-bin\.zip\$" "$properties" \
+  || fail "$properties does not name gradle-$version-bin.zip"
 
 printf 'gradle-update: Gradle %s, distributionSha256Sum %s, wrapper jar %s as published\n' \
   "$version" "$checksum" "$written"

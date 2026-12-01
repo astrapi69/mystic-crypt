@@ -31,6 +31,10 @@ jobs:
         # v5.0.2 lies in the range of GHSA-chpw-2mqm-95cc (fixed in 6.4.1), which affects only the two-workflow
         # download-and-submit setup; this workflow generates and submits in one job. Do not switch to download-and-submit.
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # the make target gradle-update is a script; its test runs it against a throwaway repository
+      # with a stub for gradlew and a file for Gradle's version service, so it needs no network
+      - name: Test the gradle-update script
+        run: python3 scripts/gradle_update_test.py
       # the project page is checked by page-check.yml on every build of the page, not here: the
       # page follows the release and names the previous one while a pull request is open
       - name: Execute Gradle build
