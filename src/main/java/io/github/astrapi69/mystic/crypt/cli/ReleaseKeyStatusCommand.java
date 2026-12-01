@@ -147,7 +147,9 @@ public class ReleaseKeyStatusCommand implements Callable<Integer>
 
 	/**
 	 * The lines of one offline medium: per key its long id and fingerprint, what the secret copy
-	 * holds, whether the public copy and a valid revocation certificate are there, and the expiry
+	 * holds, whether the public copy and a valid revocation certificate are there, and the expiry.
+	 * A key none of whose copies could be read names no fingerprint, and its expiry is unknown: no
+	 * expiry was read, which is not the same as a key that never expires
 	 */
 	static String readable(final MediumState medium, final LocalDate today)
 	{
@@ -157,12 +159,13 @@ public class ReleaseKeyStatusCommand implements Callable<Integer>
 			.append(medium.ownerTrust() ? "present" : "missing");
 		for (MediumKey key : medium.keys())
 		{
+			boolean nothingRead = key.fingerprint().isEmpty();
 			report.append("\n  ").append(String.format(
 				"%s  %s  secret %-10s  public copy %-3s  revocation certificate %-9s  expires %s",
-				key.keyId(), key.fingerprint().isEmpty() ? "(unreadable)" : key.fingerprint(),
+				key.keyId(), nothingRead ? "(unreadable)" : key.fingerprint(),
 				key.secret().name().toLowerCase(), key.publicCopy() ? "yes" : "no",
 				key.revocationCertificate().name().toLowerCase().replace('_', ' '),
-				expiryOf(key.expires(), today)));
+				nothingRead ? "unknown" : expiryOf(key.expires(), today)));
 		}
 		return report.toString();
 	}

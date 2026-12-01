@@ -170,6 +170,7 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 		assertTrue(report.contains("0123456789ABCDEF  (unreadable)  secret unreadable"), report);
 		assertTrue(report.contains("public copy no "), report);
 		assertTrue(report.contains("revocation certificate absent"), report);
+		assertTrue(report.endsWith("expires unknown"), report);
 	}
 
 	@Test
@@ -192,8 +193,8 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 	}
 
 	@Test
-	@DisplayName("a medium whose copies of a key are no exported keys names no fingerprint, and prints the expiry as never")
-	void status_withAMediumOfUnreadableCopies_printsNeverForTheExpiry() throws IOException
+	@DisplayName("a medium whose copies of a key are no exported keys names no fingerprint, and says its expiry is unknown")
+	void status_withAMediumOfUnreadableCopies_saysTheExpiryIsUnknown() throws IOException
 	{
 		Path medium = Files.createDirectories(directory.resolve("medium-of-unreadable-copies"));
 		String keyId = release.substring(release.length() - 16);
@@ -206,7 +207,7 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 		String line = out.lines().filter(each -> each.contains("(unreadable)")).findFirst()
 			.orElse("");
 		assertEquals("  " + keyId + "  (unreadable)  secret unreadable  public copy yes  "
-			+ "revocation certificate not valid  expires never", line, out);
+			+ "revocation certificate not valid  expires unknown", line, out);
 	}
 
 	@Test

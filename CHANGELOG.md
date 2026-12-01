@@ -1,6 +1,16 @@
 ## Change log
 ----------------------
 
+Version 13.13-SNAPSHOT
+---------------
+
+FIXED:
+
+- `release-key status --medium` ended the line of a key none of whose copies could be read with `expires never`,
+  beside `(unreadable)` in place of the fingerprint. No expiry was read of such a key, so the line now ends with
+  `expires unknown`; a key that was read and has no expiry still says `never`. `--json` is unchanged: `expires` is
+  null for both, and the empty `fingerprint` tells them apart (PR #355, astrapi69/mystic-crypt-ui#642)
+
 Version 13.12
 ---------------
 
