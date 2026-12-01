@@ -71,6 +71,13 @@ Both paths end in the same place: once the fixed release is out, the defect gets
 a published advisory naming the affected versions and the fixed one. The
 advisory follows the release, never precedes it.
 
+For a defect that was handled in private, the release does not describe it
+ahead of the advisory either. Until the advisory is published, the fix carries
+no advisory id and no description of the defect in public: its commit, its pull
+request and the CHANGELOG say one neutral line. The id and the description
+appear first in the advisory, then in the release text and, as the id alone, in
+the CHANGELOG ("Releasing" in the README has the steps).
+
 Published so far:
 
 - [GHSA-87j9-xjf5-f387](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-87j9-xjf5-f387):
