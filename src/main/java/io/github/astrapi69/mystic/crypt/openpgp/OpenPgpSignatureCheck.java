@@ -33,15 +33,19 @@ import java.util.Objects;
  * a file is valid for one of the given keys, and which key made it.
  * <p>
  * Valid means: the file is the one that was signed, by a key of the given set that was bound to its
- * primary key, not expired and not revoked when it signed. For a text signature "the one that was
- * signed" is the same text, whatever its line endings. It does not mean trusted. Whose key that is,
- * and whether to rely on it, is decided by whoever chose the key file.
+ * primary key, not expired and not revoked when it signed. What "the one that was signed" means
+ * depends on the {@link #kind() kind} of the signature: byte for byte for a binary signature, the
+ * same text whatever its line endings for a text signature. It does not mean trusted. Whose key
+ * that is, and whether to rely on it, is decided by whoever chose the key file.
  *
  * @param valid
  *            whether the signature is valid for one of the given keys
  * @param reason
  *            why the signature is not valid, in one sentence without a full stop; empty for a valid
  *            signature
+ * @param kind
+ *            what the signature covers: the bytes of the file, its text without its line endings,
+ *            or no file at all
  * @param primaryKeyFingerprint
  *            the full fingerprint of the signer's primary key in upper case hex; empty when the
  *            signer is none of the given keys
@@ -56,8 +60,9 @@ import java.util.Objects;
  *            the creation time the signature states. For a signature that is not valid it is a
  *            claim of the signature packet and nothing more
  */
-public record OpenPgpSignatureCheck(boolean valid, String reason, String primaryKeyFingerprint,
-	String signingKeyFingerprint, List<String> userIds, Instant created) {
+public record OpenPgpSignatureCheck(boolean valid, String reason, OpenPgpSignatureKind kind,
+	String primaryKeyFingerprint, String signingKeyFingerprint, List<String> userIds,
+	Instant created) {
 
 	/**
 	 * Instantiates a new {@link OpenPgpSignatureCheck}
@@ -66,6 +71,8 @@ public record OpenPgpSignatureCheck(boolean valid, String reason, String primary
 	 *            whether the signature is valid for one of the given keys
 	 * @param reason
 	 *            why it is not valid; empty for a valid signature
+	 * @param kind
+	 *            what the signature covers
 	 * @param primaryKeyFingerprint
 	 *            the fingerprint of the signer's primary key, or empty
 	 * @param signingKeyFingerprint
@@ -77,6 +84,7 @@ public record OpenPgpSignatureCheck(boolean valid, String reason, String primary
 	 */
 	public OpenPgpSignatureCheck {
 		Objects.requireNonNull(reason, "reason");
+		Objects.requireNonNull(kind, "kind");
 		Objects.requireNonNull(primaryKeyFingerprint, "primaryKeyFingerprint");
 		Objects.requireNonNull(signingKeyFingerprint, "signingKeyFingerprint");
 		Objects.requireNonNull(created, "created");

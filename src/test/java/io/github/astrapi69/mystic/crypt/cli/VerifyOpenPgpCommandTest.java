@@ -36,12 +36,15 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
+import org.bouncycastle.bcpg.HashAlgorithmTags;
+import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.astrapi69.mystic.crypt.openpgp.OpenPgpSignatureCheck;
+import io.github.astrapi69.mystic.crypt.openpgp.OpenPgpSignatureKind;
 import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 
 /**
@@ -106,6 +109,30 @@ class VerifyOpenPgpCommandTest extends AbstractCliTest
 	}
 
 	@Test
+	void theLineOfAValidSignature_endsWithItsKind_binaryOrText() throws Exception
+	{
+		String key = file("alice.asc", ThrowawayOpenPgpKeys.publicKeyOf(alice));
+		String release = release(RELEASE);
+		String binary = signatureOfAlice();
+		String text = file("release.bin.text.asc", ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED,
+			PGPSignature.CANONICAL_TEXT_DOCUMENT, HashAlgorithmTags.SHA512, 0));
+
+		int ofBinary = run("verify-openpgp", "--in", release, "--signature", binary, "--key", key);
+		String lineOfBinary = out.strip();
+		int ofText = run("verify-openpgp", "--in", release, "--signature", text, "--key", key);
+		String lineOfText = out.strip();
+
+		assertEquals(0, ofBinary, err);
+		assertTrue(lineOfBinary.endsWith(", created " + SIGNED + ", a binary signature"),
+			lineOfBinary);
+		assertEquals(0, ofText, err);
+		assertTrue(
+			lineOfText.endsWith(
+				", created " + SIGNED + ", a text signature, which does not cover line endings"),
+			lineOfText);
+	}
+
+	@Test
 	void aKeysFile_isReadWithKeys() throws Exception
 	{
 		String keys = "The keys of the project.\n\n" + ThrowawayOpenPgpKeys.publicKeyOf(bob)
@@ -167,7 +194,8 @@ class VerifyOpenPgpCommandTest extends AbstractCliTest
 	@Test
 	void aUserIdWithControlCharacters_isPrintedOnOneLineWithoutThem()
 	{
-		OpenPgpSignatureCheck check = new OpenPgpSignatureCheck(true, "", "AB", "AB",
+		OpenPgpSignatureCheck check = new OpenPgpSignatureCheck(true, "",
+			OpenPgpSignatureKind.BINARY, "AB", "AB",
 			List.of("Mallory\n\u001b[31mvalid: signed by somebody else"), SIGNED);
 
 		String line = VerifyOpenPgpCommand.validLine(check);
@@ -191,10 +219,10 @@ class VerifyOpenPgpCommandTest extends AbstractCliTest
 	@Test
 	void aKeyWithoutAValidUserId_isNamedByItsFingerprintAlone()
 	{
-		OpenPgpSignatureCheck check = new OpenPgpSignatureCheck(true, "", "AB", "CD", List.of(),
-			SIGNED);
+		OpenPgpSignatureCheck check = new OpenPgpSignatureCheck(true, "",
+			OpenPgpSignatureKind.BINARY, "AB", "CD", List.of(), SIGNED);
 
-		assertEquals("valid: signed by AB (subkey CD), created " + SIGNED,
+		assertEquals("valid: signed by AB (subkey CD), created " + SIGNED + ", a binary signature",
 			VerifyOpenPgpCommand.validLine(check));
 	}
 }

@@ -96,7 +96,9 @@ import io.github.astrapi69.throwable.RuntimeExceptionDecorator;
  * an expired or retired key can date a signature into the time that key counted; only a key revoked
  * as compromised counts for nothing whatever time a signature states.</li>
  * <li>A text signature covers the text and not its line endings: a file that differs from the
- * signed one only in its line endings matches it, as it does for gpg.</li>
+ * signed one only in its line endings matches it, as it does for gpg. The answer names the
+ * {@link OpenPgpSignatureCheck#kind() kind} of the signature, so that "valid" is not read as "byte
+ * for byte" where the signature does not say that.</li>
  * <li>A revocation made by another key, a designated revoker, is not taken into account.</li>
  * </ul>
  */
@@ -198,23 +200,23 @@ public final class OpenPgpSignatures
 		throws IOException
 	{
 		Instant created = signature.getCreationTime().toInstant();
-		int type = signature.getSignatureType();
-		if (type != PGPSignature.BINARY_DOCUMENT && type != PGPSignature.CANONICAL_TEXT_DOCUMENT)
+		OpenPgpSignatureKind kind = kindOf(signature);
+		if (kind == OpenPgpSignatureKind.NOT_OVER_A_FILE)
 		{
 			// asked before its maker is looked for: a signature over a key names no maker of a file
 			return new OpenPgpSignatureCheck(false,
 				String.format(
 					"it is not a signature over a file but an OpenPGP signature of type 0x%02X",
-					type),
-				"", "", List.of(), created);
+					signature.getSignatureType()),
+				kind, "", "", List.of(), created);
 		}
 		OpenPGPComponentKey signingKey = givenKeys.signingKeyOf(signature);
 		if (signingKey == null)
 		{
-			return new OpenPgpSignatureCheck(false, givenKeys.whyNoneSigned(signature), "", "",
-				List.of(), created);
+			return new OpenPgpSignatureCheck(false, givenKeys.whyNoneSigned(signature), kind, "",
+				"", List.of(), created);
 		}
-		Signer signer = Signer.of(signingKey, created);
+		Signer signer = Signer.of(signingKey, created, kind);
 		OpenPGPDocumentSignature document = new OpenPGPDocumentSignature(signature, signingKey);
 		List<String> userIdsThen;
 		try
@@ -248,6 +250,16 @@ public final class OpenPgpSignatures
 				.toString(unverifiable.getMessage(), unverifiable.getClass().getSimpleName()));
 		}
 		return signer.judgedNow(document, now, userIdsThen);
+	}
+
+	private static OpenPgpSignatureKind kindOf(final PGPSignature signature)
+	{
+		return switch (signature.getSignatureType())
+		{
+			case PGPSignature.BINARY_DOCUMENT -> OpenPgpSignatureKind.BINARY;
+			case PGPSignature.CANONICAL_TEXT_DOCUMENT -> OpenPgpSignatureKind.TEXT;
+			default -> OpenPgpSignatureKind.NOT_OVER_A_FILE;
+		};
 	}
 
 	private static void update(final PGPSignature signature, final Path file) throws IOException
@@ -564,18 +576,19 @@ public final class OpenPgpSignatures
 
 	/** The key that made a signature, as the answer names it */
 	private record Signer(String primaryKeyFingerprint, String signingKeyFingerprint,
-		List<String> userIds, Instant created) {
+		List<String> userIds, Instant created, OpenPgpSignatureKind kind) {
 
-		static Signer of(final OpenPGPComponentKey signingKey, final Instant created)
+		static Signer of(final OpenPGPComponentKey signingKey, final Instant created,
+			final OpenPgpSignatureKind kind)
 		{
 			OpenPGPCertificate certificate = signingKey.getCertificate();
 			return new Signer(fingerprintOf(certificate.getPrimaryKey()), fingerprintOf(signingKey),
-				namesOf(certificate.getAllUserIds()), created);
+				namesOf(certificate.getAllUserIds()), created, kind);
 		}
 
 		OpenPgpSignatureCheck notValid(final String reason)
 		{
-			return new OpenPgpSignatureCheck(false, reason, primaryKeyFingerprint,
+			return new OpenPgpSignatureCheck(false, reason, kind, primaryKeyFingerprint,
 				signingKeyFingerprint, userIds, created);
 		}
 
@@ -601,8 +614,8 @@ public final class OpenPgpSignatures
 			{
 				return notValid("the signature itself expired on " + expiration.toInstant());
 			}
-			return new OpenPgpSignatureCheck(true, "", primaryKeyFingerprint, signingKeyFingerprint,
-				userIdsThen, created);
+			return new OpenPgpSignatureCheck(true, "", kind, primaryKeyFingerprint,
+				signingKeyFingerprint, userIdsThen, created);
 		}
 	}
 }

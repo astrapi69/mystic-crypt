@@ -127,6 +127,7 @@ class OpenPgpSignaturesTest
 			"the fingerprint of a version 4 key ends with its key ID");
 		assertEquals(List.of(ALICE), check.userIds());
 		assertEquals(SIGNED, check.created());
+		assertEquals(OpenPgpSignatureKind.BINARY, check.kind());
 	}
 
 	@Test
@@ -162,6 +163,8 @@ class OpenPgpSignaturesTest
 			ThrowawayOpenPgpKeys.publicKeyOf(alice));
 
 		assertTrue(check.valid(), check.reason());
+		assertEquals(OpenPgpSignatureKind.TEXT, check.kind(),
+			"the answer says that this valid signature does not cover line endings");
 	}
 
 	@Test
@@ -246,6 +249,8 @@ class OpenPgpSignaturesTest
 		assertEquals("", check.signingKeyFingerprint());
 		assertEquals(List.of(), check.userIds());
 		assertFalse(check.signedBySubkey(), "no given key signed, so no subkey of one did");
+		assertEquals(OpenPgpSignatureKind.BINARY, check.kind(),
+			"the kind is read from the signature, whoever made it");
 	}
 
 	@Test
@@ -520,6 +525,7 @@ class OpenPgpSignaturesTest
 		assertFalse(check.valid());
 		assertTrue(check.reason().contains("not a signature over a file"), check.reason());
 		assertTrue(check.reason().contains("0x02"), check.reason());
+		assertEquals(OpenPgpSignatureKind.NOT_OVER_A_FILE, check.kind());
 	}
 
 	@Test
@@ -720,9 +726,9 @@ class OpenPgpSignaturesTest
 	@Test
 	void anAnswerIsValidWithoutAReason_orNotValidWithOne_neverOtherwise()
 	{
-		assertThrows(IllegalArgumentException.class,
-			() -> new OpenPgpSignatureCheck(true, "a reason", "AB", "AB", List.of(), NOW));
-		assertThrows(IllegalArgumentException.class,
-			() -> new OpenPgpSignatureCheck(false, "", "AB", "AB", List.of(), NOW));
+		assertThrows(IllegalArgumentException.class, () -> new OpenPgpSignatureCheck(true,
+			"a reason", OpenPgpSignatureKind.BINARY, "AB", "AB", List.of(), NOW));
+		assertThrows(IllegalArgumentException.class, () -> new OpenPgpSignatureCheck(false, "",
+			OpenPgpSignatureKind.BINARY, "AB", "AB", List.of(), NOW));
 	}
 }
