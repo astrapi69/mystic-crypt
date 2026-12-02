@@ -295,8 +295,8 @@ What a release consists of, in the order it is run:
    (`./gradlew test --rerun`, then `./gradlew build`). For the fix of a security advisory that is
    not published yet, the entry carries one neutral SECURITY line and nothing else: no advisory
    id and no description of the defect or of its fix, for example "Fixes a security issue; its
-   advisory follows after the release is published." The id and the description appear first in
-   the advisory itself (step 6).
+   advisory follows once this release is on Maven Central." The id and the description appear
+   first in the advisory itself (step 6).
 2. **The docs describe this release**: the command table in this README, the feature list, and
    [docs/CRYPTO_CAPABILITIES.md](docs/CRYPTO_CAPABILITIES.md) show what the release contains, with
    nothing from an earlier cycle left out or added. Checked against `MysticCryptCli`, not from
@@ -313,9 +313,9 @@ What a release consists of, in the order it is run:
    request of its own against that branch, once the artifacts are verified on Central;
    `page-check.yml` checks it on the push to `gh-pages`. Where the release carries a security
    fix, its advisory is published first, as soon as the artifacts are verified. Only then does
-   the release text name the advisory's id, and a pull request of its own adds that id to the
-   neutral line of the CHANGELOG and changes nothing else: the description stays in the
-   advisory.
+   the text of the GitHub release name the advisory's id, and a pull request of its own against
+   `develop` adds that id to the neutral line of the CHANGELOG and changes nothing else: the
+   description stays in the advisory.
 7. **`master` follows the release**: a fast-forward where `master` is an ancestor of the tag
    (`git push origin "RELEASE-X.Y^{}:master"`), otherwise a merge of the tag on `master`, never a
    force push. Afterwards `git diff RELEASE-X.Y master` is empty - `master` is always the latest
@@ -327,14 +327,19 @@ What a release consists of, in the order it is run:
    after it, so that a break shows the day the release appears; each is merged by RL-065, a runtime
    major in a session of its own.
 
-**A security fix on its way to a release.** Until its advisory is published, nothing public says
-that a change is the fix of an advisory, or describes the defect: not the branch name, not the
-commit message, not the title or the body of the pull request, not a test plan and not the
-CHANGELOG beyond the neutral line of step 1 (family rule AG-117). A fix made in an advisory's
-private fork reaches a public branch as one squash commit with a neutral message, because the
-commits of a pull request stay readable after it is merged. This holds for a release cut from a
-hotfix branch in the same way. 13.11.1 is why it is written down: the pull request of its fix and
-its CHANGELOG entry described the fix about two hours before the advisory was published (#337).
+**A security fix on its way to a release.** This is about a defect that is handled in private, in
+a draft advisory. Until that advisory is published, nothing public says that a change is its fix,
+or describes the defect: not the branch name, not the commit message, not the title or the body
+of the pull request, not a test plan and not the CHANGELOG beyond the neutral line of step 1
+(rule AG-117 of the
+[rules this family is developed by](https://github.com/astrapi69/astrapi69/blob/main/rules/core/security.md)).
+A fix made in an advisory's private fork reaches a public branch as one squash commit with a
+neutral message, because the commits of a pull request stay readable after it is merged. A defect
+that is tracked in a public issue, which [SECURITY.md](SECURITY.md) describes for the maintainer's
+own findings, is public already and is not meant here. A patch release cut from a branch of its
+own, as 13.11.1 was from `hotfix/13.11.1`, follows the same steps. 13.11.1 is also why this is
+written down: the pull request of its fix and its CHANGELOG entry described the fix about two
+hours before the advisory was published (#337).
 
 ## Contributing
 

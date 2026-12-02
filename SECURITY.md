@@ -69,14 +69,16 @@ findings from the people running the code.
 
 Both paths end in the same place: once the fixed release is out, the defect gets
 a published advisory naming the affected versions and the fixed one. The
-advisory follows the release, never precedes it.
+advisory follows the release on Maven Central, never precedes it.
 
 For a defect that was handled in private, the release does not describe it
 ahead of the advisory either. Until the advisory is published, the fix carries
-no advisory id and no description of the defect in public: its commit, its pull
-request and the CHANGELOG say one neutral line. The id and the description
-appear first in the advisory, then in the release text and, as the id alone, in
-the CHANGELOG ("Releasing" in the README has the steps).
+no advisory id and no description of the defect in public: its commit and its
+pull request are worded neutrally, and the CHANGELOG carries one neutral line
+for it. The id and the description appear first in the advisory, which is
+published once the artifacts are verified on Maven Central, then in the text of
+the GitHub release and, as the id alone, in the CHANGELOG ("Releasing" in the
+README has the steps).
 
 Published so far:
 
