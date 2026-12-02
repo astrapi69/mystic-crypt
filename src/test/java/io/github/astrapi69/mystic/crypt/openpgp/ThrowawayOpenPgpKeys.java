@@ -216,6 +216,28 @@ public final class ThrowawayOpenPgpKeys
 	}
 
 	/**
+	 * The key with a revocation of its primary key that carries no reason for revocation at all
+	 *
+	 * @param key
+	 *            the key to revoke
+	 * @param revokedAt
+	 *            when the revocation says it was made
+	 * @return the revoked key
+	 */
+	public static OpenPGPKey revokedWithoutAReason(final OpenPGPKey key, final Instant revokedAt)
+		throws PGPException
+	{
+		return API.editKey(key).revokeKey(new SignatureParameters.Callback()
+		{
+			@Override
+			public SignatureParameters apply(final SignatureParameters parameters)
+			{
+				return parameters.setSignatureCreationTime(Date.from(revokedAt));
+			}
+		}).done();
+	}
+
+	/**
 	 * The revocation certificate of a revoked key as gpg writes one: the revocation signature of
 	 * its primary key alone, armored as a public key block
 	 *
