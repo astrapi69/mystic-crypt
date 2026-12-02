@@ -37,6 +37,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.List;
 
 import org.bouncycastle.bcpg.HashAlgorithmTags;
@@ -155,6 +156,44 @@ class OpenPgpSignaturesTest
 	}
 
 	@Test
+	void aBinarySignatureAndABinaryKey_areReadAsTheArmoredOnesAre() throws Exception
+	{
+		Path release = file("release.bin", RELEASE);
+		Path signature = file("release.bin.sig",
+			ThrowawayOpenPgpKeys.withoutArmor(ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED)));
+		Path key = file("alice.gpg",
+			ThrowawayOpenPgpKeys.withoutArmor(ThrowawayOpenPgpKeys.publicKeyOf(alice)));
+
+		OpenPgpSignatureCheck check = OpenPgpSignatures.verifyDetached(release, signature, key,
+			CLOCK);
+
+		assertTrue(check.valid(), check.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice), check.primaryKeyFingerprint());
+	}
+
+	@Test
+	void aSignatureFileOfExactlyTheLargestSize_isRead_andOneByteMoreIsNot() throws Exception
+	{
+		Path release = file("release.bin", RELEASE);
+		Path key = file("keys.asc", ThrowawayOpenPgpKeys.publicKeyOf(alice));
+		byte[] signature = ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED)
+			.getBytes(StandardCharsets.US_ASCII);
+		byte[] largest = new byte[1024 * 1024];
+		Arrays.fill(largest, (byte)'\n');
+		System.arraycopy(signature, 0, largest, 0, signature.length);
+		byte[] oneMore = Arrays.copyOf(largest, largest.length + 1);
+
+		OpenPgpSignatureCheck check = OpenPgpSignatures.verifyDetached(release,
+			file("largest.asc", largest), key, CLOCK);
+		IOException tooLarge = assertThrows(IOException.class, () -> OpenPgpSignatures
+			.verifyDetached(release, file("one-more.asc", oneMore), key, CLOCK));
+
+		assertTrue(check.valid(), check.reason());
+		assertTrue(tooLarge.getMessage().contains("has 1048577 bytes, more than"),
+			tooLarge.getMessage());
+	}
+
+	@Test
 	void aKeysFileWithSeveralKeysAndTextBetweenThem_findsTheSigner() throws Exception
 	{
 		String keys = "This file holds the keys the releases of the project are signed with.\n\n"
@@ -192,9 +231,8 @@ class OpenPgpSignaturesTest
 			ThrowawayOpenPgpKeys.publicKeyOf(bob));
 
 		assertFalse(check.valid());
-		assertTrue(check.reason().contains("none of the given ones"), check.reason());
-		assertTrue(check.reason().contains(ThrowawayOpenPgpKeys.signingKeyIdOf(alice)),
-			check.reason());
+		assertEquals("it was made by a key that is none of the given ones, key ID "
+			+ ThrowawayOpenPgpKeys.signingKeyIdOf(alice), check.reason());
 		assertEquals("", check.primaryKeyFingerprint());
 		assertEquals("", check.signingKeyFingerprint());
 		assertEquals(List.of(), check.userIds());
@@ -248,7 +286,9 @@ class OpenPgpSignaturesTest
 
 		assertTrue(before.valid(), before.reason());
 		assertFalse(after.valid());
-		assertTrue(after.reason().contains("had expired"), after.reason());
+		assertTrue(after.reason().startsWith("the signer's primary key had expired on "),
+			after.reason());
+		assertTrue(after.reason().endsWith(", before the signature was made"), after.reason());
 		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(expired), after.primaryKeyFingerprint());
 	}
 
@@ -264,7 +304,7 @@ class OpenPgpSignaturesTest
 			ThrowawayOpenPgpKeys.publicKeyOf(compromised));
 
 		assertFalse(check.valid());
-		assertTrue(check.reason().contains("revoked"), check.reason());
+		assertEquals("the signer's primary key is revoked", check.reason());
 	}
 
 	@Test
@@ -283,7 +323,7 @@ class OpenPgpSignaturesTest
 
 		assertTrue(before.valid(), before.reason());
 		assertFalse(after.valid());
-		assertTrue(after.reason().contains("revoked"), after.reason());
+		assertEquals("the signer's primary key is revoked", after.reason());
 	}
 
 	@Test
@@ -359,6 +399,19 @@ class OpenPgpSignaturesTest
 		assertFalse(check.valid());
 		assertTrue(check.reason().contains("refused"), check.reason());
 		assertTrue(check.reason().contains("hash algorithm"), check.reason());
+	}
+
+	@Test
+	void aSignatureThatClaimsAnotherAlgorithmThanItsKeyHas_isNotValid() throws Exception
+	{
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.signClaimingToBeRsa(alice, RELEASE, SIGNED),
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertFalse(check.valid());
+		assertTrue(check.reason().startsWith("it cannot be checked with the key it names: "),
+			check.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice), check.primaryKeyFingerprint());
 	}
 
 	@Test
@@ -491,6 +544,31 @@ class OpenPgpSignaturesTest
 			largeSignatureFile.getMessage());
 		assertTrue(aKeyAsSignature.getMessage().endsWith("keys.asc holds no OpenPGP signature"),
 			aKeyAsSignature.getMessage());
+	}
+
+	@Test
+	void aSignatureOrAKeyThatBreaksOffInTheMiddle_cannotBeChecked() throws Exception
+	{
+		Path release = file("release.bin", RELEASE);
+		byte[] signature = ThrowawayOpenPgpKeys
+			.withoutArmor(ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED));
+		byte[] key = ThrowawayOpenPgpKeys.withoutArmor(ThrowawayOpenPgpKeys.publicKeyOf(alice));
+		Path halfASignature = file("half.sig", Arrays.copyOf(signature, signature.length / 2));
+		Path halfAKey = file("half.gpg", Arrays.copyOf(key, key.length / 2));
+		Path wholeSignature = file("whole.sig", signature);
+		Path wholeKey = file("whole.gpg", key);
+
+		IOException brokenSignature = assertThrows(IOException.class,
+			() -> OpenPgpSignatures.verifyDetached(release, halfASignature, wholeKey, CLOCK));
+		IOException brokenKey = assertThrows(IOException.class,
+			() -> OpenPgpSignatures.verifyDetached(release, wholeSignature, halfAKey, CLOCK));
+
+		assertTrue(brokenSignature.getMessage().contains(
+			"half.sig is not a readable OpenPGP " + "signature"), brokenSignature.getMessage());
+		assertTrue(
+			brokenKey.getMessage()
+				.endsWith("half.gpg holds no OpenPGP public key that " + "can be read"),
+			brokenKey.getMessage());
 	}
 
 	@Test

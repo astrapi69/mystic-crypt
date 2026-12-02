@@ -33,10 +33,12 @@ import java.util.Date;
 import java.util.HexFormat;
 import java.util.Iterator;
 
+import org.bouncycastle.bcpg.ArmoredInputStream;
 import org.bouncycastle.bcpg.ArmoredOutputStream;
 import org.bouncycastle.bcpg.BCPGInputStream;
 import org.bouncycastle.bcpg.BCPGOutputStream;
 import org.bouncycastle.bcpg.HashAlgorithmTags;
+import org.bouncycastle.bcpg.PublicKeyAlgorithmTags;
 import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.bcpg.SignaturePacket;
 import org.bouncycastle.bcpg.SignatureSubpacket;
@@ -225,6 +227,23 @@ public final class ThrowawayOpenPgpKeys
 	}
 
 	/**
+	 * The bytes inside an armored key or signature, as a binary key ring or a {@code .sig} file
+	 * holds them
+	 *
+	 * @param armored
+	 *            an armored block
+	 * @return the bytes the armor wraps
+	 */
+	public static byte[] withoutArmor(final String armored) throws IOException
+	{
+		try (ArmoredInputStream in = new ArmoredInputStream(
+			new ByteArrayInputStream(armored.getBytes(StandardCharsets.US_ASCII))))
+		{
+			return in.readAllBytes();
+		}
+	}
+
+	/**
 	 * The full fingerprint of the key's primary key in upper case hex
 	 *
 	 * @param key
@@ -331,16 +350,48 @@ public final class ThrowawayOpenPgpKeys
 			PGPSignature.BINARY_DOCUMENT, HashAlgorithmTags.SHA512, 0, false);
 		// the generator puts the key ID into the unhashed subpackets when nothing names the key;
 		// a signature does not cover that area, so the packet is written again without it
-		SignaturePacket packet = (SignaturePacket)new BCPGInputStream(
+		SignaturePacket packet = packetOf(signature);
+		return armored(new SignaturePacket(packet.getVersion(), packet.getSignatureType(), 0L,
+			packet.getKeyAlgorithm(), packet.getHashAlgorithm(), packet.getHashedSubPackets(),
+			new SignatureSubpacket[0], packet.getFingerPrint(), packet.getSignature()));
+	}
+
+	/**
+	 * An armored detached signature over the data whose packet claims to be an RSA signature,
+	 * whatever key made it: binary, with SHA-512, never expiring
+	 *
+	 * @param key
+	 *            a key that is not an RSA key; its signing subkey signs when it has one, else its
+	 *            primary key
+	 * @param data
+	 *            what is signed
+	 * @param created
+	 *            when the signature says it was made
+	 * @return the armored signature
+	 */
+	public static String signClaimingToBeRsa(final OpenPGPKey key, final byte[] data,
+		final Instant created) throws PGPException, IOException
+	{
+		SignaturePacket packet = packetOf(signature(signingKeyOf(key), data, created,
+			PGPSignature.BINARY_DOCUMENT, HashAlgorithmTags.SHA512, 0, true));
+		return armored(new SignaturePacket(packet.getVersion(), packet.getSignatureType(),
+			packet.getKeyID(), PublicKeyAlgorithmTags.RSA_GENERAL, packet.getHashAlgorithm(),
+			packet.getHashedSubPackets(), packet.getUnhashedSubPackets(), packet.getFingerPrint(),
+			packet.getSignature()));
+	}
+
+	private static SignaturePacket packetOf(final PGPSignature signature) throws IOException
+	{
+		return (SignaturePacket)new BCPGInputStream(
 			new ByteArrayInputStream(signature.getEncoded())).readPacket();
-		SignaturePacket namingNoKey = new SignaturePacket(packet.getVersion(),
-			packet.getSignatureType(), 0L, packet.getKeyAlgorithm(), packet.getHashAlgorithm(),
-			packet.getHashedSubPackets(), new SignatureSubpacket[0], packet.getFingerPrint(),
-			packet.getSignature());
+	}
+
+	private static String armored(final SignaturePacket packet) throws IOException
+	{
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (ArmoredOutputStream armor = new ArmoredOutputStream(bytes))
 		{
-			namingNoKey.encode(new BCPGOutputStream(armor));
+			packet.encode(new BCPGOutputStream(armor));
 		}
 		return bytes.toString(StandardCharsets.US_ASCII);
 	}

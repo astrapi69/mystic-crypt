@@ -27,7 +27,6 @@ package io.github.astrapi69.mystic.crypt.openpgp;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.System.Logger.Level;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -84,8 +83,6 @@ import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
  */
 public final class OpenPgpSignatures
 {
-
-	private static final System.Logger LOGGER = System.getLogger(OpenPgpSignatures.class.getName());
 
 	/** A detached signature is a few hundred bytes; several of them in one file stay far below */
 	private static final long MAXIMUM_SIGNATURE_FILE_SIZE = 1024L * 1024L;
@@ -192,12 +189,12 @@ public final class OpenPgpSignatures
 				List.of(), created);
 		}
 		Signer signer = Signer.of(signingKey, created);
+		OpenPGPDocumentSignature document = new OpenPGPDocumentSignature(signature, signingKey);
 		try
 		{
 			signature.init(implementation.pgpContentVerifierBuilderProvider(),
 				signingKey.getPGPPublicKey());
 			update(signature, file);
-			OpenPGPDocumentSignature document = new OpenPGPDocumentSignature(signature, signingKey);
 			if (!document.verify())
 			{
 				return signer.notValid("it does not match the file: the file is not the one that "
@@ -208,17 +205,20 @@ public final class OpenPgpSignatures
 				return signer
 					.notValid(whyTheKeyDidNotCount(signingKey, signature.getCreationTime()));
 			}
-			return signer.judgedNow(document, now);
 		}
 		catch (PGPSignatureException refused)
 		{
 			return signer.notValid("the signature is refused: " + refused.getMessage());
 		}
-		catch (PGPException unverifiable)
+		catch (PGPException | RuntimeException unverifiable)
 		{
-			return signer.notValid(
-				"it cannot be checked with the key it names: " + unverifiable.getMessage());
+			// a signature that claims another algorithm than its key has, or values no key of
+			// that kind can check, is written by whoever made the file: whatever the
+			// implementation throws on it, the answer is a signature that is not valid
+			return signer.notValid("it cannot be checked with the key it names: " + Objects
+				.toString(unverifiable.getMessage(), unverifiable.getClass().getSimpleName()));
 		}
+		return signer.judgedNow(document, now);
 	}
 
 	private static void update(final PGPSignature signature, final Path file) throws IOException
@@ -373,7 +373,7 @@ public final class OpenPgpSignatures
 		}
 		catch (IOException | RuntimeException notReadable)
 		{
-			LOGGER.log(Level.DEBUG, "a public key block cannot be read", notReadable);
+			// not lost: the caller counts the block, and the answer says how many could not be read
 			return List.of();
 		}
 	}
