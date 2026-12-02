@@ -48,6 +48,7 @@ import org.bouncycastle.openpgp.PGPSignatureList;
 import org.bouncycastle.openpgp.PGPUtil;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
+import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPSignatureChain;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPUserId;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKeyReader;
@@ -246,8 +247,8 @@ public final class OpenPgpSignatures
 			{
 				return name + " is revoked";
 			}
-			Date expiration = key.getKeyExpirationDateAt(at);
-			if (expiration != null && !at.before(expiration))
+			Date expiration = expirationBefore(key, at);
+			if (expiration != null && !key.isBoundAt(at))
 			{
 				return name + " had expired on " + expiration.toInstant()
 					+ ", before the signature was made";
@@ -259,6 +260,45 @@ public final class OpenPgpSignatures
 		}
 		return "the key that signed was not validly bound to the signer's primary key when the "
 			+ "signature was made";
+	}
+
+	/**
+	 * The latest expiration a valid self-signature gives the key that lies at or before the given
+	 * time, or null when none does. It only words an answer the implementation has given: a key
+	 * that is not bound at that time, is not revoked and has such an expiration has expired
+	 */
+	private static Date expirationBefore(final OpenPGPComponentKey key, final Date at)
+	{
+		OpenPGPComponentKey primaryKey = key.getCertificate().getPrimaryKey();
+		Date latest = null;
+		for (OpenPGPSignatureChain selfSignature : key.getSignatureChains().fromOrigin(primaryKey)
+			.getChainsAt(at))
+		{
+			if (!selfSignature.isCertification() || !verifies(selfSignature))
+			{
+				continue;
+			}
+			Date expiration = selfSignature.getSignature().getKeyExpirationTime();
+			if (expiration != null && !at.before(expiration)
+				&& (latest == null || expiration.after(latest)))
+			{
+				latest = expiration;
+			}
+		}
+		return latest;
+	}
+
+	private static boolean verifies(final OpenPGPSignatureChain selfSignature)
+	{
+		try
+		{
+			return selfSignature.isValid();
+		}
+		catch (PGPSignatureException notVerifiable)
+		{
+			// a self-signature that cannot be verified says nothing about the key
+			return false;
+		}
 	}
 
 	private static List<PGPSignature> readSignatures(final Path signature,
