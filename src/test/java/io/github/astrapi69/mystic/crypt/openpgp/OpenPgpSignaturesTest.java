@@ -198,6 +198,39 @@ class OpenPgpSignaturesTest
 		assertEquals("", check.primaryKeyFingerprint());
 		assertEquals("", check.signingKeyFingerprint());
 		assertEquals(List.of(), check.userIds());
+		assertFalse(check.signedBySubkey(), "no given key signed, so no subkey of one did");
+	}
+
+	@Test
+	void aSignatureThatDoesNotNameItsKey_isNotValid() throws Exception
+	{
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.signWithoutNamingTheKey(alice, RELEASE, SIGNED),
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertFalse(check.valid());
+		assertEquals("the signature does not name the key that made it", check.reason());
+		assertEquals("", check.primaryKeyFingerprint());
+	}
+
+	@Test
+	void aKeyFileWithABlockThatCannotBeRead_servesItsOtherKeys_andSaysSoWhenTheSignerIsMissing()
+		throws Exception
+	{
+		String keys = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nbm90IGEga2V5\n=AAAA\n"
+			+ "-----END PGP PUBLIC KEY BLOCK-----\n\n" + ThrowawayOpenPgpKeys.publicKeyOf(bob);
+
+		OpenPgpSignatureCheck ofBob = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(bob, RELEASE, SIGNED), keys);
+		OpenPgpSignatureCheck ofAlice = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED), keys);
+
+		assertTrue(ofBob.valid(), ofBob.reason());
+		assertFalse(ofAlice.valid());
+		assertTrue(
+			ofAlice.reason()
+				.endsWith("; 1 of the public key blocks in the key file could not be read"),
+			ofAlice.reason());
 	}
 
 	@Test
@@ -254,6 +287,68 @@ class OpenPgpSignaturesTest
 	}
 
 	@Test
+	void aSubkeyRevokedAsCompromised_countsForNoSignature_thoughThePrimaryKeyStands()
+		throws Exception
+	{
+		OpenPGPKey key = ThrowawayOpenPgpKeys.withRevokedSigningSubkey(
+			ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE),
+			RevocationReasonTags.KEY_COMPROMISED, NOW.minus(1, ChronoUnit.HOURS));
+
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(key, RELEASE, SIGNED), ThrowawayOpenPgpKeys.publicKeyOf(key));
+
+		assertFalse(check.valid());
+		assertEquals("the subkey that signed is revoked", check.reason());
+		assertTrue(check.signedBySubkey());
+	}
+
+	@Test
+	void aSubkeyThatExpired_countsForWhatItSignedBefore_andNotForWhatItSignedAfter()
+		throws Exception
+	{
+		long tenDays = 10L * 24 * 60 * 60;
+		OpenPGPKey key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE, KEY_MADE,
+			tenDays);
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(key);
+
+		OpenPgpSignatureCheck before = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(key, RELEASE, KEY_MADE.plus(1, ChronoUnit.DAYS)), keys);
+		OpenPgpSignatureCheck after = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(key, RELEASE, SIGNED), keys);
+
+		assertTrue(before.valid(), before.reason());
+		assertFalse(after.valid());
+		assertEquals("the subkey that signed had expired on " + KEY_MADE.plus(10, ChronoUnit.DAYS)
+			+ ", before the signature was made", after.reason());
+	}
+
+	@Test
+	void aSubkeyBoundOnlyAfterTheSignatureWasMade_didNotCountThen() throws Exception
+	{
+		OpenPGPKey key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE,
+			NOW.minus(1, ChronoUnit.HOURS), 0);
+
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(key, RELEASE, SIGNED), ThrowawayOpenPgpKeys.publicKeyOf(key));
+
+		assertFalse(check.valid());
+		assertEquals("the subkey that signed was not validly bound when the signature was made",
+			check.reason());
+	}
+
+	@Test
+	void aSignatureByAKeyThatIsNotMarkedForSigning_isNotValid() throws Exception
+	{
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.signWithPrimaryKey(alice, RELEASE, SIGNED),
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertFalse(check.valid());
+		assertEquals("the key that signed is not marked for signing", check.reason());
+		assertEquals(check.primaryKeyFingerprint(), check.signingKeyFingerprint());
+	}
+
+	@Test
 	void aSignatureWithADigestThePolicyRefuses_isNotValid() throws Exception
 	{
 		String sha1 = ThrowawayOpenPgpKeys.sign(bob, RELEASE, SIGNED, PGPSignature.BINARY_DOCUMENT,
@@ -305,16 +400,54 @@ class OpenPgpSignaturesTest
 	}
 
 	@Test
-	void ofTwoSignaturesInOneFile_theValidOneAnswers() throws Exception
+	void aSignatureThatExpiresLater_isValidUntilThen() throws Exception
 	{
-		String both = ThrowawayOpenPgpKeys.sign(bob, RELEASE, SIGNED)
-			+ ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED);
+		String expiresInNineDays = ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED,
+			PGPSignature.BINARY_DOCUMENT, HashAlgorithmTags.SHA512, 10L * 24 * 60 * 60);
 
-		OpenPgpSignatureCheck check = verify(RELEASE, both,
+		OpenPgpSignatureCheck check = verify(RELEASE, expiresInNineDays,
 			ThrowawayOpenPgpKeys.publicKeyOf(alice));
 
 		assertTrue(check.valid(), check.reason());
-		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice), check.primaryKeyFingerprint());
+	}
+
+	@Test
+	void ofTwoSignaturesInOneFile_theValidOneAnswers() throws Exception
+	{
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(alice);
+		String inOneBlock = ThrowawayOpenPgpKeys.signInOneBlock(bob, alice, RELEASE, SIGNED);
+		String inTwoBlocks = ThrowawayOpenPgpKeys.sign(bob, RELEASE, SIGNED)
+			+ ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED);
+
+		OpenPgpSignatureCheck ofOneBlock = verify(RELEASE, inOneBlock, keys);
+		OpenPgpSignatureCheck ofTwoBlocks = verify(RELEASE, inTwoBlocks, keys);
+
+		assertTrue(ofOneBlock.valid(), ofOneBlock.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice), ofOneBlock.primaryKeyFingerprint());
+		assertTrue(ofTwoBlocks.valid(), ofTwoBlocks.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice),
+			ofTwoBlocks.primaryKeyFingerprint());
+	}
+
+	@Test
+	void ofTwoSignaturesThatAreNotValid_theOneByAGivenKeyAnswers_whereverItStands() throws Exception
+	{
+		byte[] changed = "not the bytes of the release\n".getBytes(StandardCharsets.UTF_8);
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(alice);
+
+		OpenPgpSignatureCheck givenKeySecond = verify(changed,
+			ThrowawayOpenPgpKeys.signInOneBlock(bob, alice, RELEASE, SIGNED), keys);
+		OpenPgpSignatureCheck givenKeyFirst = verify(changed,
+			ThrowawayOpenPgpKeys.signInOneBlock(alice, bob, RELEASE, SIGNED), keys);
+
+		assertFalse(givenKeySecond.valid());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice),
+			givenKeySecond.primaryKeyFingerprint());
+		assertTrue(givenKeySecond.reason().contains("does not match the file"),
+			givenKeySecond.reason());
+		assertFalse(givenKeyFirst.valid());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice),
+			givenKeyFirst.primaryKeyFingerprint());
 	}
 
 	@Test
@@ -334,5 +467,38 @@ class OpenPgpSignaturesTest
 		assertTrue(noSignature.getMessage().contains("release.bin.asc"), noSignature.getMessage());
 		assertTrue(noKey.getMessage().contains("holds no OpenPGP public key"), noKey.getMessage());
 		assertTrue(noFile.getMessage().contains("no-such-file"), noFile.getMessage());
+	}
+
+	@Test
+	void aSignatureFileThatIsMissing_tooLarge_orHoldsAKey_cannotBeChecked() throws Exception
+	{
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(alice);
+		Path release = file("release.bin", RELEASE);
+		Path keyFile = file("keys.asc", keys);
+		Path missing = directory.resolve("no-such-signature.asc");
+		Path tooLarge = file("large.asc", new byte[1024 * 1024 + 1]);
+
+		IOException noSignatureFile = assertThrows(IOException.class,
+			() -> OpenPgpSignatures.verifyDetached(release, missing, keyFile, CLOCK));
+		IOException largeSignatureFile = assertThrows(IOException.class,
+			() -> OpenPgpSignatures.verifyDetached(release, tooLarge, keyFile, CLOCK));
+		IOException aKeyAsSignature = assertThrows(IOException.class,
+			() -> OpenPgpSignatures.verifyDetached(release, keyFile, keyFile, CLOCK));
+
+		assertTrue(noSignatureFile.getMessage().endsWith("no-such-signature.asc is not a file"),
+			noSignatureFile.getMessage());
+		assertTrue(largeSignatureFile.getMessage().contains("has 1048577 bytes, more than"),
+			largeSignatureFile.getMessage());
+		assertTrue(aKeyAsSignature.getMessage().endsWith("keys.asc holds no OpenPGP signature"),
+			aKeyAsSignature.getMessage());
+	}
+
+	@Test
+	void anAnswerIsValidWithoutAReason_orNotValidWithOne_neverOtherwise()
+	{
+		assertThrows(IllegalArgumentException.class,
+			() -> new OpenPgpSignatureCheck(true, "a reason", "AB", "AB", List.of(), NOW));
+		assertThrows(IllegalArgumentException.class,
+			() -> new OpenPgpSignatureCheck(false, "", "AB", "AB", List.of(), NOW));
 	}
 }

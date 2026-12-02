@@ -34,11 +34,16 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.StreamSupport;
 
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPObjectFactory;
@@ -156,9 +161,9 @@ public final class OpenPgpSignatures
 			{
 				return check;
 			}
-			if (answer == null || answer.primaryKeyFingerprint().isEmpty()
-				&& !check.primaryKeyFingerprint().isEmpty())
+			if (answer == null || answer.primaryKeyFingerprint().isEmpty())
 			{
+				// of signatures that are not valid, the first by a given key answers
 				answer = check;
 			}
 		}
@@ -230,16 +235,18 @@ public final class OpenPgpSignatures
 
 	/**
 	 * Puts into words why the implementation did not count the signing key at the given time; the
-	 * verdict itself is the implementation's
+	 * verdict itself is the implementation's. The primary key is asked first: when it does not
+	 * count, no subkey of it does
 	 */
 	private static String whyTheKeyDidNotCount(final OpenPGPComponentKey signingKey, final Date at)
 	{
 		OpenPGPComponentKey primaryKey = signingKey.getCertificate().getPrimaryKey();
-		List<OpenPGPComponentKey> chain = signingKey.isPrimaryKey()
-			? List.of(primaryKey)
-			: List.of(primaryKey, signingKey);
-		for (OpenPGPComponentKey key : chain)
+		for (OpenPGPComponentKey key : List.of(primaryKey, signingKey))
 		{
+			if (key.isBoundAt(at))
+			{
+				continue;
+			}
 			String name = key.isPrimaryKey()
 				? "the signer's primary key"
 				: "the subkey that signed";
@@ -247,58 +254,29 @@ public final class OpenPgpSignatures
 			{
 				return name + " is revoked";
 			}
-			Date expiration = expirationBefore(key, at);
-			if (expiration != null && !key.isBoundAt(at))
-			{
-				return name + " had expired on " + expiration.toInstant()
-					+ ", before the signature was made";
-			}
+			return expirationBefore(key, at)
+				.map(expiration -> name + " had expired on " + expiration.toInstant()
+					+ ", before the signature was made")
+				.orElse(name + " was not validly bound when the signature was made");
 		}
-		if (!signingKey.isSigningKey(at))
-		{
-			return "the key that signed is not marked for signing";
-		}
-		return "the key that signed was not validly bound to the signer's primary key when the "
-			+ "signature was made";
+		// both keys are bound, so what the implementation missed is the use the key is marked for
+		return "the key that signed is not marked for signing";
 	}
 
 	/**
-	 * The latest expiration a valid self-signature gives the key that lies at or before the given
-	 * time, or null when none does. It only words an answer the implementation has given: a key
-	 * that is not bound at that time, is not revoked and has such an expiration has expired
+	 * The latest expiration at or before the given time that a self-signature in effect then gives
+	 * the key. It only words an answer the implementation has given: a key that is not bound at
+	 * that time, is not revoked and has such an expiration has expired
 	 */
-	private static Date expirationBefore(final OpenPGPComponentKey key, final Date at)
+	private static Optional<Date> expirationBefore(final OpenPGPComponentKey key, final Date at)
 	{
 		OpenPGPComponentKey primaryKey = key.getCertificate().getPrimaryKey();
-		Date latest = null;
-		for (OpenPGPSignatureChain selfSignature : key.getSignatureChains().fromOrigin(primaryKey)
-			.getChainsAt(at))
-		{
-			if (!selfSignature.isCertification() || !verifies(selfSignature))
-			{
-				continue;
-			}
-			Date expiration = selfSignature.getSignature().getKeyExpirationTime();
-			if (expiration != null && !at.before(expiration)
-				&& (latest == null || expiration.after(latest)))
-			{
-				latest = expiration;
-			}
-		}
-		return latest;
-	}
-
-	private static boolean verifies(final OpenPGPSignatureChain selfSignature)
-	{
-		try
-		{
-			return selfSignature.isValid();
-		}
-		catch (PGPSignatureException notVerifiable)
-		{
-			// a self-signature that cannot be verified says nothing about the key
-			return false;
-		}
+		Iterable<OpenPGPSignatureChain> selfSignatures = key.getSignatureChains()
+			.fromOrigin(primaryKey).getChainsAt(at).getCertifications();
+		return StreamSupport.stream(selfSignatures.spliterator(), false)
+			.map(selfSignature -> selfSignature.getSignature().getKeyExpirationTime())
+			.filter(Objects::nonNull).filter(Predicate.not(at::before))
+			.max(Comparator.naturalOrder());
 	}
 
 	private static List<PGPSignature> readSignatures(final Path signature,
@@ -344,13 +322,11 @@ public final class OpenPgpSignatures
 			for (Object object = objects.nextObject(); object != null; object = objects
 				.nextObject())
 			{
+				// the factory hands out the signature packets of a block as one list; anything
+				// else in the block, a key for example, is no signature
 				if (object instanceof PGPSignatureList list)
 				{
 					list.forEach(signatures::add);
-				}
-				else if (object instanceof PGPSignature single)
-				{
-					signatures.add(single);
 				}
 			}
 		}
@@ -372,24 +348,34 @@ public final class OpenPgpSignatures
 		int unreadable = 0;
 		for (byte[] block : blocks)
 		{
-			try
-			{
-				certificates.addAll(reader.parseCertificates(block));
-			}
-			catch (IOException | RuntimeException notReadable)
-			{
-				// a KEYS file collects keys of two decades; one the implementation cannot read
-				// must not hide the others. It is counted, and the answer names the count
-				unreadable++;
-				LOGGER.log(Level.DEBUG, "a public key block of " + keys + " cannot be read",
-					notReadable);
-			}
+			List<OpenPGPCertificate> read = certificatesIn(block, reader);
+			certificates.addAll(read);
+			unreadable += read.isEmpty() ? 1 : 0;
 		}
 		if (certificates.isEmpty())
 		{
 			throw new IOException(keys + " holds no OpenPGP public key that can be read");
 		}
 		return new GivenKeys(certificates, unreadable);
+	}
+
+	/**
+	 * The public keys of one block, none when it cannot be read: a KEYS file collects keys of two
+	 * decades, and one the implementation cannot read must not hide the others. The caller counts
+	 * such a block, and the answer names the count
+	 */
+	private static List<OpenPGPCertificate> certificatesIn(final byte[] block,
+		final OpenPGPKeyReader reader)
+	{
+		try
+		{
+			return reader.parseCertificates(block);
+		}
+		catch (IOException | RuntimeException notReadable)
+		{
+			LOGGER.log(Level.DEBUG, "a public key block cannot be read", notReadable);
+			return List.of();
+		}
 	}
 
 	/** Every armored block of the given kind in the content, each read on its own */
@@ -430,13 +416,12 @@ public final class OpenPgpSignatures
 	/** The public keys the caller named, and how many blocks of the file could not be read */
 	private record GivenKeys(List<OpenPGPCertificate> certificates, int unreadableBlocks) {
 
-		/** The key of the given set that the signature names as its maker, or null */
+		/**
+		 * The key of the given set that the signature names as its maker, or null: also for a
+		 * signature that names no key at all, which matches none
+		 */
 		OpenPGPComponentKey signingKeyOf(final PGPSignature signature)
 		{
-			if (signature.getKeyIdentifiers().isEmpty())
-			{
-				return null;
-			}
 			for (OpenPGPCertificate certificate : certificates)
 			{
 				OpenPGPComponentKey signingKey = certificate.getSigningKeyFor(signature);
@@ -460,7 +445,7 @@ public final class OpenPgpSignatures
 			return unreadableBlocks == 0
 				? reason
 				: reason + "; " + unreadableBlocks
-					+ " public key blocks of the key file could not be read";
+					+ " of the public key blocks in the key file could not be read";
 		}
 	}
 

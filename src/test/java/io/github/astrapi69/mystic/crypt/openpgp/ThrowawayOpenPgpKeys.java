@@ -24,6 +24,7 @@
  */
 package io.github.astrapi69.mystic.crypt.openpgp;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -33,8 +34,12 @@ import java.util.HexFormat;
 import java.util.Iterator;
 
 import org.bouncycastle.bcpg.ArmoredOutputStream;
+import org.bouncycastle.bcpg.BCPGInputStream;
+import org.bouncycastle.bcpg.BCPGOutputStream;
 import org.bouncycastle.bcpg.HashAlgorithmTags;
 import org.bouncycastle.bcpg.PublicKeyPacket;
+import org.bouncycastle.bcpg.SignaturePacket;
+import org.bouncycastle.bcpg.SignatureSubpacket;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPSecretKey;
@@ -43,6 +48,7 @@ import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.PGPSignatureGenerator;
 import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPApi;
+import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.api.SignatureParameters;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
@@ -132,6 +138,81 @@ public final class ThrowawayOpenPgpKeys
 	}
 
 	/**
+	 * A key as {@link #ed25519WithSigningSubkey(String, Instant)} makes it, whose signing subkey is
+	 * bound to the primary key by a signature of the given time and expires as given
+	 *
+	 * @param userId
+	 *            the user ID of the key
+	 * @param created
+	 *            when the primary key and the subkey say they were made
+	 * @param subkeyBound
+	 *            when the binding signature of the subkey says it was made
+	 * @param subkeyExpiresAfterSeconds
+	 *            how long after its creation the subkey expires; 0 for never
+	 * @return the key with its secret parts
+	 */
+	public static OpenPGPKey ed25519WithSigningSubkey(final String userId, final Instant created,
+		final Instant subkeyBound, final long subkeyExpiresAfterSeconds) throws PGPException
+	{
+		SignatureParameters.Callback binding = new SignatureParameters.Callback()
+		{
+			@Override
+			public SignatureParameters apply(final SignatureParameters parameters)
+			{
+				return parameters.setSignatureCreationTime(Date.from(subkeyBound))
+					.setHashedSubpacketsFunction(subpackets -> {
+						subpackets.setKeyExpirationTime(false, subkeyExpiresAfterSeconds);
+						return subpackets;
+					});
+			}
+		};
+		SignatureParameters.Callback backSignature = new SignatureParameters.Callback()
+		{
+			@Override
+			public SignatureParameters apply(final SignatureParameters parameters)
+			{
+				return parameters.setSignatureCreationTime(Date.from(subkeyBound));
+			}
+		};
+		return API.generateKey(PublicKeyPacket.VERSION_4, Date.from(created))
+			.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair())
+			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair(), binding,
+				backSignature)
+			.addUserId(userId).build();
+	}
+
+	/**
+	 * The key with a revocation of its signing subkey, its primary key untouched
+	 *
+	 * @param key
+	 *            a key with a signing subkey
+	 * @param reason
+	 *            the reason for revocation, one of
+	 *            {@link org.bouncycastle.bcpg.sig.RevocationReasonTags}
+	 * @param revokedAt
+	 *            when the revocation says it was made
+	 * @return the key with the revoked subkey
+	 */
+	public static OpenPGPKey withRevokedSigningSubkey(final OpenPGPKey key, final byte reason,
+		final Instant revokedAt) throws PGPException
+	{
+		OpenPGPCertificate.OpenPGPComponentKey subkey = key
+			.getKey(signingKeyOf(key).getPublicKey().getKeyIdentifier());
+		return API.editKey(key).revokeComponentKey(subkey, new SignatureParameters.Callback()
+		{
+			@Override
+			public SignatureParameters apply(final SignatureParameters parameters)
+			{
+				return parameters.setSignatureCreationTime(Date.from(revokedAt))
+					.setHashedSubpacketsFunction(subpackets -> {
+						subpackets.setRevocationReason(false, reason, "");
+						return subpackets;
+					});
+			}
+		}).done();
+	}
+
+	/**
 	 * The public part of the key, armored, as a key file holds it
 	 *
 	 * @param key
@@ -207,24 +288,111 @@ public final class ThrowawayOpenPgpKeys
 		final int signatureType, final int hashAlgorithm, final long expiresAfterSeconds)
 		throws PGPException, IOException
 	{
-		PGPSecretKey secretKey = signingKeyOf(key);
+		return armored(signature(signingKeyOf(key), data, created, signatureType, hashAlgorithm,
+			expiresAfterSeconds, true));
+	}
+
+	/**
+	 * An armored detached signature over the data, made with the primary key also where the key has
+	 * a signing subkey: binary, with SHA-512, never expiring
+	 *
+	 * @param key
+	 *            the key whose primary key signs
+	 * @param data
+	 *            what is signed
+	 * @param created
+	 *            when the signature says it was made
+	 * @return the armored signature
+	 */
+	public static String signWithPrimaryKey(final OpenPGPKey key, final byte[] data,
+		final Instant created) throws PGPException, IOException
+	{
+		return armored(signature(key.getPGPSecretKeyRing().getSecretKey(), data, created,
+			PGPSignature.BINARY_DOCUMENT, HashAlgorithmTags.SHA512, 0, true));
+	}
+
+	/**
+	 * An armored detached signature over the data that carries neither the fingerprint nor the key
+	 * ID of the key that made it: binary, with SHA-512, never expiring
+	 *
+	 * @param key
+	 *            the key to sign with; its signing subkey signs when it has one, else its primary
+	 *            key
+	 * @param data
+	 *            what is signed
+	 * @param created
+	 *            when the signature says it was made
+	 * @return the armored signature
+	 */
+	public static String signWithoutNamingTheKey(final OpenPGPKey key, final byte[] data,
+		final Instant created) throws PGPException, IOException
+	{
+		PGPSignature signature = signature(signingKeyOf(key), data, created,
+			PGPSignature.BINARY_DOCUMENT, HashAlgorithmTags.SHA512, 0, false);
+		// the generator puts the key ID into the unhashed subpackets when nothing names the key;
+		// a signature does not cover that area, so the packet is written again without it
+		SignaturePacket packet = (SignaturePacket)new BCPGInputStream(
+			new ByteArrayInputStream(signature.getEncoded())).readPacket();
+		SignaturePacket namingNoKey = new SignaturePacket(packet.getVersion(),
+			packet.getSignatureType(), 0L, packet.getKeyAlgorithm(), packet.getHashAlgorithm(),
+			packet.getHashedSubPackets(), new SignatureSubpacket[0], packet.getFingerPrint(),
+			packet.getSignature());
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ArmoredOutputStream armor = new ArmoredOutputStream(bytes))
+		{
+			namingNoKey.encode(new BCPGOutputStream(armor));
+		}
+		return bytes.toString(StandardCharsets.US_ASCII);
+	}
+
+	/**
+	 * The detached signatures over the data of both keys in one armored block, as gpg writes the
+	 * signatures of several signers: binary, with SHA-512, never expiring
+	 *
+	 * @param first
+	 *            the key whose signature comes first
+	 * @param second
+	 *            the key whose signature comes second
+	 * @param data
+	 *            what is signed
+	 * @param created
+	 *            when the signatures say they were made
+	 * @return the armored block with the two signatures
+	 */
+	public static String signInOneBlock(final OpenPGPKey first, final OpenPGPKey second,
+		final byte[] data, final Instant created) throws PGPException, IOException
+	{
+		return armored(
+			signature(signingKeyOf(first), data, created, PGPSignature.BINARY_DOCUMENT,
+				HashAlgorithmTags.SHA512, 0, true),
+			signature(signingKeyOf(second), data, created, PGPSignature.BINARY_DOCUMENT,
+				HashAlgorithmTags.SHA512, 0, true));
+	}
+
+	private static PGPSignature signature(final PGPSecretKey secretKey, final byte[] data,
+		final Instant created, final int signatureType, final int hashAlgorithm,
+		final long expiresAfterSeconds, final boolean namingTheKey) throws PGPException
+	{
 		PGPPublicKey publicKey = secretKey.getPublicKey();
 		PGPSignatureGenerator generator = new PGPSignatureGenerator(
 			new BcPGPContentSignerBuilder(publicKey.getAlgorithm(), hashAlgorithm), publicKey);
 		generator.init(signatureType, secretKey.extractPrivateKey(null));
 		PGPSignatureSubpacketGenerator hashed = new PGPSignatureSubpacketGenerator();
 		hashed.setSignatureCreationTime(false, Date.from(created));
-		hashed.setIssuerFingerprint(false, publicKey);
 		if (expiresAfterSeconds > 0)
 		{
 			hashed.setSignatureExpirationTime(false, expiresAfterSeconds);
 		}
-		generator.setHashedSubpackets(hashed.generate());
 		PGPSignatureSubpacketGenerator unhashed = new PGPSignatureSubpacketGenerator();
-		unhashed.setIssuerKeyID(false, publicKey.getKeyID());
+		if (namingTheKey)
+		{
+			hashed.setIssuerFingerprint(false, publicKey);
+			unhashed.setIssuerKeyID(false, publicKey.getKeyID());
+		}
+		generator.setHashedSubpackets(hashed.generate());
 		generator.setUnhashedSubpackets(unhashed.generate());
 		generator.update(data);
-		return armored(generator.generate());
+		return generator.generate();
 	}
 
 	private static PGPSecretKey signingKeyOf(final OpenPGPKey key)
@@ -241,12 +409,15 @@ public final class ThrowawayOpenPgpKeys
 		return ring.getSecretKey();
 	}
 
-	private static String armored(final PGPSignature signature) throws IOException
+	private static String armored(final PGPSignature... signatures) throws IOException
 	{
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (ArmoredOutputStream armor = new ArmoredOutputStream(bytes))
 		{
-			signature.encode(armor);
+			for (PGPSignature signature : signatures)
+			{
+				signature.encode(armor);
+			}
 		}
 		return bytes.toString(StandardCharsets.US_ASCII);
 	}
