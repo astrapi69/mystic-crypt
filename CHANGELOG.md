@@ -58,7 +58,7 @@ FIXED:
   `PassphraseCryptor.decrypt` and `PassphraseFileFormat.open`. A count of 0, a negative count or one above it is
   refused as not this format (`IllegalArgumentException`, exit 2 on the command line), and `seal` refuses to write
   one. Every file a released writer produced records 600 000 and keeps opening. A writer above the bound needs a new
-  format version
+  format version (GHSA-m42j-97pf-6mc7)
 
 Version 13.11
 -------------
