@@ -327,19 +327,17 @@ What a release consists of, in the order it is run:
    after it, so that a break shows the day the release appears; each is merged by RL-065, a runtime
    major in a session of its own.
 
-**A security fix on its way to a release.** This is about a defect that is handled in private, in
-a draft advisory. Until that advisory is published, nothing public says that a change is its fix,
-or describes the defect: not the branch name, not the commit message, not the title or the body
-of the pull request, not a test plan and not the CHANGELOG beyond the neutral line of step 1
-(rule AG-117 of the
+**A security fix on its way to a release.** Until its advisory is published, nothing public says
+that a change is the fix of an advisory, or describes the defect: not the branch name, not the
+commit message, not the title or the body of the pull request, not a test plan and not the
+CHANGELOG beyond the neutral line of step 1 (rules AG-032 and AG-117 of the
 [rules this family is developed by](https://github.com/astrapi69/astrapi69/blob/main/rules/core/security.md)).
-A fix made in an advisory's private fork reaches a public branch as one squash commit with a
-neutral message, because the commits of a pull request stay readable after it is merged. A defect
-that is tracked in a public issue, which [SECURITY.md](SECURITY.md) describes for the maintainer's
-own findings, is public already and is not meant here. A patch release cut from a branch of its
-own, as 13.11.1 was from `hotfix/13.11.1`, follows the same steps. 13.11.1 is also why this is
-written down: the pull request of its fix and its CHANGELOG entry described the fix about two
-hours before the advisory was published (#337).
+This holds whoever found the defect, the maintainer included ([SECURITY.md](SECURITY.md)). A fix
+made in an advisory's private fork reaches a public branch as one squash commit with a neutral
+message, because the commits of a pull request stay readable after it is merged. A patch release
+cut from a branch of its own, as 13.11.1 was from `hotfix/13.11.1`, follows the same steps.
+13.11.1 is also why this is written down: the pull request of its fix and its CHANGELOG entry
+described the fix about two hours before the advisory was published (#337).
 
 ## Contributing
 
