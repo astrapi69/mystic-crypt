@@ -1,0 +1,338 @@
+/*
+ * The MIT License
+ *
+ * Copyright (C) 2015 Asterios Raptis
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+package io.github.astrapi69.mystic.crypt.openpgp;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+
+import org.bouncycastle.bcpg.HashAlgorithmTags;
+import org.bouncycastle.bcpg.sig.RevocationReasonTags;
+import org.bouncycastle.openpgp.PGPSignature;
+import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * {@link OpenPgpSignatures#verifyDetached} against keys and signatures made for the run: what a
+ * valid signature answers, and each way a signature is not valid. The exception is kept for a check
+ * that could not be made.
+ */
+class OpenPgpSignaturesTest
+{
+
+	private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+	private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+
+	private static final Instant KEY_MADE = NOW.minus(30, ChronoUnit.DAYS);
+
+	private static final Instant SIGNED = NOW.minus(1, ChronoUnit.DAYS);
+
+	private static final String ALICE = "Alice <alice@example.org>";
+
+	private static final String BOB = "Bob <bob@example.org>";
+
+	private static final byte[] RELEASE = "the bytes of a release\nin two lines\n"
+		.getBytes(StandardCharsets.UTF_8);
+
+	private static OpenPGPKey alice;
+
+	private static OpenPGPKey bob;
+
+	@TempDir
+	Path directory;
+
+	@BeforeAll
+	static void makeTheKeys() throws Exception
+	{
+		alice = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE);
+		bob = ThrowawayOpenPgpKeys.rsaWithoutSubkey(BOB, KEY_MADE);
+	}
+
+	private Path file(final String name, final byte[] content) throws IOException
+	{
+		return Files.write(directory.resolve(name), content);
+	}
+
+	private Path file(final String name, final String content) throws IOException
+	{
+		return Files.writeString(directory.resolve(name), content);
+	}
+
+	private OpenPgpSignatureCheck verify(final byte[] signed, final String signature,
+		final String keys) throws IOException
+	{
+		return OpenPgpSignatures.verifyDetached(file("release.bin", signed),
+			file("release.bin.asc", signature), file("keys.asc", keys), CLOCK);
+	}
+
+	@Test
+	void aSignatureByASigningSubkey_isValid_andNamesThePrimaryKeyAndTheSubkey() throws Exception
+	{
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED),
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertTrue(check.valid(), check.reason());
+		assertEquals("", check.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice), check.primaryKeyFingerprint());
+		assertTrue(check.signedBySubkey(), "the signing subkey signed, not the primary key");
+		assertTrue(
+			check.signingKeyFingerprint().endsWith(ThrowawayOpenPgpKeys.signingKeyIdOf(alice)),
+			"the fingerprint of a version 4 key ends with its key ID");
+		assertEquals(List.of(ALICE), check.userIds());
+		assertEquals(SIGNED, check.created());
+	}
+
+	@Test
+	void aSignatureByAnRsaPrimaryKey_isValid_andNamesNoSubkey() throws Exception
+	{
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(bob, RELEASE, SIGNED), ThrowawayOpenPgpKeys.publicKeyOf(bob));
+
+		assertTrue(check.valid(), check.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(bob), check.primaryKeyFingerprint());
+		assertEquals(check.primaryKeyFingerprint(), check.signingKeyFingerprint());
+		assertFalse(check.signedBySubkey());
+		assertEquals(List.of(BOB), check.userIds());
+	}
+
+	@Test
+	void theSystemClockJudgesWhenNoClockIsGiven() throws Exception
+	{
+		OpenPgpSignatureCheck check = OpenPgpSignatures.verifyDetached(file("release.bin", RELEASE),
+			file("release.bin.asc", ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED)),
+			file("keys.asc", ThrowawayOpenPgpKeys.publicKeyOf(alice)));
+
+		assertTrue(check.valid(), check.reason());
+	}
+
+	@Test
+	void aTextSignature_isValidOverTheFileItWasMadeOver() throws Exception
+	{
+		String signature = ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED,
+			PGPSignature.CANONICAL_TEXT_DOCUMENT, HashAlgorithmTags.SHA256, 0);
+
+		OpenPgpSignatureCheck check = verify(RELEASE, signature,
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertTrue(check.valid(), check.reason());
+	}
+
+	@Test
+	void aKeysFileWithSeveralKeysAndTextBetweenThem_findsTheSigner() throws Exception
+	{
+		String keys = "This file holds the keys the releases of the project are signed with.\n\n"
+			+ "pub   rsa3072 2026-01-01 [SC]\nuid   " + BOB + "\n\n"
+			+ ThrowawayOpenPgpKeys.publicKeyOf(bob) + "\npub   ed25519 2026-01-01 [C]\nuid   "
+			+ ALICE + "\n\n" + ThrowawayOpenPgpKeys.publicKeyOf(alice) + "\nthe end of the file\n";
+
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED), keys);
+
+		assertTrue(check.valid(), check.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice), check.primaryKeyFingerprint());
+	}
+
+	@Test
+	void aFileThatWasChanged_isNotValid_andStillNamesTheKeyOfTheSignature() throws Exception
+	{
+		byte[] changed = "the bytes of a release\nin two lines, one of them changed\n"
+			.getBytes(StandardCharsets.UTF_8);
+
+		OpenPgpSignatureCheck check = verify(changed,
+			ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED),
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertFalse(check.valid());
+		assertTrue(check.reason().contains("does not match the file"), check.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice), check.primaryKeyFingerprint());
+	}
+
+	@Test
+	void aSignatureByAKeyThatIsNotGiven_isNotValid_andNamesItsKeyId() throws Exception
+	{
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED),
+			ThrowawayOpenPgpKeys.publicKeyOf(bob));
+
+		assertFalse(check.valid());
+		assertTrue(check.reason().contains("none of the given ones"), check.reason());
+		assertTrue(check.reason().contains(ThrowawayOpenPgpKeys.signingKeyIdOf(alice)),
+			check.reason());
+		assertEquals("", check.primaryKeyFingerprint());
+		assertEquals("", check.signingKeyFingerprint());
+		assertEquals(List.of(), check.userIds());
+	}
+
+	@Test
+	void aKeyThatExpired_countsForWhatItSignedBefore_andNotForWhatItSignedAfter() throws Exception
+	{
+		// Bouncy Castle lets the key expire five years after it was made: one year ago
+		OpenPGPKey expired = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE,
+			NOW.minus(6 * 365, ChronoUnit.DAYS));
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(expired);
+
+		OpenPgpSignatureCheck before = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(expired, RELEASE, NOW.minus(2 * 365, ChronoUnit.DAYS)), keys);
+		OpenPgpSignatureCheck after = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(expired, RELEASE, SIGNED), keys);
+
+		assertTrue(before.valid(), before.reason());
+		assertFalse(after.valid());
+		assertTrue(after.reason().contains("had expired"), after.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(expired), after.primaryKeyFingerprint());
+	}
+
+	@Test
+	void aKeyRevokedAsCompromised_countsForNoSignature_notEvenOneMadeBefore() throws Exception
+	{
+		OpenPGPKey compromised = ThrowawayOpenPgpKeys.revoked(
+			ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE),
+			RevocationReasonTags.KEY_COMPROMISED, NOW.minus(1, ChronoUnit.HOURS));
+
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(compromised, RELEASE, SIGNED),
+			ThrowawayOpenPgpKeys.publicKeyOf(compromised));
+
+		assertFalse(check.valid());
+		assertTrue(check.reason().contains("revoked"), check.reason());
+	}
+
+	@Test
+	void aKeyThatWasRetired_countsForWhatItSignedBefore_andNotForWhatItSignedAfter()
+		throws Exception
+	{
+		OpenPGPKey retired = ThrowawayOpenPgpKeys.revoked(
+			ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE),
+			RevocationReasonTags.KEY_RETIRED, NOW.minus(1, ChronoUnit.HOURS));
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(retired);
+
+		OpenPgpSignatureCheck before = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(retired, RELEASE, SIGNED), keys);
+		OpenPgpSignatureCheck after = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(retired, RELEASE, NOW.minus(1, ChronoUnit.MINUTES)), keys);
+
+		assertTrue(before.valid(), before.reason());
+		assertFalse(after.valid());
+		assertTrue(after.reason().contains("revoked"), after.reason());
+	}
+
+	@Test
+	void aSignatureWithADigestThePolicyRefuses_isNotValid() throws Exception
+	{
+		String sha1 = ThrowawayOpenPgpKeys.sign(bob, RELEASE, SIGNED, PGPSignature.BINARY_DOCUMENT,
+			HashAlgorithmTags.SHA1, 0);
+
+		OpenPgpSignatureCheck check = verify(RELEASE, sha1, ThrowawayOpenPgpKeys.publicKeyOf(bob));
+
+		assertFalse(check.valid());
+		assertTrue(check.reason().contains("refused"), check.reason());
+		assertTrue(check.reason().contains("hash algorithm"), check.reason());
+	}
+
+	@Test
+	void aSignatureThatIsNotOverAFile_isNotValid() throws Exception
+	{
+		String standalone = ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED,
+			PGPSignature.STAND_ALONE, HashAlgorithmTags.SHA512, 0);
+
+		OpenPgpSignatureCheck check = verify(RELEASE, standalone,
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertFalse(check.valid());
+		assertTrue(check.reason().contains("not a signature over a file"), check.reason());
+		assertTrue(check.reason().contains("0x02"), check.reason());
+	}
+
+	@Test
+	void aSignatureDatedInTheFuture_isNotValid() throws Exception
+	{
+		OpenPgpSignatureCheck check = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(alice, RELEASE, NOW.plus(1, ChronoUnit.DAYS)),
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertFalse(check.valid());
+		assertTrue(check.reason().contains("dated in the future"), check.reason());
+	}
+
+	@Test
+	void aSignatureThatExpiredItself_isNotValid() throws Exception
+	{
+		String expired = ThrowawayOpenPgpKeys.sign(alice, RELEASE, NOW.minus(2, ChronoUnit.DAYS),
+			PGPSignature.BINARY_DOCUMENT, HashAlgorithmTags.SHA512, 3600);
+
+		OpenPgpSignatureCheck check = verify(RELEASE, expired,
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertFalse(check.valid());
+		assertTrue(check.reason().contains("the signature itself expired"), check.reason());
+	}
+
+	@Test
+	void ofTwoSignaturesInOneFile_theValidOneAnswers() throws Exception
+	{
+		String both = ThrowawayOpenPgpKeys.sign(bob, RELEASE, SIGNED)
+			+ ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED);
+
+		OpenPgpSignatureCheck check = verify(RELEASE, both,
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertTrue(check.valid(), check.reason());
+		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(alice), check.primaryKeyFingerprint());
+	}
+
+	@Test
+	void whatCannotBeChecked_isAnException_neverASignatureThatIsNotValid() throws Exception
+	{
+		String signature = ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED);
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(alice);
+		Path missing = directory.resolve("no-such-file");
+
+		IOException noSignature = assertThrows(IOException.class,
+			() -> verify(RELEASE, "this is no signature\n", keys));
+		IOException noKey = assertThrows(IOException.class,
+			() -> verify(RELEASE, signature, "this is no key\n"));
+		IOException noFile = assertThrows(IOException.class, () -> OpenPgpSignatures
+			.verifyDetached(missing, file("s.asc", signature), file("k.asc", keys), CLOCK));
+
+		assertTrue(noSignature.getMessage().contains("release.bin.asc"), noSignature.getMessage());
+		assertTrue(noKey.getMessage().contains("holds no OpenPGP public key"), noKey.getMessage());
+		assertTrue(noFile.getMessage().contains("no-such-file"), noFile.getMessage());
+	}
+}
