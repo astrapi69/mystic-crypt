@@ -222,7 +222,7 @@ java -jar mystic-crypt-13.12-all.jar --help
 | `keystore` | Manage a PKCS12, JKS or JCEKS key store: list, create, add-keypair, import-cert, export-cert, delete |
 | `sign` | Sign a file or stdin with an Ed25519, ML-DSA, SLH-DSA, RSA, ECDSA or DSA private key (PEM or DER) |
 | `verify-signature` | Verify such a signature; exit code 0 = valid, 1 = invalid, 2 = error |
-| `verify-openpgp` | Verify a detached OpenPGP signature (`<file>.asc`) over a file against a public key (`--key`) or a KEYS file (`--keys`); it says which key signed, not whether to trust it; exit code 0 = valid, 1 = not valid, 2 = error |
+| `verify-openpgp` | Verify a detached OpenPGP signature (`<file>.asc`) over a file against a public key (`--key`) or a KEYS file (`--keys`); it says which key signed and whether the signature is binary or text, not whether to trust the key; exit code 0 = valid, 1 = not valid, 2 = error |
 | `obfuscate` / `disentangle` | Obfuscate text with a substitution map, and recover it |
 | `encrypt` / `decrypt` | Encrypt a file or a text with a passphrase (AES-GCM, PBKDF2-HMAC-SHA256), and decrypt it again; `decrypt` also opens what the file encryption window of mystic-crypt-ui and the released `MCRYPT` layout wrote |
 | `share` | Split a secret into shares and combine them back (Shamir secret sharing) |

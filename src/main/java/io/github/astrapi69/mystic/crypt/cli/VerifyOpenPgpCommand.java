@@ -106,7 +106,8 @@ public class VerifyOpenPgpCommand implements Callable<Integer>
 
 	/**
 	 * The line for a valid signature: the signer's primary key, the subkey when one signed, the
-	 * user IDs of the key and the time the signature was made, in UTC
+	 * user IDs of the key, the time the signature was made, in UTC, and the kind of the signature,
+	 * since a valid text signature does not say that the file is byte for byte the signed one
 	 *
 	 * @param check
 	 *            the answer for a valid signature
@@ -124,7 +125,8 @@ public class VerifyOpenPgpCommand implements Callable<Integer>
 		{
 			line.append(' ').append(printable(String.join(", ", check.userIds())));
 		}
-		return line.append(", created ").append(check.created()).toString();
+		return line.append(", created ").append(check.created()).append(", ")
+			.append(check.kind().inWords()).toString();
 	}
 
 	/**
