@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.bouncycastle.bcpg.HashAlgorithmTags;
 import org.bouncycastle.bcpg.sig.RevocationReasonTags;
@@ -49,6 +50,9 @@ import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * {@link OpenPgpSignatures#verifyDetached} against keys and signatures made for the run: what a
@@ -65,6 +69,9 @@ class OpenPgpSignaturesTest
 	private static final Instant KEY_MADE = NOW.minus(30, ChronoUnit.DAYS);
 
 	private static final Instant SIGNED = NOW.minus(1, ChronoUnit.DAYS);
+
+	/** When the revoked keys of the tests were revoked: after {@link #SIGNED}, before now */
+	private static final Instant REVOKED = NOW.minus(1, ChronoUnit.HOURS);
 
 	private static final String ALICE = "Alice <alice@example.org>";
 
@@ -294,19 +301,84 @@ class OpenPgpSignaturesTest
 		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(expired), after.primaryKeyFingerprint());
 	}
 
-	@Test
-	void aKeyRevokedAsCompromised_countsForNoSignature_notEvenOneMadeBefore() throws Exception
+	/** How a test revokes the key it was given */
+	@FunctionalInterface
+	interface Revocation
 	{
-		OpenPGPKey compromised = ThrowawayOpenPgpKeys.revoked(
-			ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE),
-			RevocationReasonTags.KEY_COMPROMISED, NOW.minus(1, ChronoUnit.HOURS));
+		OpenPGPKey of(OpenPGPKey key) throws Exception;
+	}
 
-		OpenPgpSignatureCheck check = verify(RELEASE,
-			ThrowawayOpenPgpKeys.sign(compromised, RELEASE, SIGNED),
-			ThrowawayOpenPgpKeys.publicKeyOf(compromised));
+	/**
+	 * The revocations that count for every signature of the key, whatever time the signature
+	 * states: RFC 9580, section 5.2.3.31, "If a key has been revoked because of a compromise, all
+	 * signatures created by that key are suspect". A revocation that states no reason is read the
+	 * same way, since nothing says the key was merely given up
+	 */
+	static Stream<Arguments> revocationsThatCountForEverySignature()
+	{
+		return Stream.of(
+			Arguments.of("the key material has been compromised (code 2)",
+				(Revocation)key -> ThrowawayOpenPgpKeys.revoked(key,
+					RevocationReasonTags.KEY_COMPROMISED, REVOKED)),
+			Arguments.of("no reason specified (code 0)",
+				(Revocation)key -> ThrowawayOpenPgpKeys.revoked(key, RevocationReasonTags.NO_REASON,
+					REVOKED)),
+			Arguments.of("no reason for revocation in the signature at all",
+				(Revocation)key -> ThrowawayOpenPgpKeys.revokedWithoutAReason(key, REVOKED)));
+	}
 
-		assertFalse(check.valid());
-		assertEquals("the signer's primary key is revoked", check.reason());
+	/**
+	 * The revocations that count only from the time they were made: RFC 9580, section 5.2.3.31, "if
+	 * it was merely superseded or retired, old signatures are still valid"
+	 */
+	static Stream<Arguments> revocationsThatCountFromTheirTimeOn()
+	{
+		return Stream.of(
+			Arguments.of("the key is superseded (code 1)",
+				(Revocation)key -> ThrowawayOpenPgpKeys.revoked(key,
+					RevocationReasonTags.KEY_SUPERSEDED, REVOKED)),
+			Arguments.of("the key is retired and no longer used (code 3)",
+				(Revocation)key -> ThrowawayOpenPgpKeys.revoked(key,
+					RevocationReasonTags.KEY_RETIRED, REVOKED)));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("revocationsThatCountForEverySignature")
+	void aKeyRevokedForThisReason_countsForNoSignature_notEvenOneDatedBefore(final String reason,
+		final Revocation revocation) throws Exception
+	{
+		OpenPGPKey revoked = revocation
+			.of(ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE));
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(revoked);
+
+		OpenPgpSignatureCheck datedBefore = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(revoked, RELEASE, SIGNED), keys);
+		OpenPgpSignatureCheck datedAfter = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(revoked, RELEASE, REVOKED.plus(1, ChronoUnit.MINUTES)), keys);
+
+		assertFalse(datedBefore.valid(), reason);
+		assertEquals("the signer's primary key is revoked", datedBefore.reason());
+		assertFalse(datedAfter.valid(), reason);
+		assertEquals("the signer's primary key is revoked", datedAfter.reason());
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("revocationsThatCountFromTheirTimeOn")
+	void aKeyRevokedForThisReason_countsForWhatItSignedBefore_andNotForWhatItSignedAfter(
+		final String reason, final Revocation revocation) throws Exception
+	{
+		OpenPGPKey revoked = revocation
+			.of(ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE));
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(revoked);
+
+		OpenPgpSignatureCheck datedBefore = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(revoked, RELEASE, SIGNED), keys);
+		OpenPgpSignatureCheck datedAfter = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(revoked, RELEASE, REVOKED.plus(1, ChronoUnit.MINUTES)), keys);
+
+		assertTrue(datedBefore.valid(), reason + ": " + datedBefore.reason());
+		assertFalse(datedAfter.valid(), reason);
+		assertEquals("the signer's primary key is revoked", datedAfter.reason());
 	}
 
 	@Test
@@ -346,25 +418,6 @@ class OpenPgpSignaturesTest
 		assertFalse(ofTheRevokedKey.valid());
 		assertEquals("the signer's primary key is revoked", ofTheRevokedKey.reason());
 		assertTrue(ofAnotherKey.valid(), ofAnotherKey.reason());
-	}
-
-	@Test
-	void aKeyThatWasRetired_countsForWhatItSignedBefore_andNotForWhatItSignedAfter()
-		throws Exception
-	{
-		OpenPGPKey retired = ThrowawayOpenPgpKeys.revoked(
-			ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE),
-			RevocationReasonTags.KEY_RETIRED, NOW.minus(1, ChronoUnit.HOURS));
-		String keys = ThrowawayOpenPgpKeys.publicKeyOf(retired);
-
-		OpenPgpSignatureCheck before = verify(RELEASE,
-			ThrowawayOpenPgpKeys.sign(retired, RELEASE, SIGNED), keys);
-		OpenPgpSignatureCheck after = verify(RELEASE,
-			ThrowawayOpenPgpKeys.sign(retired, RELEASE, NOW.minus(1, ChronoUnit.MINUTES)), keys);
-
-		assertTrue(before.valid(), before.reason());
-		assertFalse(after.valid());
-		assertEquals("the signer's primary key is revoked", after.reason());
 	}
 
 	@Test
