@@ -33,8 +33,9 @@ import java.util.Objects;
  * a file is valid for one of the given keys, and which key made it.
  * <p>
  * Valid means: the file is the one that was signed, by a key of the given set that was bound to its
- * primary key, not expired and not revoked when it signed. It does not mean trusted. Whose key that
- * is, and whether to rely on it, is decided by whoever chose the key file.
+ * primary key, not expired and not revoked when it signed. For a text signature "the one that was
+ * signed" is the same text, whatever its line endings. It does not mean trusted. Whose key that is,
+ * and whether to rely on it, is decided by whoever chose the key file.
  *
  * @param valid
  *            whether the signature is valid for one of the given keys

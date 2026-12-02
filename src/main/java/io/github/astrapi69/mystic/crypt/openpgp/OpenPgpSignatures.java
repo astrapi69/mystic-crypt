@@ -36,16 +36,18 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.StreamSupport;
 
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPObjectFactory;
+import org.bouncycastle.openpgp.PGPPublicKey;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
 import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.PGPSignatureException;
 import org.bouncycastle.openpgp.PGPSignatureList;
@@ -58,6 +60,8 @@ import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKeyReader;
 import org.bouncycastle.openpgp.api.OpenPGPSignature.OpenPGPDocumentSignature;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
+
+import io.github.astrapi69.throwable.RuntimeExceptionDecorator;
 
 /**
  * Verifies a detached OpenPGP signature over a file ({@code <file>.asc}, as Apache projects, JDK
@@ -73,13 +77,28 @@ import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
  * marked for signing. A key revoked as compromised, or without a stated reason, is revoked for
  * every signature it ever made;</li>
  * <li>it is a signature over a document, binary or text, its digest matches the file, and the
- * policy accepts its hash algorithm (SHA-1, MD5 and RIPEMD-160 are not accepted for a signature
- * over a file);</li>
+ * policy accepts its hash algorithm and its key: SHA-1, MD5 and RIPEMD-160 are not accepted for a
+ * signature over a file, nor is a DSA key or an RSA key of less than 2000 bits;</li>
  * <li>it carries no critical subpacket the implementation does not know, is not dated in the
  * future, and has not expired itself.</li>
  * </ul>
- * Valid is not trusted: this class checks no web of trust and no certification by others. Which key
- * to believe is the caller's choice of the key file.
+ * <p>
+ * The key file is read as an import into a key ring reads it: copies of one key are merged before
+ * anything is judged, so a revocation or a later expiry that only one copy carries counts, and a
+ * revocation certificate that stands in the file as a block of its own counts for the key it
+ * verifies against.
+ * <p>
+ * What it does not say:
+ * <ul>
+ * <li>Valid is not trusted: no web of trust and no certification by others is looked at. Which key
+ * to believe is the caller's choice of the key file.</li>
+ * <li>The time a signature was made is what the signature states. Whoever holds the secret key of
+ * an expired or retired key can date a signature into the time that key counted; only a key revoked
+ * as compromised counts for nothing whatever time a signature states.</li>
+ * <li>A text signature covers the text and not its line endings: a file that differs from the
+ * signed one only in its line endings matches it, as it does for gpg.</li>
+ * <li>A revocation made by another key, a designated revoker, is not taken into account.</li>
+ * </ul>
  */
 public final class OpenPgpSignatures
 {
@@ -90,14 +109,17 @@ public final class OpenPgpSignatures
 	/** The KEYS file of a large project is a few megabytes */
 	private static final long MAXIMUM_KEY_FILE_SIZE = 32L * 1024L * 1024L;
 
-	/** One armored public key, wherever it stands in a file with text around it */
-	private static final Pattern PUBLIC_KEY_BLOCK = Pattern.compile(
-		"-----BEGIN PGP PUBLIC KEY BLOCK-----.*?-----END PGP PUBLIC KEY BLOCK-----",
-		Pattern.DOTALL);
+	/**
+	 * A file of several signers holds a handful of signatures. Each one by a given key is a pass
+	 * over the signed file, so a file with more than this many is not checked at all
+	 */
+	private static final int MAXIMUM_SIGNATURES = 32;
 
-	/** One armored signature; a file can hold several, one after the other */
-	private static final Pattern SIGNATURE_BLOCK = Pattern
-		.compile("-----BEGIN PGP SIGNATURE-----.*?-----END PGP SIGNATURE-----", Pattern.DOTALL);
+	/** The armor of a public key, and of a revocation certificate as gpg writes it */
+	private static final String PUBLIC_KEY_BLOCK = "PGP PUBLIC KEY BLOCK";
+
+	/** The armor of a signature; a file can hold several blocks, one after the other */
+	private static final String SIGNATURE_BLOCK = "PGP SIGNATURE";
 
 	private static final HexFormat UPPER_CASE_HEX = HexFormat.of().withUpperCase();
 
@@ -118,9 +140,10 @@ public final class OpenPgpSignatures
 	 *            keys with text between them, as the {@code KEYS} file of an Apache project is
 	 * @return whether the signature is valid for one of the keys, and which key made it
 	 * @throws IOException
-	 *             if the check could not be made: a file cannot be read or is too large, the
-	 *             signature file holds no OpenPGP signature, or the key file holds no public key
-	 *             that can be read. This is never the answer to a signature that is not valid
+	 *             if the check could not be made: one of the three is no file, cannot be read or is
+	 *             too large, the signature file holds no OpenPGP signature or more of them than are
+	 *             checked, or the key file holds no public key that can be read. This is never the
+	 *             answer to a signature that is not valid
 	 */
 	public static OpenPgpSignatureCheck verifyDetached(final Path file, final Path signature,
 		final Path keys) throws IOException
@@ -147,6 +170,9 @@ public final class OpenPgpSignatures
 	static OpenPgpSignatureCheck verifyDetached(final Path file, final Path signature,
 		final Path keys, final Clock clock) throws IOException
 	{
+		// asked first: a signature by none of the given keys is answered without reading the
+		// file, and a file that is not there must not come back as a signature that is not valid
+		requireFile(file);
 		OpenPGPImplementation implementation = new BcOpenPGPImplementation();
 		GivenKeys givenKeys = readKeys(keys, implementation);
 		OpenPgpSignatureCheck answer = null;
@@ -190,6 +216,7 @@ public final class OpenPgpSignatures
 		}
 		Signer signer = Signer.of(signingKey, created);
 		OpenPGPDocumentSignature document = new OpenPGPDocumentSignature(signature, signingKey);
+		List<String> userIdsThen;
 		try
 		{
 			signature.init(implementation.pgpContentVerifierBuilderProvider(),
@@ -205,6 +232,8 @@ public final class OpenPgpSignatures
 				return signer
 					.notValid(whyTheKeyDidNotCount(signingKey, signature.getCreationTime()));
 			}
+			userIdsThen = namesOf(
+				signingKey.getCertificate().getValidUserIds(signature.getCreationTime()));
 		}
 		catch (PGPSignatureException refused)
 		{
@@ -218,7 +247,7 @@ public final class OpenPgpSignatures
 			return signer.notValid("it cannot be checked with the key it names: " + Objects
 				.toString(unverifiable.getMessage(), unverifiable.getClass().getSimpleName()));
 		}
-		return signer.judgedNow(document, now);
+		return signer.judgedNow(document, now, userIdsThen);
 	}
 
 	private static void update(final PGPSignature signature, final Path file) throws IOException
@@ -309,6 +338,11 @@ public final class OpenPgpSignatures
 		{
 			throw new IOException(signature + " holds no OpenPGP signature");
 		}
+		if (signatures.size() > MAXIMUM_SIGNATURES)
+		{
+			throw new IOException(signature + " holds " + signatures.size()
+				+ " signatures, more than are checked (" + MAXIMUM_SIGNATURES + ")");
+		}
 		return signatures;
 	}
 
@@ -344,19 +378,33 @@ public final class OpenPgpSignatures
 			blocks = List.of(content);
 		}
 		OpenPGPKeyReader reader = new OpenPGPKeyReader(implementation, implementation.policy());
-		List<OpenPGPCertificate> certificates = new ArrayList<>();
+		Map<String, OpenPGPCertificate> byFingerprint = new LinkedHashMap<>();
+		List<PGPSignature> looseSignatures = new ArrayList<>();
 		int unreadable = 0;
 		for (byte[] block : blocks)
 		{
 			List<OpenPGPCertificate> read = certificatesIn(block, reader);
-			certificates.addAll(read);
-			unreadable += read.isEmpty() ? 1 : 0;
+			// a block without a key can be a revocation certificate, which gpg writes as a
+			// public key block of its own
+			List<PGPSignature> loose = read.isEmpty()
+				? looseSignaturesIn(block, implementation)
+				: List.of();
+			read.forEach(
+				certificate -> byFingerprint.merge(fingerprintOf(certificate.getPrimaryKey()),
+					certificate, OpenPgpSignatures::joined));
+			looseSignatures.addAll(loose);
+			unreadable += read.isEmpty() && loose.isEmpty() ? 1 : 0;
 		}
-		if (certificates.isEmpty())
+		if (byFingerprint.isEmpty())
 		{
 			throw new IOException(keys + " holds no OpenPGP public key that can be read");
 		}
-		return new GivenKeys(certificates, unreadable);
+		List<OpenPGPCertificate> certificates = List.copyOf(byFingerprint.values());
+		return new GivenKeys(looseSignatures.isEmpty()
+			? certificates
+			: certificates.stream()
+				.map(certificate -> with(looseSignatures, certificate, implementation)).toList(),
+			unreadable);
 	}
 
 	/**
@@ -378,27 +426,87 @@ public final class OpenPgpSignatures
 		}
 	}
 
-	/** Every armored block of the given kind in the content, each read on its own */
-	private static List<byte[]> armored(final Pattern block, final byte[] content)
+	/** The signatures of a block of the key file that holds no key, none when it cannot be read */
+	private static List<PGPSignature> looseSignaturesIn(final byte[] block,
+		final OpenPGPImplementation implementation)
+	{
+		try
+		{
+			return signaturesIn(block, implementation);
+		}
+		catch (IOException | RuntimeException notReadable)
+		{
+			// not lost: the caller counts a block that gave neither a key nor a signature
+			return List.of();
+		}
+	}
+
+	/**
+	 * Two copies of one key as one, with the signatures of both: what an import into a key ring
+	 * does with a key it already holds. A copy that cannot be merged ends the check, since leaving
+	 * it out could leave out its revocation
+	 */
+	private static OpenPGPCertificate joined(final OpenPGPCertificate known,
+		final OpenPGPCertificate copy)
+	{
+		return RuntimeExceptionDecorator.decorate(() -> OpenPGPCertificate.join(known, copy));
+	}
+
+	/**
+	 * The key with the loose signatures of the key file on its primary key. The implementation
+	 * counts such a signature only where it verifies as the key's own, so a revocation certificate
+	 * revokes the key it was made for and says nothing about the others
+	 */
+	private static OpenPGPCertificate with(final List<PGPSignature> looseSignatures,
+		final OpenPGPCertificate certificate, final OpenPGPImplementation implementation)
+	{
+		PGPPublicKeyRing keyRing = certificate.getPGPPublicKeyRing();
+		PGPPublicKey primaryKey = keyRing.getPublicKey();
+		for (PGPSignature signature : looseSignatures)
+		{
+			primaryKey = PGPPublicKey.addCertification(primaryKey, signature);
+		}
+		return new OpenPGPCertificate(PGPPublicKeyRing.insertPublicKey(keyRing, primaryKey),
+			implementation, implementation.policy());
+	}
+
+	/**
+	 * Every armored block of the given kind in the content, each to be read on its own. Found by
+	 * its first and last line and not by a pattern, so that a file of many first lines without a
+	 * last one costs one pass and not one pass per line
+	 */
+	private static List<byte[]> armored(final String kind, final byte[] content)
 	{
 		// ISO-8859-1 maps every byte to one character and back unchanged, whatever the text
 		// between the blocks is written in
-		Matcher blocks = block.matcher(new String(content, StandardCharsets.ISO_8859_1));
+		String text = new String(content, StandardCharsets.ISO_8859_1);
+		String firstLine = "-----BEGIN " + kind + "-----";
+		String lastLine = "-----END " + kind + "-----";
 		List<byte[]> found = new ArrayList<>();
-		while (blocks.find())
+		int begin = text.indexOf(firstLine);
+		int end = text.indexOf(lastLine, Math.max(begin, 0));
+		while (begin >= 0 && end >= 0)
 		{
-			found.add(blocks.group().getBytes(StandardCharsets.ISO_8859_1));
+			found.add(text.substring(begin, end + lastLine.length())
+				.getBytes(StandardCharsets.ISO_8859_1));
+			begin = text.indexOf(firstLine, end);
+			end = text.indexOf(lastLine, Math.max(begin, 0));
 		}
 		return found;
 	}
 
-	private static byte[] readBounded(final Path file, final long maximumSize, final String what)
-		throws IOException
+	private static void requireFile(final Path file) throws IOException
 	{
 		if (!Files.isRegularFile(file))
 		{
 			throw new IOException(file + " is not a file");
 		}
+	}
+
+	private static byte[] readBounded(final Path file, final long maximumSize, final String what)
+		throws IOException
+	{
+		requireFile(file);
 		long size = Files.size(file);
 		if (size > maximumSize)
 		{
@@ -411,6 +519,11 @@ public final class OpenPgpSignatures
 	private static String fingerprintOf(final OpenPGPComponentKey key)
 	{
 		return UPPER_CASE_HEX.formatHex(key.getPGPPublicKey().getFingerprint());
+	}
+
+	private static List<String> namesOf(final List<OpenPGPUserId> userIds)
+	{
+		return userIds.stream().map(OpenPGPUserId::getUserId).toList();
 	}
 
 	/** The public keys the caller named, and how many blocks of the file could not be read */
@@ -451,29 +564,33 @@ public final class OpenPgpSignatures
 
 	/** The key that made a signature, as the answer names it */
 	private record Signer(String primaryKeyFingerprint, String signingKeyFingerprint,
-		List<String> validUserIds, List<String> allUserIds, Instant created) {
+		List<String> userIds, Instant created) {
 
 		static Signer of(final OpenPGPComponentKey signingKey, final Instant created)
 		{
 			OpenPGPCertificate certificate = signingKey.getCertificate();
 			return new Signer(fingerprintOf(certificate.getPrimaryKey()), fingerprintOf(signingKey),
-				namesOf(certificate.getValidUserIds(Date.from(created))),
 				namesOf(certificate.getAllUserIds()), created);
-		}
-
-		private static List<String> namesOf(final List<OpenPGPUserId> userIds)
-		{
-			return userIds.stream().map(OpenPGPUserId::getUserId).toList();
 		}
 
 		OpenPgpSignatureCheck notValid(final String reason)
 		{
 			return new OpenPgpSignatureCheck(false, reason, primaryKeyFingerprint,
-				signingKeyFingerprint, allUserIds, created);
+				signingKeyFingerprint, userIds, created);
 		}
 
-		/** The answer for a signature whose key counted when it was made: is it of use now */
-		OpenPgpSignatureCheck judgedNow(final OpenPGPDocumentSignature document, final Instant now)
+		/**
+		 * The answer for a signature whose key counted when it was made: is it of use now
+		 *
+		 * @param document
+		 *            the verified signature
+		 * @param now
+		 *            the time of the check
+		 * @param userIdsThen
+		 *            the user IDs the key validly carried when the signature was made
+		 */
+		OpenPgpSignatureCheck judgedNow(final OpenPGPDocumentSignature document, final Instant now,
+			final List<String> userIdsThen)
 		{
 			if (created.isAfter(now))
 			{
@@ -485,7 +602,7 @@ public final class OpenPgpSignatures
 				return notValid("the signature itself expired on " + expiration.toInstant());
 			}
 			return new OpenPgpSignatureCheck(true, "", primaryKeyFingerprint, signingKeyFingerprint,
-				validUserIds, created);
+				userIdsThen, created);
 		}
 	}
 }

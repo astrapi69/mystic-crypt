@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.Iterator;
+import java.util.List;
 
 import org.bouncycastle.bcpg.ArmoredInputStream;
 import org.bouncycastle.bcpg.ArmoredOutputStream;
@@ -212,6 +213,21 @@ public final class ThrowawayOpenPgpKeys
 					});
 			}
 		}).done();
+	}
+
+	/**
+	 * The revocation certificate of a revoked key as gpg writes one: the revocation signature of
+	 * its primary key alone, armored as a public key block
+	 *
+	 * @param revokedKey
+	 *            a key made by {@link #revoked}
+	 * @return the armored revocation certificate
+	 */
+	public static String revocationCertificateOf(final OpenPGPKey revokedKey) throws IOException
+	{
+		PGPSignature revocation = revokedKey.getPrimaryKey().getPGPPublicKey()
+			.getSignaturesOfType(PGPSignature.KEY_REVOCATION).next();
+		return armored(revocation).replace("PGP SIGNATURE", "PGP PUBLIC KEY BLOCK");
 	}
 
 	/**
@@ -413,11 +429,31 @@ public final class ThrowawayOpenPgpKeys
 	public static String signInOneBlock(final OpenPGPKey first, final OpenPGPKey second,
 		final byte[] data, final Instant created) throws PGPException, IOException
 	{
-		return armored(
-			signature(signingKeyOf(first), data, created, PGPSignature.BINARY_DOCUMENT,
-				HashAlgorithmTags.SHA512, 0, true),
-			signature(signingKeyOf(second), data, created, PGPSignature.BINARY_DOCUMENT,
-				HashAlgorithmTags.SHA512, 0, true));
+		return signInOneBlock(List.of(first, second), data, created);
+	}
+
+	/**
+	 * The detached signatures over the data of every given key in one armored block, in the order
+	 * given; a key that is given several times signs several times
+	 *
+	 * @param signers
+	 *            the keys that sign
+	 * @param data
+	 *            what is signed
+	 * @param created
+	 *            when the signatures say they were made
+	 * @return the armored block with one signature per given key
+	 */
+	public static String signInOneBlock(final List<OpenPGPKey> signers, final byte[] data,
+		final Instant created) throws PGPException, IOException
+	{
+		PGPSignature[] signatures = new PGPSignature[signers.size()];
+		for (int index = 0; index < signatures.length; index++)
+		{
+			signatures[index] = signature(signingKeyOf(signers.get(index)), data, created,
+				PGPSignature.BINARY_DOCUMENT, HashAlgorithmTags.SHA512, 0, true);
+		}
+		return armored(signatures);
 	}
 
 	private static PGPSignature signature(final PGPSecretKey secretKey, final byte[] data,

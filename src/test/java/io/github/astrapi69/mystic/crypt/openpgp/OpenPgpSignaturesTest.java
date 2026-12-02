@@ -37,7 +37,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import org.bouncycastle.bcpg.HashAlgorithmTags;
@@ -308,6 +310,45 @@ class OpenPgpSignaturesTest
 	}
 
 	@Test
+	void aKeyFileWithTwoCopiesOfAKey_countsTheRevocationOnlyOneOfThemCarries() throws Exception
+	{
+		OpenPGPKey key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE);
+		String asItWas = ThrowawayOpenPgpKeys.publicKeyOf(key);
+		String revoked = ThrowawayOpenPgpKeys.publicKeyOf(ThrowawayOpenPgpKeys.revoked(key,
+			RevocationReasonTags.KEY_COMPROMISED, NOW.minus(1, ChronoUnit.HOURS)));
+		String signature = ThrowawayOpenPgpKeys.sign(key, RELEASE, SIGNED);
+
+		OpenPgpSignatureCheck revokedCopyLast = verify(RELEASE, signature,
+			asItWas + "\nthe same key, exported again after it was revoked\n\n" + revoked);
+		OpenPgpSignatureCheck revokedCopyFirst = verify(RELEASE, signature,
+			revoked + "\n" + asItWas);
+
+		assertFalse(revokedCopyLast.valid());
+		assertEquals("the signer's primary key is revoked", revokedCopyLast.reason());
+		assertFalse(revokedCopyFirst.valid());
+		assertEquals("the signer's primary key is revoked", revokedCopyFirst.reason());
+	}
+
+	@Test
+	void aRevocationCertificateBesideTheKey_revokesTheKeyItWasMadeFor_andNoOther() throws Exception
+	{
+		OpenPGPKey key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(ALICE, KEY_MADE);
+		String certificate = ThrowawayOpenPgpKeys.revocationCertificateOf(ThrowawayOpenPgpKeys
+			.revoked(key, RevocationReasonTags.KEY_COMPROMISED, NOW.minus(1, ChronoUnit.HOURS)));
+
+		OpenPgpSignatureCheck ofTheRevokedKey = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(key, RELEASE, SIGNED),
+			ThrowawayOpenPgpKeys.publicKeyOf(key) + "\n" + certificate);
+		OpenPgpSignatureCheck ofAnotherKey = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(bob, RELEASE, SIGNED),
+			ThrowawayOpenPgpKeys.publicKeyOf(bob) + "\n" + certificate);
+
+		assertFalse(ofTheRevokedKey.valid());
+		assertEquals("the signer's primary key is revoked", ofTheRevokedKey.reason());
+		assertTrue(ofAnotherKey.valid(), ofAnotherKey.reason());
+	}
+
+	@Test
 	void aKeyThatWasRetired_countsForWhatItSignedBefore_andNotForWhatItSignedAfter()
 		throws Exception
 	{
@@ -483,6 +524,28 @@ class OpenPgpSignaturesTest
 	}
 
 	@Test
+	void aSignatureFileWithMoreSignaturesThanAreChecked_cannotBeChecked() throws Exception
+	{
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(alice);
+		List<OpenPGPKey> thirtyOneOfBobThenAlice = new ArrayList<>(Collections.nCopies(31, bob));
+		thirtyOneOfBobThenAlice.add(alice);
+		List<OpenPGPKey> oneMore = new ArrayList<>(thirtyOneOfBobThenAlice);
+		oneMore.add(alice);
+
+		OpenPgpSignatureCheck ofThirtyTwo = verify(RELEASE,
+			ThrowawayOpenPgpKeys.signInOneBlock(thirtyOneOfBobThenAlice, RELEASE, SIGNED), keys);
+		String thirtyThree = ThrowawayOpenPgpKeys.signInOneBlock(oneMore, RELEASE, SIGNED);
+		IOException tooMany = assertThrows(IOException.class,
+			() -> verify(RELEASE, thirtyThree, keys));
+
+		assertTrue(ofThirtyTwo.valid(), ofThirtyTwo.reason());
+		assertTrue(
+			tooMany.getMessage()
+				.endsWith("release.bin.asc holds 33 signatures, more than are checked (32)"),
+			tooMany.getMessage());
+	}
+
+	@Test
 	void ofTwoSignaturesThatAreNotValid_theOneByAGivenKeyAnswers_whereverItStands() throws Exception
 	{
 		byte[] changed = "not the bytes of the release\n".getBytes(StandardCharsets.UTF_8);
@@ -520,6 +583,36 @@ class OpenPgpSignaturesTest
 		assertTrue(noSignature.getMessage().contains("release.bin.asc"), noSignature.getMessage());
 		assertTrue(noKey.getMessage().contains("holds no OpenPGP public key"), noKey.getMessage());
 		assertTrue(noFile.getMessage().contains("no-such-file"), noFile.getMessage());
+	}
+
+	@Test
+	void aSignedFileThatIsNotThere_cannotBeChecked_whoeverSigned() throws Exception
+	{
+		Path missing = directory.resolve("no-such-release.bin");
+		Path byAKeyThatIsNotGiven = file("release.bin.asc",
+			ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED));
+		Path keysOfBob = file("keys.asc", ThrowawayOpenPgpKeys.publicKeyOf(bob));
+
+		IOException noFile = assertThrows(IOException.class, () -> OpenPgpSignatures
+			.verifyDetached(missing, byAKeyThatIsNotGiven, keysOfBob, CLOCK));
+
+		assertTrue(noFile.getMessage().endsWith("no-such-release.bin is not a file"),
+			noFile.getMessage());
+	}
+
+	@Test
+	void aSignatureWhoseArmorLacksItsLastLine_isReadAsTheImplementationReadsIt() throws Exception
+	{
+		String signature = ThrowawayOpenPgpKeys.sign(alice, RELEASE, SIGNED);
+		String withoutItsLastLine = signature.substring(0,
+			signature.indexOf("-----END PGP SIGNATURE-----"));
+
+		// no block is found by its first and last line, so the file is handed over as a whole,
+		// and Bouncy Castle reads an armor to its checksum line whether a last line follows or not
+		OpenPgpSignatureCheck check = verify(RELEASE, withoutItsLastLine,
+			ThrowawayOpenPgpKeys.publicKeyOf(alice));
+
+		assertTrue(check.valid(), check.reason());
 	}
 
 	@Test
