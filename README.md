@@ -238,7 +238,7 @@ and lands in shell history.
 
 ```shell
 java -jar mystic-crypt-13.13-all.jar hash --password-stdin < password.txt
-java -jar mystic-crypt-13.13-all.jar checksum --file build.gradle --algorithm SHA-256
+java -jar mystic-crypt-13.13-all.jar checksum --algorithm SHA-256 build.gradle
 ```
 
 ## Documentation
