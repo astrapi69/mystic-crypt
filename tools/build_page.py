@@ -269,7 +269,7 @@ SecretKey received = MlKemKeyExchange.decapsulate(recipient.getPrivate(),
         <p>The published <code>-all</code> artifact is a runnable jar:</p>
         <pre><code>java -jar mystic-crypt-{VERSION}-all.jar --help
 java -jar mystic-crypt-{VERSION}-all.jar hash --password-stdin &lt; password.txt
-java -jar mystic-crypt-{VERSION}-all.jar checksum --file build.gradle --algorithm SHA-256</code></pre>
+java -jar mystic-crypt-{VERSION}-all.jar checksum --algorithm SHA-256 build.gradle</code></pre>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Command</th><th>Description</th></tr></thead>
