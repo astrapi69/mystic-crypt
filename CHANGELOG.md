@@ -11,7 +11,7 @@ says `expires unknown` for a key it could not read.
 
 SECURITY:
 
-- Fixes a security issue; its advisory follows once this release is on Maven Central.
+- Fixes a security issue; its advisory follows once this release is on Maven Central (GHSA-qmg9-6hvp-3942).
 
 ADDED:
 
