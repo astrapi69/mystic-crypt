@@ -9,7 +9,7 @@ REPO = "https://github.com/astrapi69/mystic-crypt"
 DESCRIPTION = ("Java cryptography library: AES-GCM, Ed25519, X25519, ML-KEM and ML-DSA, "
                "PEM/PKCS#8 and OpenPGP key reading, Argon2id. Requires JDK 25.")
 TITLE = "mystic-crypt: Java encryption, signature and key library"
-VERSION = "13.9"
+VERSION = "13.13"
 
 FAQ = [
  ("Which Java version does mystic-crypt need?",
@@ -284,6 +284,7 @@ java -jar mystic-crypt-{VERSION}-all.jar checksum --file build.gradle --algorith
               <tr><td><code>keystore</code></td><td>Manage a PKCS12, JKS or JCEKS key store: list, create, add-keypair, import-cert, export-cert, delete</td></tr>
               <tr><td><code>sign</code></td><td>Sign a file or stdin with an Ed25519, ML-DSA or SLH-DSA private key (PEM)</td></tr>
               <tr><td><code>verify-signature</code></td><td>Verify such a signature; exit code 0 = valid, 1 = invalid, 2 = error</td></tr>
+              <tr><td><code>verify-openpgp</code></td><td>Verify a detached OpenPGP signature (.asc) over a file against a public key or a KEYS file, and say which key signed; exit code 0 = valid, 1 = not valid, 2 = error</td></tr>
               <tr><td><code>obfuscate</code> / <code>disentangle</code></td><td>Obfuscate text with a substitution map, and recover it</td></tr>
               <tr><td><code>encrypt</code> / <code>decrypt</code></td><td>Encrypt a file or a text with a passphrase (AES-GCM, PBKDF2-HMAC-SHA256), and decrypt it again</td></tr>
               <tr><td><code>share</code></td><td>Split a secret into shares and combine them back (Shamir secret sharing)</td></tr>
