@@ -96,11 +96,11 @@ public class VerifyOpenPgpCommand implements Callable<Integer>
 		{
 			// exit code 2, not 1: a check that could not be made must never look like a signature
 			// that is not valid to a script that branches on the exit code
-			System.err.println(CliSupport.error(printable(exception.getMessage())));
+			System.err.println(CliSupport.error(exception.getMessage()));
 			return 2;
 		}
-		System.out
-			.println(check.valid() ? validLine(check) : "invalid: " + printable(check.reason()));
+		System.out.println(
+			check.valid() ? validLine(check) : "invalid: " + CliSupport.printable(check.reason()));
 		return check.valid() ? 0 : 1;
 	}
 
@@ -123,26 +123,9 @@ public class VerifyOpenPgpCommand implements Callable<Integer>
 		}
 		if (!check.userIds().isEmpty())
 		{
-			line.append(' ').append(printable(String.join(", ", check.userIds())));
+			line.append(' ').append(CliSupport.printable(String.join(", ", check.userIds())));
 		}
 		return line.append(", created ").append(check.created()).append(", ")
 			.append(check.kind().inWords()).toString();
-	}
-
-	/**
-	 * The text with every character replaced that a terminal acts on instead of showing: a user ID
-	 * and the name of a notation are written by whoever made the key or the signature, and must not
-	 * reach a terminal as a line break, an escape sequence or a change of the writing direction.
-	 * Replaced are the control characters of both ranges (U+0000 to U+001F, U+007F to U+009F), the
-	 * format characters, among them the bidirectional overrides, and the line and paragraph
-	 * separators
-	 *
-	 * @param text
-	 *            what a key, a signature or an error says
-	 * @return the text on one line, safe to print
-	 */
-	static String printable(final String text)
-	{
-		return String.valueOf(text).replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", "?");
 	}
 }

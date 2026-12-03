@@ -175,4 +175,22 @@ class KeystoreListCommandTest extends AbstractCliTest
 		assertNotEquals(0,
 			run("keystore", "list", "--file", storeFile.getAbsolutePath(), "--password", "secret"));
 	}
+
+	@Test
+	void anAliasAndASubjectAreListedOnTheLineOfTheirEntry(@TempDir File tempDir)
+	{
+		String held = "a" + (char)0x1B + "\nb";
+		File storeFile = new File(tempDir, "store.ks");
+		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
+			"--password", "secret"));
+		assertEquals(0, run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(),
+			"--password", "secret", "--alias", held, "--dname", "CN=" + held, "--algorithm", "EC"));
+
+		assertEquals(0,
+			run("keystore", "list", "--file", storeFile.getAbsolutePath(), "--password", "secret"));
+
+		assertTrue(out.contains("a??b\tprivate key"), "the alias on the line of its entry: " + out);
+		assertTrue(out.contains("CN=a??b"), "the subject on the line of its entry: " + out);
+		assertEquals(2, out.lines().count(), "the entry and the count, one line each: " + out);
+	}
 }

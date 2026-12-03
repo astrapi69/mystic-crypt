@@ -96,7 +96,7 @@ public class ConvertCommand implements Callable<Integer>
 			KeyFileDescription description = KeyFileDescription.of(in);
 			// with --describe the description is the answer and belongs on standard output; while
 			// converting it is a remark about the input and would sit in front of the result
-			String said = in.getPath() + " is " + description.describe();
+			String said = CliSupport.printable(in.getPath()) + " is " + description.describe();
 			if (describe)
 			{
 				System.out.println(said);
