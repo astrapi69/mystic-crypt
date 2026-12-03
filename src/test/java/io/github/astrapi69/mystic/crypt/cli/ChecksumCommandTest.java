@@ -33,6 +33,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -84,6 +86,20 @@ class ChecksumCommandTest extends AbstractCliTest
 		assertEquals(0, run("checksum", abc.getAbsolutePath()));
 
 		assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", value());
+	}
+
+	@Test
+	@EnabledOnOs(value = OS.LINUX, disabledReason = "the file name holds characters Windows refuses")
+	void aFileNameIsPrintedOnTheLineOfItsDigest(@TempDir File tempDir) throws Exception
+	{
+		String held = "a" + (char)0x1B + "\nb";
+		File named = new File(tempDir, held + ".txt");
+		Files.writeString(named.toPath(), "abc");
+
+		assertEquals(0, run("checksum", named.getPath()), "stderr was: '" + err + "'");
+
+		assertTrue(out.contains("SHA-256 digest of " + tempDir.getPath() + "/a??b.txt"), out);
+		assertEquals(1, out.strip().lines().count(), out);
 	}
 
 	@Test

@@ -30,6 +30,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
+
+import picocli.CommandLine.Help.Ansi;
 
 /**
  * The promise of #294: every failure a subcommand does not handle itself becomes one error: line
@@ -38,6 +43,12 @@ import org.junit.jupiter.api.Test;
  */
 class CliErrorAnswerTest extends AbstractCliTest
 {
+
+	/** A message with picocli's markup, the escape character and a line break in it */
+	private static final String MESSAGE = "@|bold a.pem|@" + (char)0x1B + "\nb";
+
+	/** The same message as the error line shows it */
+	private static final String SHOWN = "@|bold a.pem|@??b";
 
 	@Test
 	@DisplayName("hash without a secret source answers one error line and exit 2")
@@ -76,5 +87,74 @@ class CliErrorAnswerTest extends AbstractCliTest
 		assertEquals(2, exitCode);
 		assertTrue(errBuffer.toString().contains("IllegalStateException"),
 			"the class stands in for the missing message: " + errBuffer);
+	}
+
+	@Test
+	@DisplayName("an error line is its prefix and the message as it is written, on one line")
+	void error_isItsPrefixAndTheMessageAsWritten()
+	{
+		assertEquals(CliSupport.error("") + SHOWN, CliSupport.error(MESSAGE));
+	}
+
+	@Test
+	@DisplayName("an error line shows ? for C1 controls, format characters and separators too")
+	void error_showsAQuestionMarkForEveryCharacterATerminalActsOn()
+	{
+		String message = "a" + (char)0x9B + "31m" + (char)0x202E + "b" + (char)0x2028 + "c";
+
+		assertEquals(CliSupport.error("") + "a?31m?b?c", CliSupport.error(message));
+		assertEquals(CliSupport.error("") + "null", CliSupport.error(null));
+	}
+
+	@Test
+	@DisplayName("with colours on, the prefix is coloured and the message is as it is written")
+	void error_coloursItsPrefixOnly_whenColoursAreOn()
+	{
+		String before = System.getProperty("picocli.ansi");
+		System.setProperty("picocli.ansi", "true");
+		try
+		{
+			assertEquals(Ansi.ON.string("@|red error:|@ ") + SHOWN, CliSupport.error(MESSAGE));
+		}
+		finally
+		{
+			if (before == null)
+			{
+				System.clearProperty("picocli.ansi");
+			}
+			else
+			{
+				System.setProperty("picocli.ansi", before);
+			}
+		}
+	}
+
+	@Test
+	@DisplayName("a failure no command handles is answered with its message as it is written")
+	void answerFailure_answersWithTheMessageAsWritten()
+	{
+		java.io.StringWriter errBuffer = new java.io.StringWriter();
+		picocli.CommandLine commandLine = new picocli.CommandLine(new EncryptCommand());
+		commandLine.setErr(new java.io.PrintWriter(errBuffer, true));
+
+		int exitCode = MysticCryptCli.answerFailure(new IllegalStateException(MESSAGE), commandLine,
+			null);
+
+		assertEquals(2, exitCode);
+		assertEquals(CliSupport.error("") + SHOWN, errBuffer.toString().strip());
+	}
+
+	@Test
+	@EnabledOnOs(value = OS.LINUX, disabledReason = "the file name holds characters Windows refuses")
+	@DisplayName("a file name in an error line is shown as it is written")
+	void convert_showsTheNameOfAMissingFileAsWritten(@TempDir java.nio.file.Path directory)
+	{
+		String missing = directory.resolve(MESSAGE).toString();
+
+		int exitCode = run("convert", "--in", missing, "--describe");
+
+		assertEquals(2, exitCode);
+		assertTrue(err.contains(SHOWN), "the name as it is written: " + err);
+		assertEquals(1, err.strip().lines().count(), "one line: " + err);
 	}
 }

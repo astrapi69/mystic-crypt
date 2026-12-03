@@ -212,8 +212,8 @@ class VerifyOpenPgpCommandTest extends AbstractCliTest
 		String rightToLeftOverride = String.valueOf((char)0x202E);
 		String lineSeparator = String.valueOf((char)0x2028);
 
-		assertEquals("a?31mb?c?d ä", VerifyOpenPgpCommand.printable("a" + controlSequenceIntroducer
-			+ "31mb" + rightToLeftOverride + "c" + lineSeparator + "d ä"));
+		assertEquals("a?31mb?c?d ä", CliSupport.printable("a" + controlSequenceIntroducer + "31mb"
+			+ rightToLeftOverride + "c" + lineSeparator + "d ä"));
 	}
 
 	@Test

@@ -272,8 +272,9 @@ public class KeystoreCommand implements Runnable
 					validUntil = String.valueOf(x509.getNotAfter());
 					fingerprint = CertificateExtensions.getFingerprint(x509, HashAlgorithm.SHA256);
 				}
-				System.out.println(alias + "\t" + entryKind + "\t" + algorithm + "\t" + subject
-					+ "\t" + validUntil + "\t" + fingerprint);
+				System.out.println(
+					CliSupport.printable(alias) + "\t" + entryKind + "\t" + algorithm + "\t"
+						+ CliSupport.printable(subject) + "\t" + validUntil + "\t" + fingerprint);
 				count++;
 			}
 			System.out.println(count + " entries");

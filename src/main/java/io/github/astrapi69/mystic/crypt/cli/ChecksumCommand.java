@@ -126,8 +126,8 @@ public class ChecksumCommand implements Callable<Integer>
 	 */
 	private void print(final byte[] result, final String label)
 	{
-		System.out
-			.println(CliSupport.HEX.formatHex(result) + "  " + label + " of " + file.getPath());
+		System.out.println(CliSupport.HEX.formatHex(result) + "  " + label + " of "
+			+ CliSupport.printable(file.getPath()));
 	}
 
 	private static byte[] plainDigest(final byte[] content, final String digestAlgorithm)

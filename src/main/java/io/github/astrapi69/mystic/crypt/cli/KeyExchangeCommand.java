@@ -269,7 +269,8 @@ public class KeyExchangeCommand implements Runnable
 				{
 					byte[] plain = KeyExchangeSupport.decryptMessage(sharedSecret,
 						readEnvelope(encrypted));
-					System.out.println("message: " + new String(plain, StandardCharsets.UTF_8));
+					System.out.println("message: "
+						+ CliSupport.printable(new String(plain, StandardCharsets.UTF_8)));
 				}
 				return 0;
 			}

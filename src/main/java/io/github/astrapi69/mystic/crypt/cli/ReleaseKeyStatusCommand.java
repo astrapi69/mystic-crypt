@@ -183,7 +183,7 @@ public class ReleaseKeyStatusCommand implements Callable<Integer>
 		for (KeyRingState certificate : certificates)
 		{
 			report.append('\n').append(certificate.fingerprint()).append("  ")
-				.append(certificate.userId()).append('\n');
+				.append(CliSupport.printable(certificate.userId())).append('\n');
 			for (KeyState keyState : certificate.keys())
 			{
 				report.append("  ").append(lineOf(keyState, today)).append('\n');

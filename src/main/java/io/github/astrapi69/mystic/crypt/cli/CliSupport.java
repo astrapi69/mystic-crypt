@@ -118,10 +118,33 @@ final class CliSupport
 		return text;
 	}
 
-	/** Renders an error line for a failed subcommand. */
+	/**
+	 * Renders an error line for a failed subcommand: the prefix {@code error:} in the colour of an
+	 * error, then the message as plain text on one line ({@link #printable(String)}). Only the
+	 * prefix goes through picocli's markup, so the message is shown as it is written.
+	 *
+	 * @param message
+	 *            why the subcommand failed
+	 * @return the line to print
+	 */
 	static String error(String message)
 	{
-		return Ansi.AUTO.string("@|red error:|@ " + message);
+		return Ansi.AUTO.string("@|red error:|@ ") + printable(message);
+	}
+
+	/**
+	 * The text on one line, with {@code ?} for every character a terminal would act on instead of
+	 * showing it: the control characters of both ranges (U+0000 to U+001F, U+007F to U+009F), the
+	 * format characters, among them the bidirectional overrides, and the line and paragraph
+	 * separators
+	 *
+	 * @param text
+	 *            the text to print, may be {@code null}
+	 * @return the text on one line
+	 */
+	static String printable(final String text)
+	{
+		return String.valueOf(text).replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", "?");
 	}
 
 	/** Renders a warning line: the command goes on, but the user did something to stop doing. */

@@ -306,6 +306,23 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 		assertTrue(report.contains("expires 2026-10-29"), report);
 	}
 
+	@Test
+	@DisplayName("a user ID is printed on the line of its certificate")
+	void readable_printsAUserIdOnTheLineOfItsCertificate()
+	{
+		KeyState key = key(Instant.parse("2030-01-01T00:00:00Z"));
+		String held = "Release Signer" + (char)0x1B + "\nsecond line";
+		KeyRingState ring = new KeyRingState(key.fingerprint(), held, List.of(key),
+			RevocationCertificate.ABSENT);
+
+		String report = ReleaseKeyStatusCommand.readable(directory, List.of(ring),
+			LocalDate.parse("2026-10-29"));
+
+		assertTrue(report.contains(key.fingerprint() + "  Release Signer??second line"), report);
+		assertEquals(0, report.lines().filter(line -> line.strip().equals("second line")).count(),
+			report);
+	}
+
 	private static KeyState key(final Instant expires)
 	{
 		return new KeyState("5B2FA6B11E298BC09287F423D8C403518C49CA75", true, "rsa2048", "SC",
