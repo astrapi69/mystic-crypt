@@ -81,13 +81,13 @@ id alone, in the CHANGELOG ("Releasing" in the README has the steps).
 Published so far:
 
 - [GHSA-qmg9-6hvp-3942](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-qmg9-6hvp-3942):
-  from 11.2 up to 13.12, the command line rendered picocli markup in its error
-  line and printed control characters from file names, key stores, key rings,
-  exception messages and key exchange messages unchanged, so such text could
-  restyle, overwrite or add lines to what the terminal showed, the fingerprint
-  line of `keyx receive` among it; fixed in 13.13, which renders no markup in
-  that text and prints `?` in place of each control or format character and
-  line or paragraph separator.
+  from 11.0.0 up to 13.12, the command line printed control characters from
+  exception messages, file names, key stores, key rings and key exchange
+  messages unchanged, and from 11.2 on rendered picocli markup in its error
+  line, so such text could restyle, overwrite or add lines to what the
+  terminal showed, the fingerprint line of `keyx receive` among it; fixed in
+  13.13, which renders no markup in that text and prints `?` in place of each
+  control or format character and line or paragraph separator.
 - [GHSA-m42j-97pf-6mc7](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-m42j-97pf-6mc7):
   from 12.0 up to 13.11, opening a file sealed with a passphrase spent as much
   key derivation work as the file's header asked for; fixed in 13.11.1, whose
