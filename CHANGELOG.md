@@ -1,6 +1,36 @@
 ## Change log
 ----------------------
 
+Version 13.14
+---------------
+
+A minor release: the command line takes every argument as it is written, reads no argument files any more and splits
+the values of `cert --key-usage`, `cert --critical` and every `--rule` itself; `MysticCryptCli.harden` sets up a
+command line that a consumer builds around `MysticCryptCli` the same way.
+
+SECURITY:
+
+- Fixes two security issues; their advisories follow once this release is on Maven Central.
+
+ADDED:
+
+- `MysticCryptCli.harden(CommandLine)` sets up a command line that a consumer builds around `MysticCryptCli` to answer
+  as `mystic-crypt` does: a parse error through the new `MysticCryptCli.answerParseError`, a failure no subcommand
+  handles through `answerFailure`, and every argument taken as it is written. Call it on the root command line once
+  its own subcommands are added.
+
+CHANGED:
+
+- the command line reads no argument files any more: an argument that starts with `@` is taken as it is written,
+  `@@NAME` included, which picocli shortened to `@NAME`. Pass the arguments themselves, for example through `xargs`.
+- `obfuscate` and `disentangle` split each `--rule` at its first `=` themselves; a rule that names no single character
+  before the `=` is a parse error with the usage help, `a rule names one character before '=', as in a=x, but named
+  '...'`, exit code 2 as before.
+
+FIXED:
+
+- `cert --key-usage ,` (commas only) names no key usage in its confirmation; it named an empty one, `()`.
+
 Version 13.13
 ---------------
 
