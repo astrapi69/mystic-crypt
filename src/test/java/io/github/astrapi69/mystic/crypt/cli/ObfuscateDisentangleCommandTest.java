@@ -25,8 +25,12 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Unit tests for the {@code obfuscate} and {@code disentangle} subcommands.
@@ -56,5 +60,44 @@ class ObfuscateDisentangleCommandTest extends AbstractCliTest
 		assertEquals(0,
 			runWithStdin("abba", "obfuscate", "--rule", "a=x", "--rule", "b=y", "--text-stdin"));
 		assertEquals("xyyx", out.strip());
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "obfuscate", "disentangle" })
+	void aRuleWithAnUnbalancedQuoteGetsNoPicocliWarning(String command)
+	{
+		String rule = "a=\"x" + (char)0x1B + "]0;z" + (char)0x07 + (char)0x1B + "[2J";
+
+		run(command, "--text", "hi", "--rule", rule);
+
+		assertFalse(err.contains("picocli WARN"), "no picocli warning: '" + err + "'");
+		assertFalse(err.indexOf(0x1B) >= 0 || err.indexOf(0x07) >= 0,
+			"no control character of the rule reaches standard error: '" + err + "'");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "a", "", "ab=x", "=x" })
+	void aRuleThatNamesNoSingleCharacterIsAParseError(String rule)
+	{
+		assertEquals(2, run("obfuscate", "--text", "hi", "--rule", rule),
+			"exit code 2 for '" + rule + "', stderr was: '" + err + "'");
+		assertTrue(err.contains("'--rule'"), "the answer names the option: '" + err + "'");
+		assertFalse(err.contains("\tat "), "no stack trace: '" + err + "'");
+	}
+
+	@Test
+	void aRuleMayReplaceACharacterWithTheEqualsSign()
+	{
+		assertEquals(0, run("obfuscate", "--rule", "a==", "--text", "abba"),
+			"stderr was: '" + err + "'");
+		assertEquals("=bb=", out.strip());
+	}
+
+	@Test
+	void aLaterRuleForTheSameCharacterWins()
+	{
+		assertEquals(0, run("obfuscate", "--rule", "a=x", "--rule", "a=y", "--text", "abba"),
+			"stderr was: '" + err + "'");
+		assertEquals("ybby", out.strip());
 	}
 }

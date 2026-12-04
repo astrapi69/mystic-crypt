@@ -24,7 +24,7 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
-import java.util.Map;
+import java.util.List;
 import java.util.concurrent.Callable;
 
 import io.github.astrapi69.mystic.crypt.obfuscation.character.ObfuscatorExtensions;
@@ -52,8 +52,8 @@ public class DisentangleCommand implements Callable<Integer>
 	{
 	}
 
-	@Option(names = "--rule", required = true, description = "A character substitution a=x (repeatable).")
-	Map<Character, String> rules;
+	@Option(names = "--rule", required = true, paramLabel = "<Character=String>", converter = ObfuscationRuleSupport.SubstitutionConverter.class, description = "A character substitution a=x (repeatable).")
+	List<ObfuscationRuleSupport.Substitution> rules;
 
 	@Option(names = "--text", description = "The obfuscated text. Prefer --text-stdin for larger input.")
 	String text;
