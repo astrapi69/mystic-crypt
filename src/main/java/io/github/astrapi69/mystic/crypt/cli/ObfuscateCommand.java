@@ -24,7 +24,7 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
-import java.util.Map;
+import java.util.List;
 import java.util.concurrent.Callable;
 
 import io.github.astrapi69.mystic.crypt.obfuscation.character.ObfuscatorExtensions;
@@ -56,10 +56,10 @@ public class ObfuscateCommand implements Callable<Integer>
 	{
 	}
 
-	@Option(names = "--rule", required = true, description = "A character substitution a=x, or an "
+	@Option(names = "--rule", required = true, paramLabel = "<Character=String>", converter = ObfuscationRuleSupport.SubstitutionConverter.class, description = "A character substitution a=x, or an "
 		+ "operated one a=x:UPPERCASE@0,3 which writes the operated character at those positions "
 		+ "and the substitution everywhere else (repeatable).")
-	Map<Character, String> rules;
+	List<ObfuscationRuleSupport.Substitution> rules;
 
 	@Option(names = "--text", description = "The text to obfuscate. Prefer --text-stdin for larger input.")
 	String text;

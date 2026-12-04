@@ -34,6 +34,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -44,6 +45,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
+import picocli.CommandLine;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
 
 /**
  * Unit tests for the extensions {@code cert} gained: basic constraints, key usage and subject
@@ -240,6 +244,92 @@ class CertificateExtensionsCommandTest extends AbstractCliTest
 
 		assertTrue(err.contains("is not a key usage") && err.contains("digitalSignature"),
 			"the message must list the usages, but was: '" + err + "'");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "--key-usage", "--critical" })
+	void aValueWithAnUnbalancedQuoteGetsNoPicocliWarning(String option, @TempDir File tempDir)
+	{
+		String value = "\"x" + (char)0x1B + "]0;z" + (char)0x07 + (char)0x1B + "[2J";
+
+		run("cert", "--subject", "CN=x", "--days", "1", option, value, "--out",
+			new File(tempDir, "x.pem").getPath());
+
+		assertFalse(err.contains("picocli WARN"), "no picocli warning: '" + err + "'");
+		assertFalse(err.indexOf(0x1B) >= 0 || err.indexOf(0x07) >= 0,
+			"no control character of the value reaches standard error: '" + err + "'");
+	}
+
+	@Test
+	void severalValuesOfOneOptionAddUp(@TempDir File tempDir) throws Exception
+	{
+		File pem = new File(tempDir, "usage.pem");
+
+		assertEquals(0,
+			run("cert", "--subject", "CN=usage", "--days", "1", "--key-usage", "digitalSignature",
+				"--key-usage", "keyCertSign,cRLSign", "--critical", "key-usage", "--out",
+				pem.getPath()),
+			"stderr was: '" + err + "'");
+
+		boolean[] keyUsage = read(pem).getKeyUsage();
+		assertTrue(keyUsage[0] && keyUsage[5] && keyUsage[6], "all three usages must be set");
+		assertTrue(read(pem).getCriticalExtensionOIDs().contains("2.5.29.15"),
+			"key usage must be critical");
+		assertTrue(out.contains("key usage (digitalSignature, keyCertSign, cRLSign)"),
+			"stdout was: '" + out + "'");
+	}
+
+	@Test
+	void aCriticalValueWithACommaInsideQuotesStaysOneItem(@TempDir File tempDir) throws Exception
+	{
+		File pem = new File(tempDir, "quoted.pem");
+
+		assertEquals(0, run("cert", "--subject", "CN=x", "--days", "1", "--san", "dns:example.org",
+			"--critical", "\"x,san,y\"", "--out", pem.getPath()), "stderr was: '" + err + "'");
+
+		assertTrue(read(pem).getNonCriticalExtensionOIDs().contains("2.5.29.17"),
+			"the quoted value is one item, which names no extension, so the subject alternative "
+				+ "names stay non-critical");
+	}
+
+	/** A command whose one option picocli splits, to compare the items with picocli's */
+	@Command(name = "split")
+	static class Splitter implements Runnable
+	{
+		@Option(names = "--value", split = ",")
+		List<String> values = new ArrayList<>();
+
+		@Override
+		public void run()
+		{
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "a", "a,b", "\"x,san,y\"", "a,\"b,c\",d", "\"a,b\",\"c,d\"", ",", ",,",
+			"a,", ",a", "a,,b", "", "\\\"a,b\\\"", "\"a\\\"b,c\"", "\"a\"\"b,c\"", "a,\"",
+			"x\\\\\"a,b\"", "\"x,san" })
+	void commaSeparated_givesTheItemsPicocliSplitAValueInto(String value)
+	{
+		Splitter splitter = new Splitter();
+		new CommandLine(splitter).parseArgs("--value", value);
+
+		assertEquals(splitter.values, CertificateCommand.commaSeparated(List.of(value)),
+			"the items of '" + value + "'");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { ",", ",," })
+	void aKeyUsageOfCommasOnlyNamesNoKeyUsage(String value, @TempDir File tempDir) throws Exception
+	{
+		File pem = new File(tempDir, "commas.pem");
+
+		assertEquals(0, run("cert", "--subject", "CN=x", "--days", "1", "--key-usage", value,
+			"--out", pem.getPath()), "stderr was: '" + err + "'");
+
+		assertNull(read(pem).getKeyUsage(), "no key usage extension is written");
+		assertFalse(out.contains("key usage"),
+			"the confirmation names no key usage the certificate does not carry: '" + out + "'");
 	}
 
 	@ParameterizedTest
