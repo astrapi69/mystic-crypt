@@ -10,7 +10,8 @@ command line that a consumer builds around `MysticCryptCli` the same way.
 
 SECURITY:
 
-- Fixes two security issues; their advisories follow once this release is on Maven Central.
+- Fixes two security issues; their advisories follow once this release is on Maven Central (GHSA-frqm-98qr-67jw,
+  GHSA-vm3w-xf28-mwg6).
 
 ADDED:
 
