@@ -97,19 +97,23 @@ public class MysticCryptCli implements Runnable
 	}
 
 	/**
-	 * Sets a command line up to answer as {@code mystic-crypt} does: an argument the command line
-	 * cannot use is shown as it is written, a failure no subcommand handles is one error line, and
-	 * every argument is taken as it is written, without argument files.
+	 * Hardens a command line against arguments someone else chose, which a shell pattern such as
+	 * {@code *} hands the command as file names: an argument the command line cannot use is shown
+	 * without the control characters it holds, a failure no subcommand handles is one error line,
+	 * and no argument is replaced by the content of a file (GHSA-frqm-98qr-67jw,
+	 * GHSA-vm3w-xf28-mwg6).
 	 * <p>
 	 * It sets {@link #answerParseError} for an argument the command line cannot use, which prints
-	 * the argument as {@link CliSupport#printable(String)} gives it; {@link #answerFailure} for a
-	 * failure a subcommand does not handle itself, one error line instead of a stack trace; and
-	 * turns picocli's argument files off, which it reads by default, so an argument that starts
-	 * with {@code @} is taken as it is written.
+	 * the argument as {@link CliSupport#printable(String)} gives it instead of picocli's answer,
+	 * which quotes it with its control characters; {@link #answerFailure} for a failure a
+	 * subcommand does not handle itself, one error line instead of a stack trace; and turns
+	 * picocli's argument files off, which it reads by default, so an argument that starts with
+	 * {@code @} stays that argument instead of bringing in the content of the file it names as
+	 * further arguments, options among them.
 	 * <p>
 	 * Public so that a consumer that builds its own {@link CommandLine} around
-	 * {@link MysticCryptCli} answers as {@code mystic-crypt} itself does. Call it on the root
-	 * command line, once its subcommands are added.
+	 * {@link MysticCryptCli} is as hard as {@code mystic-crypt} itself. Call it on the root command
+	 * line, once its subcommands are added.
 	 * <p>
 	 * picocli's own tracer writes to standard error past the handlers of a command line, and warns
 	 * about an unbalanced quote whenever it splits a value, that is for an option or parameter with
