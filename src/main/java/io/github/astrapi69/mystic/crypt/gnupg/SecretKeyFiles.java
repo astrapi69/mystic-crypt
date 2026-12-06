@@ -45,13 +45,13 @@ import org.bouncycastle.gpg.SExpression;
  * Which keys have their secret part in a GnuPG home's {@code private-keys-v1.d}, told without
  * decrypting anything.
  * <p>
- * gpg names each file there by the key's keygrip, which Bouncy Castle's {@code KeyGripCalculator}
- * does not compute the way gpg does: it hashes the RSA modulus without the leading zero byte gpg
- * hashes, and it refuses elliptic curve keys. But every file also carries the key's public part in
- * the clear - the modulus {@code n} of an RSA key, the point {@code q} of an elliptic curve key -
- * and that is matched against the public keys of the keyring instead. The RSA half is
- * bcgit/bc-java#2534, fixed in a Bouncy Castle beta; this goes or narrows with the release that
- * carries it (#256).
+ * gpg names each file there by the key's keygrip. Bouncy Castle's {@code KeyGripCalculator}
+ * computes it for RSA keys only and refuses elliptic curve keys, so the file names are not used.
+ * Every file also carries the key's public part in the clear - the modulus {@code n} of an RSA key,
+ * the point {@code q} of an elliptic curve key - and that is matched against the public keys of the
+ * keyring instead. {@code GnuPgHomeTest} measures both halves of the calculator against gpg, and
+ * its test of the elliptic curve keys turns red the day a release computes their keygrips, which is
+ * when matching by name becomes possible.
  */
 final class SecretKeyFiles
 {
@@ -181,7 +181,7 @@ final class SecretKeyFiles
 	{
 		for (String label : SECRET_KEY_LABELS)
 		{
-			if (isLabelled(key, label))
+			if (key.hasLabel(label))
 			{
 				return true;
 			}
@@ -199,22 +199,10 @@ final class SecretKeyFiles
 		return value;
 	}
 
-	/**
-	 * Whether the expression starts with the given label. Bouncy Castle's own check casts the first
-	 * value to bytes, which throws for an expression that starts with another expression, as gpg's
-	 * protected keys contain (bcgit/bc-java#2535, fixed in a Bouncy Castle beta; this guard goes
-	 * with the release that carries it, #256)
-	 */
-	private static boolean isLabelled(final SExpression expression, final String label)
-	{
-		return !expression.getValues().isEmpty() && expression.getValue(0) instanceof String
-			&& expression.hasLabel(label);
-	}
-
 	/** The bytes of the first expression with the given label, searched depth first */
 	private static byte[] valueOf(final SExpression expression, final String label)
 	{
-		if (isLabelled(expression, label) && expression.getValues().size() > 1
+		if (expression.hasLabel(label) && expression.getValues().size() > 1
 			&& expression.getValue(1)instanceof byte[] bytes)
 		{
 			return bytes;
