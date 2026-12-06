@@ -384,7 +384,7 @@ class GnuPgHomeTest
 	}
 
 	@Test
-	@DisplayName("key files in the canonical form gpg-agent wrote before its extended key format")
+	@DisplayName("key files in the canonical form gpg-agent wrote before its extended key format read as their extended form")
 	void read_keyFilesInCanonicalForm() throws IOException
 	{
 		Path copy = copyOfTheHome("canonical-key-files");
@@ -400,7 +400,7 @@ class GnuPgHomeTest
 		{
 			for (KeyState key : ring.keys())
 			{
-				assertEquals(SecretPart.UNKNOWN, key.secret(), key.toString());
+				assertEquals(key(key.fingerprint()).secret(), key.secret(), key.toString());
 			}
 		}
 	}
