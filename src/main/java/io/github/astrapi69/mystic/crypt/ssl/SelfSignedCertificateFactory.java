@@ -30,8 +30,10 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.BasicConstraints;
@@ -61,6 +63,10 @@ public final class SelfSignedCertificateFactory
 
 	/** The key algorithm whose signatures RFC 4055 requires to be PSS. */
 	private static final String RSASSA_PSS = "RSASSA-PSS";
+
+	/** The names of the extensions a caller can mark critical, as {@link Extensions} lists them. */
+	private static final List<String> CRITICAL_EXTENSION_NAMES = List.of("basic-constraints",
+		"key-usage", "san");
 
 	private SelfSignedCertificateFactory()
 	{
@@ -139,7 +145,7 @@ public final class SelfSignedCertificateFactory
 	 *            the subject alternative names, empty to leave the extension out
 	 * @param criticalExtensions
 	 *            the names of the extensions to mark critical, from {@code basic-constraints},
-	 *            {@code key-usage} and {@code san}
+	 *            {@code key-usage} and {@code san}, each trimmed and in any case
 	 */
 	public record Extensions(BasicConstraintsSpec basicConstraints, List<String> keyUsages,
 		List<SubjectAlternativeName> subjectAlternativeNames, List<String> criticalExtensions) {
@@ -160,6 +166,8 @@ public final class SelfSignedCertificateFactory
 	 * @param extensions
 	 *            the extensions to write
 	 * @return the certificate
+	 * @throws IllegalArgumentException
+	 *             if a key usage name or a critical extension name is none that exists
 	 * @throws Exception
 	 *             if the certificate cannot be built or signed
 	 */
@@ -215,23 +223,21 @@ public final class SelfSignedCertificateFactory
 	private static void addExtensions(final JcaX509v3CertificateBuilder builder,
 		final Extensions extensions) throws Exception
 	{
+		final Set<String> critical = criticalExtensionNames(extensions.criticalExtensions());
 		final BasicConstraintsSpec basicConstraints = extensions.basicConstraints();
 		if (basicConstraints != null)
 		{
-			builder.addExtension(Extension.basicConstraints,
-				extensions.criticalExtensions().contains("basic-constraints"),
+			builder.addExtension(Extension.basicConstraints, critical.contains("basic-constraints"),
 				newBasicConstraints(basicConstraints));
 		}
 		if (!extensions.keyUsages().isEmpty())
 		{
-			builder.addExtension(Extension.keyUsage,
-				extensions.criticalExtensions().contains("key-usage"),
+			builder.addExtension(Extension.keyUsage, critical.contains("key-usage"),
 				new KeyUsage(keyUsageBits(extensions.keyUsages())));
 		}
 		if (!extensions.subjectAlternativeNames().isEmpty())
 		{
-			builder.addExtension(Extension.subjectAlternativeName,
-				extensions.criticalExtensions().contains("san"),
+			builder.addExtension(Extension.subjectAlternativeName, critical.contains("san"),
 				newGeneralNames(extensions.subjectAlternativeNames()));
 		}
 	}
@@ -297,6 +303,32 @@ public final class SelfSignedCertificateFactory
 			generalNames.add(new GeneralName(name.tag(), name.value()));
 		}
 		return new GeneralNames(generalNames.toArray(new GeneralName[0]));
+	}
+
+	/**
+	 * The names of the extensions to mark critical, each trimmed and in lower case, as the key
+	 * usage names are read.
+	 *
+	 * @param names
+	 *            the names as given
+	 * @return the names, trimmed and in lower case
+	 * @throws IllegalArgumentException
+	 *             if a name is none of {@code basic-constraints}, {@code key-usage} and {@code san}
+	 */
+	static Set<String> criticalExtensionNames(final List<String> names)
+	{
+		final Set<String> extensionNames = new HashSet<>();
+		for (final String name : names)
+		{
+			final String extensionName = name.trim().toLowerCase(Locale.ROOT);
+			if (!CRITICAL_EXTENSION_NAMES.contains(extensionName))
+			{
+				throw new IllegalArgumentException("'" + name + "' names no extension to mark "
+					+ "critical. Use basic-constraints, key-usage or san.");
+			}
+			extensionNames.add(extensionName);
+		}
+		return extensionNames;
 	}
 
 	/**
