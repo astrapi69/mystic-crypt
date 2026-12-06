@@ -204,11 +204,11 @@ public final class OfflineMedium
 	 */
 	private static List<Object> objectsIn(final Path copy)
 	{
-		List<Object> objects = new ArrayList<>();
 		if (copy == null)
 		{
-			return objects;
+			return List.of();
 		}
+		List<Object> objects = new ArrayList<>();
 		try
 		{
 			if (Files.size(copy) > MAXIMUM_FILE_SIZE)
