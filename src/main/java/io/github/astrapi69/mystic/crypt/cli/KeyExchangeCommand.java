@@ -85,9 +85,13 @@ public class KeyExchangeCommand implements Runnable
 		}
 	}
 
-	/** Reads one envelope from a file, trimmed of the trailing newline a file carries. */
+	/**
+	 * Reads one envelope from a file, trimmed of the trailing newline a file carries; a file larger
+	 * than {@link InputLimit#ofThisJvm()} allows is refused before it is read
+	 */
 	private static String readEnvelope(final File source) throws IOException
 	{
+		InputLimit.ofThisJvm().requireFits(source);
 		return Files.readString(source.toPath(), StandardCharsets.UTF_8).trim();
 	}
 
@@ -149,6 +153,7 @@ public class KeyExchangeCommand implements Runnable
 	 * The sender's side: encapsulates against the recipient's public half.
 	 */
 	@Command(name = "send", mixinStandardHelpOptions = true, //
+		footer = InputLimit.HELP, //
 		description = "Take the recipient's public key and produce a handshake and a shared "
 			+ "secret. Exit code 0 = done, 2 = error.")
 	public static class SendCommand implements Callable<Integer>
@@ -197,7 +202,9 @@ public class KeyExchangeCommand implements Runnable
 				}
 				if (messageStdin)
 				{
-					message = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
+					message = new String(
+						InputLimit.ofThisJvm().readAll(System.in, "standard input"),
+						StandardCharsets.UTF_8);
 				}
 				String publicKey = readEnvelope(recipient);
 				KeyExchangeSupport.Handshake handshake = KeyExchangeSupport.encapsulate(publicKey);
@@ -225,6 +232,7 @@ public class KeyExchangeCommand implements Runnable
 	 * The recipient's side again: turns the handshake into the same secret.
 	 */
 	@Command(name = "receive", mixinStandardHelpOptions = true, //
+		footer = InputLimit.HELP, //
 		description = "Take the handshake and arrive at the same shared secret. "
 			+ "Exit code 0 = done, 2 = error.")
 	public static class ReceiveCommand implements Callable<Integer>

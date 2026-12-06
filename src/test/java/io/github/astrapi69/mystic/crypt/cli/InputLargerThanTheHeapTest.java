@@ -122,13 +122,9 @@ class InputLargerThanTheHeapTest
 				new Case(false,
 					in -> new String[] { "share", "split", "--file", in.large().getPath(), "-t",
 							"2", "-n", "3", "-o", in.path("out.txt") })),
-			Arguments.of("describe a file as a key", new Case(false,
-				in -> new String[] { "convert", "-i", in.large().getPath(), "--describe" })));
-	}
-
-	static Stream<Arguments> commandsThatStillReadTheirInputWhole()
-	{
-		return Stream.of(
+			Arguments.of("describe a file as a key",
+				new Case(false,
+					in -> new String[] { "convert", "-i", in.large().getPath(), "--describe" })),
 			Arguments.of("send a message from standard input",
 				new Case(true,
 					in -> new String[] { "keyx", "send", "-r", in.path("no-key.txt"),
@@ -140,9 +136,13 @@ class InputLargerThanTheHeapTest
 					in -> new String[] { "keyx", "receive", "-k", in.large().getPath(), "-s",
 							in.small().getPath() })),
 			Arguments.of("combine the shares of a file larger than the heap",
-				new Case(false,
-					in -> new String[] { "share", "combine", "--file", in.large().getPath(), "-o",
-							in.path("out.txt") })),
+				new Case(false, in -> new String[] { "share", "combine", "--file",
+						in.large().getPath(), "-o", in.path("out.txt") })));
+	}
+
+	static Stream<Arguments> commandsThatReadTheFirstLineOfTheirInput()
+	{
+		return Stream.of(
 			Arguments.of("encrypt with a passphrase file of one line larger than the heap",
 				new Case(false,
 					in -> new String[] { "encrypt", "-i", in.small().getPath(), "-o",
@@ -150,27 +150,6 @@ class InputLargerThanTheHeapTest
 			Arguments.of("encrypt with a passphrase line from standard input larger than the heap",
 				new Case(true, in -> new String[] { "encrypt", "-i", in.small().getPath(), "-o",
 						in.path("out.bin"), "--passphrase-stdin" })));
-	}
-
-	/**
-	 * Today's behaviour of the reads #378 left: the input is read whole, or its first line is, and
-	 * an input the heap cannot hold ends in an OutOfMemoryError that no handler of the command line
-	 * answers, with a stack trace and exit code 1
-	 */
-	@ParameterizedTest(name = "{0}")
-	@MethodSource("commandsThatStillReadTheirInputWhole")
-	void anInputLargerThanTheHeap_stillEndsInAnOutOfMemoryError(String name, Case command,
-		@TempDir File tempDir) throws Exception
-	{
-		Inputs inputs = inputs(tempDir);
-
-		SeparateJvm.Answer answer = SeparateJvm.run(tempDir, SMALL_HEAP_MIB,
-			command.largeOnStandardInput() ? inputs.large() : inputs.small(),
-			command.arguments().apply(inputs));
-
-		assertEquals(1, answer.exitCode(), "stderr was: '" + answer.err() + "'");
-		assertTrue(answer.err().contains("java.lang.OutOfMemoryError"),
-			"stderr was: '" + answer.err() + "'");
 	}
 
 	/**
@@ -202,6 +181,33 @@ class InputLargerThanTheHeapTest
 		{
 			assertFalse(new File(tempDir, output).exists(), output + " must not be written");
 		}
+	}
+
+	/**
+	 * A first line larger than the limit is refused while it is read: exit code 2, one line that
+	 * says so and names the limit, and no output written. Read with a BufferedReader, a line
+	 * without a line end was read whole and ended in an OutOfMemoryError with exit code 1
+	 */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("commandsThatReadTheFirstLineOfTheirInput")
+	void aFirstLineLargerThanTheHeap_isRefusedWhileItIsRead(String name, Case command,
+		@TempDir File tempDir) throws Exception
+	{
+		Inputs inputs = inputs(tempDir);
+
+		SeparateJvm.Answer answer = SeparateJvm.run(tempDir, SMALL_HEAP_MIB,
+			command.largeOnStandardInput() ? inputs.large() : inputs.small(),
+			command.arguments().apply(inputs));
+
+		assertEquals(2, answer.exitCode(), "stderr was: '" + answer.err() + "'");
+		String measured = "the first line of "
+			+ (command.largeOnStandardInput() ? "standard input" : inputs.large().getPath())
+			+ " holds more than";
+		assertTrue(answer.err().contains(measured), "stderr was: '" + answer.err() + "'");
+		assertTrue(LIMIT.matcher(answer.err()).find(), "stderr was: '" + answer.err() + "'");
+		assertFalse(answer.err().contains("OutOfMemoryError"),
+			"stderr was: '" + answer.err() + "'");
+		assertFalse(new File(tempDir, "out.bin").exists(), "out.bin must not be written");
 	}
 
 	/**
