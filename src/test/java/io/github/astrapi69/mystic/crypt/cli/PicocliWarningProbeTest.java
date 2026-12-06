@@ -71,7 +71,7 @@ class PicocliWarningProbeTest
 			"the probe needs the tracer at WARN or above, as a user has it; it is at "
 				+ CommandLine.tracer().getLevel());
 
-		List<String> warned = probe(MysticCryptCli.harden(new CommandLine(new MysticCryptCli())));
+		List<String> warned = probe(MysticCryptCli.harden(new CommandLine(MysticCryptCli.class)));
 
 		assertEquals(List.of(), warned, "picocli warned for these arguments");
 	}
