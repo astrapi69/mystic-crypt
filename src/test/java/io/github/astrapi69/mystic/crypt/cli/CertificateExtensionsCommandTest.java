@@ -34,6 +34,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -44,6 +45,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
+import picocli.CommandLine;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
 
 /**
  * Unit tests for the extensions {@code cert} gained: basic constraints, key usage and subject
@@ -243,6 +247,139 @@ class CertificateExtensionsCommandTest extends AbstractCliTest
 	}
 
 	@ParameterizedTest
+	@ValueSource(strings = { "--key-usage", "--critical" })
+	void aValueWithAnUnbalancedQuoteGetsNoPicocliWarning(String option, @TempDir File tempDir)
+	{
+		String value = "\"x" + (char)0x1B + "]0;z" + (char)0x07 + (char)0x1B + "[2J";
+
+		run("cert", "--subject", "CN=x", "--days", "1", option, value, "--out",
+			new File(tempDir, "x.pem").getPath());
+
+		assertFalse(err.contains("picocli WARN"), "no picocli warning: '" + err + "'");
+		assertFalse(err.indexOf(0x1B) >= 0 || err.indexOf(0x07) >= 0,
+			"no control character of the value reaches standard error: '" + err + "'");
+	}
+
+	@Test
+	void severalValuesOfOneOptionAddUp(@TempDir File tempDir) throws Exception
+	{
+		File pem = new File(tempDir, "usage.pem");
+
+		assertEquals(0,
+			run("cert", "--subject", "CN=usage", "--days", "1", "--key-usage", "digitalSignature",
+				"--key-usage", "keyCertSign,cRLSign", "--critical", "key-usage", "--out",
+				pem.getPath()),
+			"stderr was: '" + err + "'");
+
+		boolean[] keyUsage = read(pem).getKeyUsage();
+		assertTrue(keyUsage[0] && keyUsage[5] && keyUsage[6], "all three usages must be set");
+		assertTrue(read(pem).getCriticalExtensionOIDs().contains("2.5.29.15"),
+			"key usage must be critical");
+		assertTrue(out.contains("key usage (digitalSignature, keyCertSign, cRLSign)"),
+			"stdout was: '" + out + "'");
+	}
+
+	/**
+	 * The quoted value is one item, which names no extension: it is refused whole, and no comma
+	 * inside the quotes splits a known name out of it
+	 */
+	@Test
+	void aCriticalValueWithACommaInsideQuotesStaysOneItem(@TempDir File tempDir)
+	{
+		File pem = new File(tempDir, "quoted.pem");
+
+		assertEquals(2, run("cert", "--subject", "CN=x", "--days", "1", "--san", "dns:example.org",
+			"--critical", "\"x,san,y\"", "--out", pem.getPath()));
+
+		assertTrue(err.contains("'\"x,san,y\"' names no extension to mark critical"),
+			"the message names the quoted value as one name, but was: '" + err + "'");
+		assertFalse(pem.exists(), "no certificate is written");
+	}
+
+	/**
+	 * A name is taken as the key usages are: with the spaces around it trimmed and in any case, so
+	 * the extension it names is marked critical
+	 */
+	@ParameterizedTest
+	@CsvSource({ "basic-constraints, 2.5.29.19", "key-usage, 2.5.29.15", "san, 2.5.29.17",
+			"' key-usage', 2.5.29.15", "'san ', 2.5.29.17", "Basic-Constraints, 2.5.29.19" })
+	void aCriticalNameMarksItsExtensionCritical(String name, String oid, @TempDir File tempDir)
+		throws Exception
+	{
+		File pem = new File(tempDir, "critical.pem");
+
+		assertEquals(0,
+			run("cert", "--subject", "CN=x", "--days", "1", "--basic-constraints", "ca",
+				"--key-usage", "keyCertSign", "--san", "dns:example.org", "--critical", name,
+				"--out", pem.getPath()),
+			"stderr was: '" + err + "'");
+
+		assertEquals(java.util.Set.of(oid), read(pem).getCriticalExtensionOIDs(),
+			"'" + name + "' marks its extension critical, and only that one");
+	}
+
+	/**
+	 * A name that is none of the three is refused with the ones that exist, as an unknown key usage
+	 * is, and no certificate is written: a caller who mistyped it would otherwise believe an
+	 * extension critical that is not
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "kye-usage", "", "subject-alternative-names", "key usage" })
+	void aCriticalNameThatNamesNoExtensionIsRefused(String name, @TempDir File tempDir)
+	{
+		File pem = new File(tempDir, "x.pem");
+
+		assertEquals(2, run("cert", "--subject", "CN=x", "--days", "1", "--key-usage",
+			"digitalSignature", "--critical", name, "--out", pem.getPath()));
+
+		assertTrue(
+			err.contains("names no extension to mark critical")
+				&& err.contains("basic-constraints, key-usage or san"),
+			"the message must list the names, but was: '" + err + "'");
+		assertFalse(pem.exists(), "no certificate is written for '" + name + "'");
+	}
+
+	/** A command whose one option picocli splits, to compare the items with picocli's */
+	@Command(name = "split")
+	static class Splitter implements Runnable
+	{
+		@Option(names = "--value", split = ",")
+		List<String> values = new ArrayList<>();
+
+		@Override
+		public void run()
+		{
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "a", "a,b", "\"x,san,y\"", "a,\"b,c\",d", "\"a,b\",\"c,d\"", ",", ",,",
+			"a,", ",a", "a,,b", "", "\\\"a,b\\\"", "\"a\\\"b,c\"", "\"a\"\"b,c\"", "a,\"",
+			"x\\\\\"a,b\"", "\"x,san" })
+	void commaSeparated_givesTheItemsPicocliSplitAValueInto(String value)
+	{
+		Splitter splitter = new Splitter();
+		new CommandLine(splitter).parseArgs("--value", value);
+
+		assertEquals(splitter.values, CertificateCommand.commaSeparated(List.of(value)),
+			"the items of '" + value + "'");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { ",", ",," })
+	void aKeyUsageOfCommasOnlyNamesNoKeyUsage(String value, @TempDir File tempDir) throws Exception
+	{
+		File pem = new File(tempDir, "commas.pem");
+
+		assertEquals(0, run("cert", "--subject", "CN=x", "--days", "1", "--key-usage", value,
+			"--out", pem.getPath()), "stderr was: '" + err + "'");
+
+		assertNull(read(pem).getKeyUsage(), "no key usage extension is written");
+		assertFalse(out.contains("key usage"),
+			"the confirmation names no key usage the certificate does not carry: '" + out + "'");
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = { "example.org", "dns:", ":example.org", "ftp:example.org" })
 	void aSubjectAlternativeNameWithoutAKnownTypeIsRefused(String value, @TempDir File tempDir)
 	{
@@ -320,5 +457,23 @@ class CertificateExtensionsCommandTest extends AbstractCliTest
 			out.contains("--basic-constraints") && out.contains("--key-usage")
 				&& out.contains("--san") && out.contains("--critical"),
 			"stdout was: '" + out + "'");
+	}
+
+	/**
+	 * The usage help shows that the option takes several values separated by commas, in the form
+	 * picocli printed while it split them itself (13.13); the command has split them on its own
+	 * since 13.14
+	 */
+	@ParameterizedTest
+	@CsvSource({ "--key-usage, <keyUsages>", "--critical, <criticalExtensions>" })
+	void theUsageHelpShowsThatTheOptionTakesSeveralValuesSeparatedByCommas(String option,
+		String label)
+	{
+		String listForm = option + "=" + label + "[," + label + "...]";
+
+		assertEquals(0, run("cert", "--help"), "stderr was: '" + err + "'");
+
+		assertTrue(out.contains(listForm),
+			"the usage help must show '" + listForm + "', but was: '" + out + "'");
 	}
 }

@@ -25,8 +25,10 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 
-import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 
+import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 
@@ -46,9 +48,10 @@ import picocli.CommandLine.Command;
 	subcommands = { HashCommand.class, VerifyCommand.class, KeygenCommand.class, KemCommand.class,
 			ChecksumCommand.class, DerToPemCommand.class, ObfuscateCommand.class,
 			DisentangleCommand.class, CertificateCommand.class, KeystoreCommand.class,
-			SignCommand.class, VerifySignatureCommand.class, EncryptCommand.class,
-			DecryptCommand.class, ShareCommand.class, KeyExchangeCommand.class,
-			ConvertCommand.class, ReleaseKeyCommand.class, CommandLine.HelpCommand.class })
+			SignCommand.class, VerifySignatureCommand.class, VerifyOpenPgpCommand.class,
+			EncryptCommand.class, DecryptCommand.class, ShareCommand.class,
+			KeyExchangeCommand.class, ConvertCommand.class, ReleaseKeyCommand.class,
+			CommandLine.HelpCommand.class })
 public class MysticCryptCli implements Runnable
 {
 
@@ -90,8 +93,108 @@ public class MysticCryptCli implements Runnable
 	 */
 	public static int execute(String... args)
 	{
-		return new CommandLine(new MysticCryptCli())
-			.setExecutionExceptionHandler(MysticCryptCli::answerFailure).execute(args);
+		return harden(new CommandLine(new MysticCryptCli())).execute(args);
+	}
+
+	/**
+	 * Hardens a command line against arguments someone else chose, which a shell pattern such as
+	 * {@code *} hands the command as file names: an argument the command line cannot use is shown
+	 * without the control characters it holds, a failure no subcommand handles is one error line,
+	 * and no argument is replaced by the content of a file (GHSA-frqm-98qr-67jw,
+	 * GHSA-vm3w-xf28-mwg6).
+	 * <p>
+	 * It sets {@link #answerParseError} for an argument the command line cannot use, which prints
+	 * the argument as {@link CliSupport#printable(String)} gives it instead of picocli's answer,
+	 * which quotes it with its control characters; {@link #answerFailure} for a failure a
+	 * subcommand does not handle itself, one error line instead of a stack trace; and turns
+	 * picocli's argument files off, which it reads by default, so an argument that starts with
+	 * {@code @} stays that argument instead of bringing in the content of the file it names as
+	 * further arguments, options among them.
+	 * <p>
+	 * Public so that a consumer that builds its own {@link CommandLine} around
+	 * {@link MysticCryptCli} is as hard as {@code mystic-crypt} itself. Call it on the root command
+	 * line, once its subcommands are added.
+	 * <p>
+	 * picocli's own tracer writes to standard error past the handlers of a command line, and warns
+	 * about an unbalanced quote whenever it splits a value, that is for an option or parameter with
+	 * a {@code split} regex or a map type. The commands of {@code mystic-crypt} declare none. A
+	 * consumer whose own command declares one and wants none of these warnings turns the tracer off
+	 * in its {@code main}, with {@code CommandLine.tracer().setLevel(CommandLine.TraceLevel.OFF)}.
+	 *
+	 * @param commandLine
+	 *            the root command line
+	 * @return the same command line
+	 */
+	public static CommandLine harden(CommandLine commandLine)
+	{
+		return commandLine.setExecutionExceptionHandler(MysticCryptCli::answerFailure)
+			.setParameterExceptionHandler(MysticCryptCli::answerParseError).setExpandAtFiles(false);
+	}
+
+	/**
+	 * Answers an argument the command line cannot use as picocli does, with the argument shown as
+	 * it is written: the reason on one line ({@link CliSupport#printable(String)}), then picocli's
+	 * suggestions of a real subcommand or option close to it, or the usage help when there are none
+	 *
+	 * @param exception
+	 *            what picocli could not parse
+	 * @param args
+	 *            the arguments, unused
+	 * @return the exit code the failing command's exit code mapper gives, or its exit code for
+	 *         invalid input, 2 unless a consumer changed it, when it has no mapper or the mapper
+	 *         fails
+	 */
+	public static int answerParseError(CommandLine.ParameterException exception, String[] args)
+	{
+		CommandLine commandLine = exception.getCommandLine();
+		PrintWriter err = commandLine.getErr();
+		err.println(
+			commandLine.getColorScheme().errorText(CliSupport.printable(exception.getMessage())));
+		StringWriter suggestions = new StringWriter();
+		if (CommandLine.UnmatchedArgumentException.printSuggestions(exception,
+			new PrintWriter(suggestions, true)))
+		{
+			suggestions.toString().lines().map(CliSupport::printable).forEach(err::println);
+		}
+		else
+		{
+			commandLine.usage(err, commandLine.getColorScheme());
+		}
+		int exitCode = exitCodeOf(exception, err);
+		err.flush();
+		return exitCode;
+	}
+
+	/**
+	 * The exit code of a parse error: the failing command's exit code mapper decides when there is
+	 * one, as in picocli's own answer. A mapper that fails leaves the exit code for invalid input
+	 * and one error line, never its stack trace
+	 *
+	 * @param exception
+	 *            what picocli could not parse
+	 * @param err
+	 *            where the error line of a failing mapper goes
+	 * @return the exit code
+	 */
+	private static int exitCodeOf(CommandLine.ParameterException exception, PrintWriter err)
+	{
+		CommandLine commandLine = exception.getCommandLine();
+		int onInvalidInput = commandLine.getCommandSpec().exitCodeOnInvalidInput();
+		CommandLine.IExitCodeExceptionMapper mapper = commandLine.getExitCodeExceptionMapper();
+		if (mapper == null)
+		{
+			return onInvalidInput;
+		}
+		try
+		{
+			return mapper.getExitCode(exception);
+		}
+		catch (Exception mapperFailure)
+		{
+			err.println(CliSupport.error("the exit code mapper failed, exit code " + onInvalidInput
+				+ ": " + mapperFailure.getMessage()));
+			return onInvalidInput;
+		}
 	}
 
 	/**
@@ -101,9 +204,8 @@ public class MysticCryptCli implements Runnable
 	 * valid, 1 invalid, 2 error). One place, so a new command cannot forget it (#294)
 	 * <p>
 	 * Public so that a consumer that builds its own {@link CommandLine} around
-	 * {@link MysticCryptCli} sets it as its execution exception handler, with
-	 * {@code commandLine.setExecutionExceptionHandler(MysticCryptCli::answerFailure)}, and answers
-	 * failures the way {@code mystic-crypt} itself does (#341).
+	 * {@link MysticCryptCli} answers failures the way {@code mystic-crypt} itself does (#341);
+	 * {@link #harden(CommandLine)} sets it together with {@link #answerParseError}.
 	 *
 	 * @param exception
 	 *            what the subcommand threw

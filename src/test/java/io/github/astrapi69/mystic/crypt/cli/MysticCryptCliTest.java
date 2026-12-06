@@ -50,7 +50,7 @@ class MysticCryptCliTest extends AbstractCliTest
 		assertEquals(0, run("--help"));
 		for (String subcommand : new String[] { "hash", "verify", "keygen", "kem", "checksum",
 				"der2pem", "obfuscate", "disentangle", "cert", "keystore", "sign",
-				"verify-signature" })
+				"verify-signature", "verify-openpgp" })
 		{
 			assertTrue(out.contains(subcommand),
 				"help must mention the '" + subcommand + "' command");

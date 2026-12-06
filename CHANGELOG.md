@@ -1,6 +1,88 @@
 ## Change log
 ----------------------
 
+Version 13.14
+---------------
+
+A minor release: the command line takes every argument as it is written, reads no argument files any more and splits
+the values of `cert --key-usage`, `cert --critical` and every `--rule` itself; `MysticCryptCli.harden` sets up a
+command line that a consumer builds around `MysticCryptCli` the same way.
+
+SECURITY:
+
+- Fixes two security issues; their advisories follow once this release is on Maven Central (GHSA-frqm-98qr-67jw,
+  GHSA-vm3w-xf28-mwg6).
+
+ADDED:
+
+- `MysticCryptCli.harden(CommandLine)` sets up a command line that a consumer builds around `MysticCryptCli` to answer
+  as `mystic-crypt` does: a parse error through the new `MysticCryptCli.answerParseError`, a failure no subcommand
+  handles through `answerFailure`, and every argument taken as it is written. Call it on the root command line once
+  its own subcommands are added.
+
+CHANGED:
+
+- the command line reads no argument files any more: an argument that starts with `@` is taken as it is written,
+  `@@NAME` included, which picocli shortened to `@NAME`. Pass the arguments themselves, for example through `xargs`.
+- `obfuscate` and `disentangle` split each `--rule` at its first `=` themselves; a rule that names no single character
+  before the `=` is a parse error with the usage help, `a rule names one character before '=', as in a=x, but named
+  '...'`, exit code 2 as before.
+
+FIXED:
+
+- `cert --key-usage ,` (commas only) names no key usage in its confirmation; it named an empty one, `()`.
+
+Version 13.13
+---------------
+
+A minor release: the check of a detached OpenPGP signature, in the library as `OpenPgpSignatures.verifyDetached` and
+on the command line as `verify-openpgp`; the runtime dependencies guava 33.8.0-jre, commons-lang3 3.22.0,
+jackson-databind 2.23.0 and file-worker 21.1, the last with a stricter reading of text files; and `release-key status`
+says `expires unknown` for a key it could not read.
+
+SECURITY:
+
+- Fixes a security issue; its advisory follows once this release is on Maven Central (GHSA-qmg9-6hvp-3942).
+
+ADDED:
+
+- the package `io.github.astrapi69.mystic.crypt.openpgp`: `OpenPgpSignatures.verifyDetached` checks a detached
+  OpenPGP signature over a file (`<file>.asc`) against a public key or a KEYS file and answers with an
+  `OpenPgpSignatureCheck`: valid or not and why, the kind of the signature (`OpenPgpSignatureKind`: binary, text, or
+  not a signature over a file), the fingerprints of the signer's primary key and of the key that signed, the user IDs
+  and the creation time. A valid text signature does not cover line endings, so it does not say that the file is byte
+  for byte the signed one; the kind is there so that a caller can tell. Whether the signature counts (its key bound,
+  not expired, not revoked and marked for signing when it signed; a hash algorithm and a key the policy accepts) is
+  judged by Bouncy Castle's OpenPGP implementation and its default policy: a key revoked as compromised, or without a
+  reason, counts for no signature, also not for an earlier one; a key revoked as superseded or retired still counts
+  for signatures made before the revocation (RFC 9580, section 5.2.3.31). Valid is not trusted: which key to believe
+  is the caller's choice of the key file (#345)
+- the command `mystic-crypt verify-openpgp --in <file> --signature <file.asc> (--key <key.asc> | --keys <KEYS>)`:
+  exit code 0 valid, 1 not valid with the reason on one line, 2 when the check could not be made; the line of a valid
+  signature names the signer's primary key, the subkey when one signed, the key's user IDs, the creation time in UTC
+  and the kind of the signature, for example "a binary signature" or "a text signature, which does not cover line
+  endings" (#345)
+
+CHANGED:
+
+- the runtime dependency guava is 33.8.0-jre instead of 33.7.2-jre, an `api` dependency, so it reaches a consumer's
+  compile classpath (#353)
+- the runtime dependency commons-lang3 is 3.22.0 instead of 3.21.0 (#353)
+- the runtime dependency jackson-databind is 2.23.0 instead of 2.22.4 (#353)
+- the runtime dependency file-worker is 21.1 instead of 19.1 (#353), two majors on (BREAKING in its 20.0 and 21.0).
+  This library calls `ReadFileExtensions.fromFile` and `DeleteFileExtensions.delete` of it, and `fromFile` now
+  decodes strictly: `CryptObjectDecoratorExtensions.decorateFile` and `undecorateFile` throw a
+  `MalformedInputException` (an `IOException`) for a file that is not valid UTF-8, where 13.12 went on with U+FFFD in
+  place of the invalid bytes. **Note:** file-worker 21.1 declares silly-io 5.0 and silly-strings 10, both majors,
+  where 19.1 declared 3.6 and 9.2; a project that uses one of them itself reads their BREAKING sections
+
+FIXED:
+
+- `release-key status --medium` ended the line of a key none of whose copies could be read with `expires never`,
+  beside `(unreadable)` in place of the fingerprint. No expiry was read of such a key, so the line now ends with
+  `expires unknown`; a key that was read and has no expiry still says `never`. `--json` is unchanged: `expires` is
+  null for both, and the empty `fingerprint` tells them apart (PR #355, astrapi69/mystic-crypt-ui#642)
+
 Version 13.12
 ---------------
 
@@ -48,7 +130,7 @@ FIXED:
   `PassphraseCryptor.decrypt` and `PassphraseFileFormat.open`. A count of 0, a negative count or one above it is
   refused as not this format (`IllegalArgumentException`, exit 2 on the command line), and `seal` refuses to write
   one. Every file a released writer produced records 600 000 and keeps opening. A writer above the bound needs a new
-  format version
+  format version (GHSA-m42j-97pf-6mc7)
 
 Version 13.11
 -------------

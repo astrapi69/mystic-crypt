@@ -25,6 +25,8 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -35,6 +37,7 @@ import com.google.common.collect.HashBiMap;
 
 import io.github.astrapi69.crypt.api.obfuscation.rule.Operation;
 import io.github.astrapi69.crypt.data.obfuscation.rule.ObfuscationOperationRule;
+import picocli.CommandLine;
 
 /**
  * Parses the {@code --rule} values of {@code obfuscate} and {@code disentangle}, which come in two
@@ -50,6 +53,9 @@ import io.github.astrapi69.crypt.data.obfuscation.rule.ObfuscationOperationRule;
  */
 final class ObfuscationRuleSupport
 {
+
+	/** Separates the character from its rule. */
+	private static final String KEY_SEPARATOR = "=";
 
 	/** Separates the replacement from the operation. */
 	private static final String OPERATION_SEPARATOR = ":";
@@ -84,15 +90,74 @@ final class ObfuscationRuleSupport
 	}
 
 	/**
-	 * Parses the rule values as picocli collected them.
+	 * One {@code --rule} value as written, {@code a=x}: the character before the first {@code =}
+	 * and the rule text after it.
 	 *
-	 * @param rules
-	 *            the character to rule-text map
+	 * @param character
+	 *            the character the rule replaces
+	 * @param rule
+	 *            the rule text, a replacement with an optional operation
+	 */
+	record Substitution(char character, String rule) {
+	}
+
+	/**
+	 * Reads one {@code --rule} value into a {@link Substitution}.
+	 * <p>
+	 * The option is a list of these rather than a map, so the value is split here, at its first
+	 * {@code =}, and not by picocli, which prints a warning of its own for a value with an
+	 * unbalanced quote.
+	 */
+	static final class SubstitutionConverter implements CommandLine.ITypeConverter<Substitution>
+	{
+
+		/**
+		 * Instantiates a new {@link SubstitutionConverter}; picocli builds it reflectively.
+		 */
+		SubstitutionConverter()
+		{
+		}
+
+		@Override
+		public Substitution convert(final String value)
+		{
+			final int separatorAt = value.indexOf(KEY_SEPARATOR);
+			if (separatorAt < 0)
+			{
+				throw new CommandLine.TypeConversionException(
+					"a rule is written a=x, but was '" + value + "'");
+			}
+			final String character = value.substring(0, separatorAt);
+			if (character.length() != 1)
+			{
+				throw new CommandLine.TypeConversionException("a rule names one character before '"
+					+ KEY_SEPARATOR + "', as in a=x, but named '" + character + "'");
+			}
+			return new Substitution(character.charAt(0), value.substring(separatorAt + 1));
+		}
+	}
+
+	/**
+	 * Parses the rule values in the order given; a later rule for the same character replaces an
+	 * earlier one.
+	 *
+	 * @param substitutions
+	 *            the rule values
 	 * @return the parsed rules
 	 * @throws IllegalArgumentException
 	 *             if a rule is malformed
 	 */
-	static Rules parse(final Map<Character, String> rules)
+	static Rules parse(final List<Substitution> substitutions)
+	{
+		final Map<Character, String> rules = new LinkedHashMap<>();
+		for (final Substitution substitution : substitutions)
+		{
+			rules.put(substitution.character(), substitution.rule());
+		}
+		return parse(rules);
+	}
+
+	private static Rules parse(final Map<Character, String> rules)
 	{
 		boolean anyOperated = false;
 		for (final String value : rules.values())

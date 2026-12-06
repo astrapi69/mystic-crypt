@@ -31,6 +31,10 @@ jobs:
         # v5.0.2 lies in the range of GHSA-chpw-2mqm-95cc (fixed in 6.4.1), which affects only the two-workflow
         # download-and-submit setup; this workflow generates and submits in one job. Do not switch to download-and-submit.
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # the make target gradle-update is a script; its test runs it against a throwaway repository
+      # with a stub for gradlew and a file for Gradle's version service, so it needs no network
+      - name: Test the gradle-update script
+        run: python3 scripts/gradle_update_test.py
       # the project page is checked by page-check.yml on every build of the page, not here: the
       # page follows the release and names the previous one while a pull request is open
       - name: Execute Gradle build
@@ -54,6 +58,17 @@ jobs:
           # deleted (see gradle/mutation-testing.gradle); put it back for the
           # steps after this one.
           git checkout -- src/test/resources/crypt/test.txt
+      - name: Upload the mutation report
+        # always, like the test reports: PIT's log names a minion that exited with TIMED_OUT, not
+        # the mutant, and which mutants timed out, survived or had no coverage is only in
+        # mutations.xml. No report when the build failed before PIT ran, hence ignore
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: build/reports/pitest
+          if-no-files-found: ignore
+          retention-days: 14
       # a failed GnuPG test writes what the home looked like to build/test-diagnostics, which
       # the runner would discard with the job: PIT's log names a failed test, not why (#309)
       - name: Keep the diagnoses of failed tests

@@ -39,6 +39,8 @@ import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -592,5 +594,34 @@ class ConvertCommandTest extends AbstractCliTest
 		assertEquals("-----BEGIN " + expectedLabel + "-----",
 			Files.readAllLines(converted.toPath()).get(0));
 		assertTrue(err.contains("PKCS#1"), "the note must name PKCS#1, but was: '" + err + "'");
+	}
+
+	@Test
+	@EnabledOnOs(value = OS.LINUX, disabledReason = "the file name holds characters Windows refuses")
+	void aFileNameIsDescribedOnOneLine(@TempDir File tempDir) throws Exception
+	{
+		String held = "a" + (char)0x1B + "\nb";
+		File named = new File(tempDir, held + ".der");
+		Files.move(writeDerPrivate(tempDir, keyPair("RSA")).toPath(), named.toPath());
+
+		assertEquals(0, run("convert", "--in", named.getPath(), "--describe"),
+			"stderr was: '" + err + "'");
+
+		assertTrue(out.contains("a??b.der is "), "the name on the line of the answer: " + out);
+		assertEquals(1, out.strip().lines().count(), "one line: " + out);
+	}
+
+	@Test
+	@EnabledOnOs(value = OS.LINUX, disabledReason = "the file name holds characters Windows refuses")
+	void aFileNameIsReportedOnOneLine(@TempDir File tempDir) throws Exception
+	{
+		String held = "a" + (char)0x1B + "\nb";
+		File named = new File(tempDir, held + ".der");
+		Files.move(writeDerPrivate(tempDir, keyPair("RSA")).toPath(), named.toPath());
+
+		assertEquals(0, run("convert", "--in", named.getPath()), "stderr was: '" + err + "'");
+
+		assertTrue(err.contains("a??b.der is "), "the name on the line of the remark: " + err);
+		assertEquals(0, err.lines().filter(line -> line.startsWith("b.der")).count(), err);
 	}
 }

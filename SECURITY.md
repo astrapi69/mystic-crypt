@@ -61,18 +61,37 @@ met. What is promised instead:
 ### Defects found by the maintainer
 
 A security defect that is found from the inside - during development, a review,
-or an audit of this project's own code - is tracked in a public issue like any
-other bug, because that is where its fix, its regression test and its discussion
-already live. The rule above is about a report from outside, which must not be
-public before a fix exists; it is not a reason to hide the maintainer's own
-findings from the people running the code.
+or an audit of this project's own code - is handled in private as well, until
+its advisory is published: in a draft advisory and its private fork, not in a
+public issue. A public issue would describe the defect before a single user of
+a published release could update.
 
-Both paths end in the same place: once the fixed release is out, the defect gets
-a published advisory naming the affected versions and the fixed one. The
-advisory follows the release, never precedes it.
+So there is one path, whoever found the defect: once the fixed release is out,
+the defect gets a published advisory naming the affected versions and the fixed
+one. The advisory follows the release on Maven Central, never precedes it.
+
+The release does not describe the defect ahead of the advisory either. Until
+the advisory is published, the fix carries no advisory id and no description of
+the defect in public: its commit and its pull request are worded neutrally, and
+the CHANGELOG carries one neutral line for it. The id and the description
+appear first in the advisory, which is published once the artifacts are
+verified on Maven Central, then in the text of the GitHub release and, as the
+id alone, in the CHANGELOG ("Releasing" in the README has the steps).
 
 Published so far:
 
+- [GHSA-qmg9-6hvp-3942](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-qmg9-6hvp-3942):
+  from 11.0.0 up to 13.12, the command line printed control characters from
+  exception messages, file names, key stores, key rings and key exchange
+  messages unchanged, and from 11.2 on rendered picocli markup in its error
+  line, so such text could restyle, overwrite or add lines to what the
+  terminal showed, the fingerprint line of `keyx receive` among it; fixed in
+  13.13, which renders no markup in that text and prints `?` in place of each
+  control or format character and line or paragraph separator.
+- [GHSA-m42j-97pf-6mc7](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-m42j-97pf-6mc7):
+  from 12.0 up to 13.11, opening a file sealed with a passphrase spent as much
+  key derivation work as the file's header asked for; fixed in 13.11.1, whose
+  readers check the recorded iteration count against one bound first.
 - [GHSA-87j9-xjf5-f387](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-87j9-xjf5-f387):
   up to 13.7, `PrivateKeyDecryptor` and the generic decryptors deserialized the
   given bytes with Java serialization, unfiltered; fixed in 13.8.

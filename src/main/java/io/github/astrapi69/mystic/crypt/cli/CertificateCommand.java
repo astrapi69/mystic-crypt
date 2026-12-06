@@ -27,7 +27,10 @@ package io.github.astrapi69.mystic.crypt.cli;
 import java.io.File;
 import java.security.KeyPair;
 import java.security.cert.X509Certificate;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Callable;
@@ -51,6 +54,15 @@ import picocli.CommandLine.Option;
 		+ "2 = error.")
 public class CertificateCommand implements Callable<Integer>
 {
+
+	/** Separates the items of one value of --key-usage and --critical. */
+	private static final String ITEM_SEPARATOR = ",";
+
+	/** Opens and closes a quoted part of a value. */
+	private static final char QUOTE = '"';
+
+	/** Escapes the quote after it. */
+	private static final char ESCAPE = '\\';
 
 	/**
 	 * Instantiates a new {@link CertificateCommand}.
@@ -90,17 +102,19 @@ public class CertificateCommand implements Callable<Integer>
 		+ "optionally with a path length as in 'ca,pathlen=1'.")
 	String basicConstraints;
 
-	@Option(names = "--key-usage", split = ",", description = "Key usages, comma separated: "
-		+ "digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment, keyAgreement, "
-		+ "keyCertSign, cRLSign, encipherOnly, decipherOnly.")
+	@Option(names = "--key-usage", paramLabel = "<keyUsages>[,<keyUsages>...]", //
+		hideParamSyntax = true, description = "Key usages, comma separated: "
+			+ "digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment, keyAgreement, "
+			+ "keyCertSign, cRLSign, encipherOnly, decipherOnly.")
 	List<String> keyUsages = new ArrayList<>();
 
 	@Option(names = "--san", description = "A subject alternative name as type:value, repeatable, "
 		+ "e.g. dns:example.org, ip:10.0.0.1, email:someone@example.org, uri:https://example.org.")
 	List<String> subjectAlternativeNames = new ArrayList<>();
 
-	@Option(names = "--critical", split = ",", description = "Which of the extensions to mark "
-		+ "critical, comma separated: basic-constraints, key-usage, san.")
+	@Option(names = "--critical", paramLabel = "<criticalExtensions>[,<criticalExtensions>...]", //
+		hideParamSyntax = true, description = "Which of the extensions to mark "
+			+ "critical, comma separated: basic-constraints, key-usage, san.")
 	List<String> criticalExtensions = new ArrayList<>();
 
 	@Override
@@ -142,8 +156,107 @@ public class CertificateCommand implements Callable<Integer>
 		{
 			names.add(SelfSignedCertificateFactory.SubjectAlternativeName.parse(name));
 		}
-		return new SelfSignedCertificateFactory.Extensions(parseBasicConstraints(), keyUsages,
-			names, criticalExtensions);
+		return new SelfSignedCertificateFactory.Extensions(parseBasicConstraints(),
+			commaSeparated(keyUsages), names, commaSeparated(criticalExtensions));
+	}
+
+	/**
+	 * The values of a repeatable option whose every value may name several items, comma separated,
+	 * as one list. The command splits them itself rather than through picocli's {@code split},
+	 * which prints a warning of its own for a value with an unbalanced quote; the items are the
+	 * ones picocli's split gave
+	 *
+	 * @param values
+	 *            the values as given
+	 * @return the items, in order
+	 */
+	static List<String> commaSeparated(List<String> values)
+	{
+		return values.stream().flatMap(value -> Arrays.stream(splitOutsideQuotes(value))).toList();
+	}
+
+	/**
+	 * Splits one value at every comma outside double quotes, as picocli 4.7 splits a value with
+	 * {@code split = ","}: a quoted part stays in its item with its quotes, a backslash escapes the
+	 * quote after it, trailing empty items are dropped as by {@link String#split(String)}, and a
+	 * value whose quotes do not pair up is split at every comma
+	 *
+	 * @param value
+	 *            the value as given
+	 * @return the items
+	 */
+	static String[] splitOutsideQuotes(String value)
+	{
+		Deque<String> quotedParts = new ArrayDeque<>();
+		String[] items = setQuotedPartsAside(value, quotedParts).split(ITEM_SEPARATOR);
+		for (int index = 0; index < items.length; index++)
+		{
+			items[index] = restoreQuotedParts(items[index], quotedParts);
+		}
+		return quotedParts.isEmpty() ? items : value.split(ITEM_SEPARATOR);
+	}
+
+	/**
+	 * The value with the content of every quoted part taken out, its quotes left in place, and the
+	 * parts collected in order; the content after a quote that is not closed is collected too, so a
+	 * part is left over once the items are restored
+	 */
+	private static String setQuotedPartsAside(String value, Deque<String> quotedParts)
+	{
+		StringBuilder splittable = new StringBuilder();
+		StringBuilder quotedPart = new StringBuilder();
+		boolean escaping = false;
+		boolean inQuote = false;
+		for (char character : value.toCharArray())
+		{
+			if (character == QUOTE && !escaping)
+			{
+				inQuote = !inQuote;
+				splittable.append(character);
+				if (!inQuote)
+				{
+					quotedParts.add(quotedPart.toString());
+					quotedPart.setLength(0);
+				}
+				continue;
+			}
+			escaping = character == ESCAPE && !escaping;
+			(inQuote ? quotedPart : splittable).append(character);
+		}
+		if (!quotedPart.isEmpty())
+		{
+			quotedParts.add(quotedPart.toString());
+		}
+		return splittable.toString();
+	}
+
+	/** One item with the content of its quoted parts put back between their quotes */
+	private static String restoreQuotedParts(String item, Deque<String> quotedParts)
+	{
+		StringBuilder restored = new StringBuilder();
+		boolean escaping = false;
+		boolean inQuote = false;
+		for (char character : item.toCharArray())
+		{
+			if (character == ESCAPE)
+			{
+				escaping = !escaping;
+			}
+			else if (character == QUOTE && !escaping)
+			{
+				inQuote = !inQuote;
+				if (!inQuote)
+				{
+					restored.append(quotedParts.remove());
+				}
+			}
+			else if (character != QUOTE)
+			{
+				escaping = false;
+			}
+			restored.append(character);
+		}
+		return restored.toString();
 	}
 
 	/**
@@ -213,9 +326,10 @@ public class CertificateCommand implements Callable<Integer>
 		{
 			written.add("basic constraints (" + basicConstraints + ")");
 		}
-		if (!keyUsages.isEmpty())
+		List<String> usages = commaSeparated(keyUsages);
+		if (!usages.isEmpty())
 		{
-			written.add("key usage (" + String.join(", ", keyUsages) + ")");
+			written.add("key usage (" + String.join(", ", usages) + ")");
 		}
 		if (!subjectAlternativeNames.isEmpty())
 		{

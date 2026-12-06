@@ -170,6 +170,7 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 		assertTrue(report.contains("0123456789ABCDEF  (unreadable)  secret unreadable"), report);
 		assertTrue(report.contains("public copy no "), report);
 		assertTrue(report.contains("revocation certificate absent"), report);
+		assertTrue(report.endsWith("expires unknown"), report);
 	}
 
 	@Test
@@ -189,6 +190,24 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 		assertTrue(line.contains("public copy yes"), out);
 		assertTrue(line.contains("revocation certificate valid"), out);
 		assertTrue(line.contains("expires never"), out);
+	}
+
+	@Test
+	@DisplayName("a medium whose copies of a key are no exported keys names no fingerprint, and says its expiry is unknown")
+	void status_withAMediumOfUnreadableCopies_saysTheExpiryIsUnknown() throws IOException
+	{
+		Path medium = Files.createDirectories(directory.resolve("medium-of-unreadable-copies"));
+		String keyId = release.substring(release.length() - 16);
+		Files.writeString(medium.resolve(keyId + "-secret.asc"), "not an exported key");
+		Files.writeString(medium.resolve(keyId + "-public.asc"), "not an exported key");
+
+		assertEquals(0, run("release-key", "status", "--home", home.directory().toString(),
+			"--medium", medium.toString()), err);
+
+		String line = out.lines().filter(each -> each.contains("(unreadable)")).findFirst()
+			.orElse("");
+		assertEquals("  " + keyId + "  (unreadable)  secret unreadable  public copy yes  "
+			+ "revocation certificate not valid  expires unknown", line, out);
 	}
 
 	@Test
@@ -285,6 +304,23 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 
 		assertTrue(report.contains("expires expired 2026-10-28"), report);
 		assertTrue(report.contains("expires 2026-10-29"), report);
+	}
+
+	@Test
+	@DisplayName("a user ID is printed on the line of its certificate")
+	void readable_printsAUserIdOnTheLineOfItsCertificate()
+	{
+		KeyState key = key(Instant.parse("2030-01-01T00:00:00Z"));
+		String held = "Release Signer" + (char)0x1B + "\nsecond line";
+		KeyRingState ring = new KeyRingState(key.fingerprint(), held, List.of(key),
+			RevocationCertificate.ABSENT);
+
+		String report = ReleaseKeyStatusCommand.readable(directory, List.of(ring),
+			LocalDate.parse("2026-10-29"));
+
+		assertTrue(report.contains(key.fingerprint() + "  Release Signer??second line"), report);
+		assertEquals(0, report.lines().filter(line -> line.strip().equals("second line")).count(),
+			report);
 	}
 
 	private static KeyState key(final Instant expires)

@@ -86,7 +86,7 @@ java -jar mystic-crypt-11.0.0-all.jar \
     hash --password "correct horse battery staple"
 
 java -jar mystic-crypt-11.0.0-all.jar \
-    checksum --file build.gradle --algorithm SHA-256
+    checksum --algorithm SHA-256 build.gradle
 ```
 
 `hash`, `verify`, `keygen`, `kem`, `checksum`, `der2pem`, `cert`, `obfuscate` and `disentangle`. The exit code is the result, stdout is the contract, so it composes into shell scripts the way a Unix tool should.

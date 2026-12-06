@@ -114,6 +114,27 @@ class KeyExchangeCommandTest extends AbstractCliTest
 	}
 
 	@Test
+	void aMessageIsPrintedOnTheLineAfterTheFingerprint(@TempDir File tempDir)
+	{
+		File privateKey = new File(tempDir, "recipient.key");
+		File publicKey = new File(tempDir, "recipient.pub");
+		File handshake = new File(tempDir, "handshake.txt");
+		File encrypted = new File(tempDir, "message.enc");
+		String held = "a" + (char)0x1B + "\nb";
+
+		assertEquals(0, run("keyx", "new", "-a", "X25519", "-k", privateKey.getPath(), "-p",
+			publicKey.getPath()));
+		assertEquals(0, run("keyx", "send", "-r", publicKey.getPath(), "-o", handshake.getPath(),
+			"-m", held, "-e", encrypted.getPath()), "stderr was: '" + err + "'");
+
+		assertEquals(0, run("keyx", "receive", "-k", privateKey.getPath(), "-s",
+			handshake.getPath(), "-e", encrypted.getPath()), "stderr was: '" + err + "'");
+		assertEquals("message: a??b",
+			out.strip().lines().reduce((first, second) -> second).orElseThrow(), out);
+		assertEquals(3, out.strip().lines().count(), out);
+	}
+
+	@Test
 	void aMessageFromStandardInputIsReadableOnTheOtherSide(@TempDir File tempDir)
 	{
 		File privateKey = new File(tempDir, "recipient.key");

@@ -30,13 +30,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +49,17 @@ import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
+import org.bouncycastle.bcpg.BCPGKey;
+import org.bouncycastle.bcpg.HashAlgorithmTags;
+import org.bouncycastle.bcpg.RSAPublicBCPGKey;
+import org.bouncycastle.gpg.KeyGripCalculator;
+import org.bouncycastle.gpg.PGPSecretKeyParser;
+import org.bouncycastle.gpg.SExpression;
+import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPPublicKey;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
+import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -328,6 +343,121 @@ class GnuPgHomeTest
 					key.secret(), key.toString());
 			}
 		}
+	}
+
+	@Test
+	@DisplayName("Bouncy Castle computes the keygrip gpg names an RSA key's file by")
+	void keyGripCalculator_givesGpgsKeygrip_forEveryRsaKey() throws Exception
+	{
+		Map<String, String> gpgKeygrips = home.keygrips();
+		KeyGripCalculator calculator = keyGripCalculator();
+		List<PGPPublicKey> rsaKeys = publicKeysGpgExports().stream()
+			.filter(key -> key.getPublicKeyPacket().getKey() instanceof RSAPublicBCPGKey).toList();
+
+		assertEquals(3, rsaKeys.size(), "the release key and its two subkeys");
+		for (PGPPublicKey key : rsaKeys)
+		{
+			String fingerprint = fingerprintOf(key);
+			assertEquals(gpgKeygrips.get(fingerprint), HexFormat.of().withUpperCase().formatHex(
+				calculator.calculateKeygrip(key.getPublicKeyPacket().getKey())), fingerprint);
+		}
+	}
+
+	@Test
+	@DisplayName("Bouncy Castle still refuses the keygrip of an elliptic curve key, so a secret part is matched by its public part, not by its file's name")
+	void keyGripCalculator_refusesEveryEllipticCurveKey() throws Exception
+	{
+		KeyGripCalculator calculator = keyGripCalculator();
+		List<PGPPublicKey> ellipticCurveKeys = publicKeysGpgExports().stream()
+			.filter(key -> !(key.getPublicKeyPacket().getKey() instanceof RSAPublicBCPGKey))
+			.toList();
+
+		assertEquals(6, ellipticCurveKeys.size(),
+			"Ed25519 and Cv25519 of the Edwards key, the unprotected and the foreign Ed25519 key, "
+				+ "two NIST P-256 keys");
+		for (PGPPublicKey key : ellipticCurveKeys)
+		{
+			BCPGKey material = key.getPublicKeyPacket().getKey();
+			assertThrows(IllegalArgumentException.class,
+				() -> calculator.calculateKeygrip(material), fingerprintOf(key));
+		}
+	}
+
+	@Test
+	@DisplayName("key files in the canonical form gpg-agent wrote before its extended key format read as their extended form")
+	void read_keyFilesInCanonicalForm() throws IOException
+	{
+		Path copy = copyOfTheHome("canonical-key-files");
+		assertEquals(7, writeEveryKeyFileInCanonicalForm(copy.resolve(GnuPgHome.PRIVATE_KEYS)),
+			"two release subkeys, the Edwards key and its subkey, the unprotected key, two NIST "
+				+ "keys");
+
+		List<KeyRingState> canonical = GnuPgHome.read(copy);
+
+		assertEquals(read.size(), canonical.size(),
+			"the keyring is still read, or this test measures nothing");
+		for (KeyRingState ring : canonical)
+		{
+			for (KeyState key : ring.keys())
+			{
+				assertEquals(key(key.fingerprint()).secret(), key.secret(), key.toString());
+			}
+		}
+	}
+
+	private static KeyGripCalculator keyGripCalculator() throws PGPException
+	{
+		return new KeyGripCalculator(
+			new BcPGPDigestCalculatorProvider().get(HashAlgorithmTags.SHA1));
+	}
+
+	/** Every primary key and subkey of the home, as gpg exports their public parts */
+	private static List<PGPPublicKey> publicKeysGpgExports() throws IOException
+	{
+		List<PGPPublicKey> keys = new ArrayList<>();
+		for (ListedKey listed : gpgSays.stream().filter(ListedKey::primary).toList())
+		{
+			new PGPPublicKeyRing(home.exportPublicKey(listed.fingerprint()),
+				new BcKeyFingerprintCalculator()).getPublicKeys().forEachRemaining(keys::add);
+		}
+		return keys;
+	}
+
+	private static String fingerprintOf(final PGPPublicKey key)
+	{
+		return HexFormat.of().withUpperCase().formatHex(key.getFingerprint());
+	}
+
+	/**
+	 * Rewrites every key file of the directory in the canonical form of its S-expression, the form
+	 * gpg-agent kept its keys in before the extended key format
+	 *
+	 * @return how many files were rewritten
+	 */
+	private static int writeEveryKeyFileInCanonicalForm(final Path keys) throws IOException
+	{
+		int rewritten = 0;
+		try (DirectoryStream<Path> files = Files.newDirectoryStream(keys, "*.key"))
+		{
+			for (Path file : files)
+			{
+				SExpression key;
+				try (InputStream in = new BufferedInputStream(Files.newInputStream(file)))
+				{
+					key = PGPSecretKeyParser.parse(in, 10).getKeyExpression();
+				}
+				byte[] canonical = key.toCanonicalForm();
+				String start = new String(canonical, 0, Math.min(canonical.length, 30),
+					StandardCharsets.ISO_8859_1);
+				assertTrue(
+					start.startsWith("(21:protected-private-key")
+						|| start.startsWith("(11:private-key"),
+					"not the canonical form of a key: " + start);
+				Files.write(file, canonical);
+				rewritten++;
+			}
+		}
+		return rewritten;
 	}
 
 	static Stream<Arguments> revocationFilesThatRevokeNothing()
