@@ -129,8 +129,8 @@ final class SeparateJvm
 				"-Xmx" + heapMebibytes + "m", "-cp", System.getProperty("java.class.path"),
 				MysticCryptCli.class.getName()));
 		command.addAll(List.of(args));
-		File outFile = new File(tempDir, "out.txt");
-		File errFile = new File(tempDir, "err.txt");
+		File outFile = new File(tempDir, "jvm-stdout.txt");
+		File errFile = new File(tempDir, "jvm-stderr.txt");
 		Process process = new ProcessBuilder(command).redirectInput(stdin).redirectOutput(outFile)
 			.redirectError(errFile).start();
 		assertTrue(process.waitFor(2, TimeUnit.MINUTES), "the run must end within two minutes");

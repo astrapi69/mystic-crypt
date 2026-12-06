@@ -48,6 +48,18 @@ public class ShareCommand implements Runnable
 {
 
 	/**
+	 * The most bytes {@code share split} splits: Bouncy Castle's {@code ShamirSecretSplitter},
+	 * which the library's secret sharing runs on, refuses a longer secret and has no constant for
+	 * it. {@code ShareCommandTest} turns red when that changes
+	 */
+	static final int LARGEST_SECRET = 65534;
+
+	/** What the help of {@code share split} says about the file it splits */
+	static final String SPLIT_HELP = "The file of --file has at most " + LARGEST_SECRET
+		+ " bytes, the most Shamir's secret sharing splits. A larger file is refused with exit "
+		+ "code 2 before it is read.";
+
+	/**
 	 * Instantiates a new {@link ShareCommand}.
 	 * <p>
 	 * Declared explicitly, and public, because picocli builds this subcommand reflectively through
@@ -68,6 +80,7 @@ public class ShareCommand implements Runnable
 	 * Splits a secret into shares, one share per line.
 	 */
 	@Command(name = "split", mixinStandardHelpOptions = true, //
+		footer = SPLIT_HELP, //
 		description = "Split a secret into shares, one per line. Exit code 0 = split, 2 = error.")
 	public static class SplitCommand implements Callable<Integer>
 	{
@@ -139,7 +152,8 @@ public class ShareCommand implements Runnable
 		{
 			if (file != null)
 			{
-				return CliSupport.readData(file);
+				return new InputLimit(LARGEST_SECRET, "Shamir's secret sharing splits")
+					.readAll(file);
 			}
 			return SecretInput.SHARED_SECRET.resolveText(secret, secretStdin)
 				.getBytes(StandardCharsets.UTF_8);
