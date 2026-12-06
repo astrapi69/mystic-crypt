@@ -122,8 +122,34 @@ class InputLargerThanTheHeapTest
 				new Case(false,
 					in -> new String[] { "share", "split", "--file", in.large().getPath(), "-t",
 							"2", "-n", "3", "-o", in.path("out.txt") })),
-			Arguments.of("describe a file as a key", new Case(false,
-				in -> new String[] { "convert", "-i", in.large().getPath(), "--describe" })));
+			Arguments.of("describe a file as a key",
+				new Case(false,
+					in -> new String[] { "convert", "-i", in.large().getPath(), "--describe" })),
+			Arguments.of("send a message from standard input",
+				new Case(true,
+					in -> new String[] { "keyx", "send", "-r", in.path("no-key.txt"),
+							"--message-stdin" })),
+			Arguments.of("send to a recipient key file larger than the heap",
+				new Case(false, in -> new String[] { "keyx", "send", "-r", in.large().getPath() })),
+			Arguments.of("receive with a key file larger than the heap",
+				new Case(false,
+					in -> new String[] { "keyx", "receive", "-k", in.large().getPath(), "-s",
+							in.small().getPath() })),
+			Arguments.of("combine the shares of a file larger than the heap",
+				new Case(false, in -> new String[] { "share", "combine", "--file",
+						in.large().getPath(), "-o", in.path("out.txt") })));
+	}
+
+	static Stream<Arguments> commandsThatReadTheFirstLineOfTheirInput()
+	{
+		return Stream.of(
+			Arguments.of("encrypt with a passphrase file of one line larger than the heap",
+				new Case(false,
+					in -> new String[] { "encrypt", "-i", in.small().getPath(), "-o",
+							in.path("out.bin"), "--passphrase-file", in.large().getPath() })),
+			Arguments.of("encrypt with a passphrase line from standard input larger than the heap",
+				new Case(true, in -> new String[] { "encrypt", "-i", in.small().getPath(), "-o",
+						in.path("out.bin"), "--passphrase-stdin" })));
 	}
 
 	/**
@@ -155,6 +181,33 @@ class InputLargerThanTheHeapTest
 		{
 			assertFalse(new File(tempDir, output).exists(), output + " must not be written");
 		}
+	}
+
+	/**
+	 * A first line larger than the limit is refused while it is read: exit code 2, one line that
+	 * says so and names the limit, and no output written. Read with a BufferedReader, a line
+	 * without a line end was read whole and ended in an OutOfMemoryError with exit code 1
+	 */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("commandsThatReadTheFirstLineOfTheirInput")
+	void aFirstLineLargerThanTheHeap_isRefusedWhileItIsRead(String name, Case command,
+		@TempDir File tempDir) throws Exception
+	{
+		Inputs inputs = inputs(tempDir);
+
+		SeparateJvm.Answer answer = SeparateJvm.run(tempDir, SMALL_HEAP_MIB,
+			command.largeOnStandardInput() ? inputs.large() : inputs.small(),
+			command.arguments().apply(inputs));
+
+		assertEquals(2, answer.exitCode(), "stderr was: '" + answer.err() + "'");
+		String measured = "the first line of "
+			+ (command.largeOnStandardInput() ? "standard input" : inputs.large().getPath())
+			+ " holds more than";
+		assertTrue(answer.err().contains(measured), "stderr was: '" + answer.err() + "'");
+		assertTrue(LIMIT.matcher(answer.err()).find(), "stderr was: '" + answer.err() + "'");
+		assertFalse(answer.err().contains("OutOfMemoryError"),
+			"stderr was: '" + answer.err() + "'");
+		assertFalse(new File(tempDir, "out.bin").exists(), "out.bin must not be written");
 	}
 
 	/**

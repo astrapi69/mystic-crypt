@@ -164,6 +164,7 @@ public class ShareCommand implements Runnable
 	 * Combines shares back into the secret.
 	 */
 	@Command(name = "combine", mixinStandardHelpOptions = true, //
+		footer = InputLimit.HELP, //
 		description = "Combine shares back into the secret. Exit code 0 = combined, "
 			+ "1 = the shares do not reconstruct a secret, 2 = error.")
 	public static class CombineCommand implements Callable<Integer>
@@ -236,6 +237,7 @@ public class ShareCommand implements Runnable
 			List<String> lines = new ArrayList<>(shareLines);
 			if (file != null)
 			{
+				InputLimit.ofThisJvm().requireFits(file);
 				for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8))
 				{
 					if (!line.isBlank())

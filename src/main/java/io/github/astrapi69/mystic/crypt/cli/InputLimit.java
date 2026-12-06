@@ -24,9 +24,11 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /**
@@ -181,6 +183,42 @@ final class InputLimit
 				refusal(what + " holds more than " + bytes + " bytes"));
 		}
 		return read;
+	}
+
+	/**
+	 * Reads the first line of a stream, at most to the limit, and nothing after its line end. A
+	 * line ends at a line feed or a carriage return, as {@link java.io.BufferedReader#readLine()}
+	 * ends it, and is decoded as UTF-8
+	 *
+	 * @param in
+	 *            the stream
+	 * @param what
+	 *            what the stream is, for the refusal
+	 * @return the line without its line end, null when the stream holds nothing
+	 * @throws IOException
+	 *             if reading fails
+	 * @throws IllegalArgumentException
+	 *             if the first line holds more than the limit
+	 */
+	String firstLine(final InputStream in, final String what) throws IOException
+	{
+		ByteArrayOutputStream line = new ByteArrayOutputStream();
+		int next = in.read();
+		if (next == -1)
+		{
+			return null;
+		}
+		while (next != -1 && next != '\n' && next != '\r')
+		{
+			if (line.size() == bytes)
+			{
+				throw new IllegalArgumentException(
+					refusal("the first line of " + what + " holds more than " + bytes + " bytes"));
+			}
+			line.write(next);
+			next = in.read();
+		}
+		return line.toString(StandardCharsets.UTF_8);
 	}
 
 	private String refusal(final String measured)

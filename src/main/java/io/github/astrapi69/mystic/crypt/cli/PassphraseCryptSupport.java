@@ -24,9 +24,10 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
-import java.io.BufferedReader;
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Base64;
@@ -165,10 +166,11 @@ final class PassphraseCryptSupport
 		try
 		{
 			String firstLine;
-			try (BufferedReader reader = Files.newBufferedReader(passphraseFile.toPath(),
-				StandardCharsets.UTF_8))
+			try (InputStream in = new BufferedInputStream(
+				Files.newInputStream(passphraseFile.toPath())))
 			{
-				firstLine = reader.readLine();
+				firstLine = InputLimit.ofThisJvm().firstLine(in,
+					CliSupport.printable(passphraseFile.getPath()));
 			}
 			if (firstLine == null || firstLine.isEmpty())
 			{

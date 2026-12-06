@@ -27,19 +27,24 @@ package io.github.astrapi69.mystic.crypt.cli;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -206,13 +211,75 @@ class InputLimitTest extends AbstractCliTest
 		return file;
 	}
 
+	static Stream<Arguments> firstLines()
+	{
+		return Stream.of(Arguments.of("a line feed ends it", "secret\nrest", "secret"),
+			Arguments.of("a carriage return and a line feed end it", "secret\r\nrest", "secret"),
+			Arguments.of("a carriage return ends it", "secret\rrest", "secret"),
+			Arguments.of("the end of the stream ends it", "secret", "secret"),
+			Arguments.of("an empty first line", "\nrest", ""),
+			Arguments.of("decoded as UTF-8", "pässwort\n", "pässwort"),
+			Arguments.of("a line at the limit", "0123456789abcdef\n", "0123456789abcdef"),
+			Arguments.of("a short line before more than the limit", "short\n0123456789abcdef0123",
+				"short"));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("firstLines")
+	@DisplayName("the first line is read without its line end, up to the limit")
+	void firstLine_isReadWithoutItsLineEnd(String name, String content, String expected)
+		throws Exception
+	{
+		InputStream stream = new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
+
+		assertEquals(expected, new InputLimit(LIMIT).firstLine(stream, "the stream"));
+	}
+
+	@Test
+	@DisplayName("an empty stream has no first line")
+	void firstLine_ofAnEmptyStream_isNull() throws Exception
+	{
+		assertNull(
+			new InputLimit(LIMIT).firstLine(new ByteArrayInputStream(new byte[0]), "the stream"));
+	}
+
+	@Test
+	@DisplayName("nothing after the first line end is read")
+	void firstLine_readsNothingAfterTheLineEnd() throws Exception
+	{
+		InputStream stream = new ByteArrayInputStream(
+			"line\nthe rest".getBytes(StandardCharsets.UTF_8));
+
+		new InputLimit(LIMIT).firstLine(stream, "the stream");
+
+		assertEquals("the rest", new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+	}
+
+	@ParameterizedTest(name = "a limit of {0} refuses a first line of {1} bytes")
+	@CsvSource({ "0, 1", "16, 17", "16, 1000" })
+	@DisplayName("a first line over the limit is refused, naming the limit")
+	void firstLine_overTheLimit_isRefused(int limit, int size)
+	{
+		InputLimit inputLimit = new InputLimit(limit);
+		InputStream stream = new ByteArrayInputStream(
+			"x".repeat(size).getBytes(StandardCharsets.UTF_8));
+
+		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> inputLimit.firstLine(stream, "the stream"));
+
+		assertTrue(
+			refused.getMessage().startsWith("the first line of the stream holds more than " + limit
+				+ " bytes, more than the " + limit + " bytes (0 MiB) this command holds in memory"),
+			refused.getMessage());
+	}
+
 	@ParameterizedTest(name = "{0}")
 	@CsvSource({ "encrypt", "decrypt", "sign", "verify-signature", "convert", "obfuscate",
-			"disentangle" })
+			"disentangle", "keyx send", "keyx receive", "share combine" })
 	@DisplayName("the help of every command that holds its input in memory states the limit")
 	void theHelp_statesTheLimit(String command)
 	{
-		assertEquals(0, run(command, "--help"));
+		assertEquals(0, run((command + " --help").split(" ")));
 
 		assertTrue(out.replaceAll("\\s+", " ").contains(InputLimit.HELP), out);
 	}
