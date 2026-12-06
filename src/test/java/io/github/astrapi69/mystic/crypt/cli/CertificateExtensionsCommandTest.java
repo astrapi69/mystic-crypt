@@ -413,22 +413,20 @@ class CertificateExtensionsCommandTest extends AbstractCliTest
 	}
 
 	/**
-	 * The usage help does not show that the option takes several values separated by commas: the
-	 * form picocli printed while it split them itself (13.13) went when the command began to split
-	 * them on its own (13.14)
+	 * The usage help shows that the option takes several values separated by commas, in the form
+	 * picocli printed while it split them itself (13.13); the command has split them on its own
+	 * since 13.14
 	 */
 	@ParameterizedTest
 	@CsvSource({ "--key-usage, <keyUsages>", "--critical, <criticalExtensions>" })
-	void theUsageHelpDoesNotShowThatTheOptionTakesSeveralValuesSeparatedByCommas(String option,
+	void theUsageHelpShowsThatTheOptionTakesSeveralValuesSeparatedByCommas(String option,
 		String label)
 	{
 		String listForm = option + "=" + label + "[," + label + "...]";
 
 		assertEquals(0, run("cert", "--help"), "stderr was: '" + err + "'");
 
-		assertFalse(out.contains(listForm),
-			"the usage help does not show '" + listForm + "', but was: '" + out + "'");
-		assertTrue(out.contains(option + "=" + label),
-			"the usage help shows the option with its label alone, but was: '" + out + "'");
+		assertTrue(out.contains(listForm),
+			"the usage help must show '" + listForm + "', but was: '" + out + "'");
 	}
 }
