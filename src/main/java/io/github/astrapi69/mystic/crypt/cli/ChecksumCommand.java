@@ -101,15 +101,7 @@ public class ChecksumCommand implements Callable<Integer>
 	{
 		try (InputStream content = Files.newInputStream(file.toPath()))
 		{
-			if (hmac)
-			{
-				String macAlgorithm = algorithm == null ? DEFAULT_MAC_ALGORITHM : algorithm;
-				byte[] mac = keyedDigest(content, macAlgorithm);
-				print(mac, macAlgorithm + " keyed digest");
-				return 0;
-			}
-			String digestAlgorithm = algorithm == null ? DEFAULT_DIGEST_ALGORITHM : algorithm;
-			print(plainDigest(content, digestAlgorithm), digestAlgorithm + " digest");
+			printChecksumOf(content);
 			return 0;
 		}
 		catch (IllegalArgumentException wrongInput)
@@ -117,6 +109,28 @@ public class ChecksumCommand implements Callable<Integer>
 			System.err.println(CliSupport.error(wrongInput.getMessage()));
 			return 2;
 		}
+	}
+
+	/**
+	 * Computes the keyed or the plain digest of the content and prints it. Kept apart from
+	 * {@link #call()} so the try that opens the file has one way out: with two, JaCoCo 0.8.16
+	 * counts the null check javac writes before the close as a branch no test can take
+	 *
+	 * @param content
+	 *            the content of the file
+	 * @throws IOException
+	 *             if the content cannot be read
+	 */
+	private void printChecksumOf(final InputStream content) throws IOException
+	{
+		if (hmac)
+		{
+			String macAlgorithm = algorithm == null ? DEFAULT_MAC_ALGORITHM : algorithm;
+			print(keyedDigest(content, macAlgorithm), macAlgorithm + " keyed digest");
+			return;
+		}
+		String digestAlgorithm = algorithm == null ? DEFAULT_DIGEST_ALGORITHM : algorithm;
+		print(plainDigest(content, digestAlgorithm), digestAlgorithm + " digest");
 	}
 
 	/**
