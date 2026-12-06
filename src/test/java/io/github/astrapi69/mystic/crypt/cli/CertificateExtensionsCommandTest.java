@@ -279,17 +279,64 @@ class CertificateExtensionsCommandTest extends AbstractCliTest
 			"stdout was: '" + out + "'");
 	}
 
+	/**
+	 * The quoted value is one item, which names no extension: it is refused whole, and no comma
+	 * inside the quotes splits a known name out of it
+	 */
 	@Test
-	void aCriticalValueWithACommaInsideQuotesStaysOneItem(@TempDir File tempDir) throws Exception
+	void aCriticalValueWithACommaInsideQuotesStaysOneItem(@TempDir File tempDir)
 	{
 		File pem = new File(tempDir, "quoted.pem");
 
-		assertEquals(0, run("cert", "--subject", "CN=x", "--days", "1", "--san", "dns:example.org",
-			"--critical", "\"x,san,y\"", "--out", pem.getPath()), "stderr was: '" + err + "'");
+		assertEquals(2, run("cert", "--subject", "CN=x", "--days", "1", "--san", "dns:example.org",
+			"--critical", "\"x,san,y\"", "--out", pem.getPath()));
 
-		assertTrue(read(pem).getNonCriticalExtensionOIDs().contains("2.5.29.17"),
-			"the quoted value is one item, which names no extension, so the subject alternative "
-				+ "names stay non-critical");
+		assertTrue(err.contains("'\"x,san,y\"' names no extension to mark critical"),
+			"the message names the quoted value as one name, but was: '" + err + "'");
+		assertFalse(pem.exists(), "no certificate is written");
+	}
+
+	/**
+	 * A name is taken as the key usages are: with the spaces around it trimmed and in any case, so
+	 * the extension it names is marked critical
+	 */
+	@ParameterizedTest
+	@CsvSource({ "basic-constraints, 2.5.29.19", "key-usage, 2.5.29.15", "san, 2.5.29.17",
+			"' key-usage', 2.5.29.15", "'san ', 2.5.29.17", "Basic-Constraints, 2.5.29.19" })
+	void aCriticalNameMarksItsExtensionCritical(String name, String oid, @TempDir File tempDir)
+		throws Exception
+	{
+		File pem = new File(tempDir, "critical.pem");
+
+		assertEquals(0,
+			run("cert", "--subject", "CN=x", "--days", "1", "--basic-constraints", "ca",
+				"--key-usage", "keyCertSign", "--san", "dns:example.org", "--critical", name,
+				"--out", pem.getPath()),
+			"stderr was: '" + err + "'");
+
+		assertEquals(java.util.Set.of(oid), read(pem).getCriticalExtensionOIDs(),
+			"'" + name + "' marks its extension critical, and only that one");
+	}
+
+	/**
+	 * A name that is none of the three is refused with the ones that exist, as an unknown key usage
+	 * is, and no certificate is written: a caller who mistyped it would otherwise believe an
+	 * extension critical that is not
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "kye-usage", "", "subject-alternative-names", "key usage" })
+	void aCriticalNameThatNamesNoExtensionIsRefused(String name, @TempDir File tempDir)
+	{
+		File pem = new File(tempDir, "x.pem");
+
+		assertEquals(2, run("cert", "--subject", "CN=x", "--days", "1", "--key-usage",
+			"digitalSignature", "--critical", name, "--out", pem.getPath()));
+
+		assertTrue(
+			err.contains("names no extension to mark critical")
+				&& err.contains("basic-constraints, key-usage or san"),
+			"the message must list the names, but was: '" + err + "'");
+		assertFalse(pem.exists(), "no certificate is written for '" + name + "'");
 	}
 
 	/** A command whose one option picocli splits, to compare the items with picocli's */
