@@ -24,6 +24,7 @@
  */
 package io.github.astrapi69.mystic.crypt.sha;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -31,7 +32,14 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Unit tests for {@link BcryptHasher}.
@@ -95,6 +103,75 @@ class BcryptHasherTest
 		assertThrows(IllegalArgumentException.class, () -> BcryptHasher.hash(loneSurrogateLast));
 		char[] loneSurrogateInside = ("a".repeat(70) + "\ud83dx").toCharArray();
 		assertThrows(IllegalArgumentException.class, () -> BcryptHasher.hash(loneSurrogateInside));
+	}
+
+	/**
+	 * The count at the edges of each UTF-8 width: the last one-byte and the first two-byte
+	 * character, the last two-byte and the first three-byte one. As many as make 72 bytes are
+	 * hashed and verified, one more is refused with the number of bytes. A miscount at an edge
+	 * would not end in a refusal at all: Bouncy Castle's bcrypt (bcprov 1.87) takes the first 72
+	 * bytes of a longer password without a word
+	 */
+	@ParameterizedTest(name = "U+{0}, {1} bytes each")
+	@CsvSource({ "007F, 1", "0080, 2", "07FF, 2", "0800, 3" })
+	void theLimit_countsTheEdgesOfEveryUtf8Width(final String codePoint, final int width)
+	{
+		final String character = String.valueOf((char)Integer.parseInt(codePoint, 16));
+		final String exactlySeventyTwoBytes = character
+			.repeat(BcryptHasher.MAX_PASSWORD_BYTES / width);
+
+		assertTrue(BcryptHasher.verify(exactlySeventyTwoBytes.toCharArray(),
+			BcryptHasher.hash(exactlySeventyTwoBytes.toCharArray(), BcryptHasher.MIN_LOG_ROUNDS)));
+		final IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> BcryptHasher.hash((exactlySeventyTwoBytes + character).toCharArray(),
+				BcryptHasher.MIN_LOG_ROUNDS));
+		assertTrue(
+			refused.getMessage().startsWith(
+				"the password is " + (BcryptHasher.MAX_PASSWORD_BYTES + width) + " bytes in UTF-8"),
+			refused.getMessage());
+	}
+
+	/**
+	 * hashWithSalt refuses a password over {@link BcryptHasher#MAX_PASSWORD_BYTES} UTF-8 bytes as
+	 * hash and verify do (#293); nothing behind it would, Bouncy Castle's bcrypt takes the first 72
+	 * bytes and hashes them
+	 */
+	@Test
+	void hashWithSalt_refusesAPasswordOverSeventyTwoUtf8Bytes()
+	{
+		final IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> BcryptHasher.hashWithSalt("a".repeat(73).toCharArray(), new byte[16],
+				BcryptHasher.MIN_LOG_ROUNDS));
+
+		assertTrue(refused.getMessage().startsWith("the password is 73 bytes in UTF-8"),
+			refused.getMessage());
+	}
+
+	/**
+	 * A refused password is wiped as a hashed one is: each of hash, hashWithSalt and verify leaves
+	 * it zero-filled
+	 */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("everyCallThatRefusesALongPassword")
+	void aRefusedPassword_isZeroFilled(final String name, final Consumer<char[]> call)
+	{
+		final char[] password = "a".repeat(73).toCharArray();
+
+		assertThrows(IllegalArgumentException.class, () -> call.accept(password));
+
+		assertArrayEquals(new char[73], password);
+	}
+
+	static Stream<Arguments> everyCallThatRefusesALongPassword()
+	{
+		final String hash = BcryptHasher.hash("short".toCharArray(), BcryptHasher.MIN_LOG_ROUNDS);
+		return Stream.of(
+			Arguments.of("hash", (Consumer<char[]>)password -> BcryptHasher.hash(password)),
+			Arguments.of("hashWithSalt",
+				(Consumer<char[]>)password -> BcryptHasher.hashWithSalt(password, new byte[16],
+					BcryptHasher.MIN_LOG_ROUNDS)),
+			Arguments.of("verify",
+				(Consumer<char[]>)password -> BcryptHasher.verify(password, hash)));
 	}
 
 	/**
@@ -224,6 +301,7 @@ class BcryptHasherTest
 		BcryptHasher.hash(password, 10);
 
 		assertFalse(java.util.Arrays.equals(originalCopy, password));
+		assertArrayEquals(new char[originalCopy.length], password);
 	}
 
 	@Test
