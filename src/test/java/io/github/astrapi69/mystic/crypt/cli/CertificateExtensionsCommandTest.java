@@ -292,6 +292,46 @@ class CertificateExtensionsCommandTest extends AbstractCliTest
 				+ "names stay non-critical");
 	}
 
+	/** A name that is exactly one of the three marks its extension critical, and only that one */
+	@ParameterizedTest
+	@CsvSource({ "basic-constraints, 2.5.29.19", "key-usage, 2.5.29.15", "san, 2.5.29.17" })
+	void aCriticalNameMarksItsExtensionCritical(String name, String oid, @TempDir File tempDir)
+		throws Exception
+	{
+		File pem = new File(tempDir, "critical.pem");
+
+		assertEquals(0,
+			run("cert", "--subject", "CN=x", "--days", "1", "--basic-constraints", "ca",
+				"--key-usage", "keyCertSign", "--san", "dns:example.org", "--critical", name,
+				"--out", pem.getPath()),
+			"stderr was: '" + err + "'");
+
+		assertEquals(java.util.Set.of(oid), read(pem).getCriticalExtensionOIDs(),
+			"'" + name + "' marks its extension critical, and only that one");
+	}
+
+	/**
+	 * Any other name is ignored without a word, a known one with a space around it or in another
+	 * case among them: the certificate is written and no extension is marked critical
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { " key-usage", "san ", "Basic-Constraints", "kye-usage", "",
+			"subject-alternative-names", "key usage" })
+	void aCriticalNameThatIsNotExactlyOneOfTheThreeIsIgnored(String name, @TempDir File tempDir)
+		throws Exception
+	{
+		File pem = new File(tempDir, "ignored.pem");
+
+		assertEquals(0,
+			run("cert", "--subject", "CN=x", "--days", "1", "--basic-constraints", "ca",
+				"--key-usage", "keyCertSign", "--san", "dns:example.org", "--critical", name,
+				"--out", pem.getPath()),
+			"stderr was: '" + err + "'");
+
+		assertEquals(java.util.Set.of(), read(pem).getCriticalExtensionOIDs(),
+			"'" + name + "' marks no extension critical");
+	}
+
 	/** A command whose one option picocli splits, to compare the items with picocli's */
 	@Command(name = "split")
 	static class Splitter implements Runnable
