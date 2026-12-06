@@ -102,17 +102,19 @@ public class CertificateCommand implements Callable<Integer>
 		+ "optionally with a path length as in 'ca,pathlen=1'.")
 	String basicConstraints;
 
-	@Option(names = "--key-usage", description = "Key usages, comma separated: "
-		+ "digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment, keyAgreement, "
-		+ "keyCertSign, cRLSign, encipherOnly, decipherOnly.")
+	@Option(names = "--key-usage", paramLabel = "<keyUsages>[,<keyUsages>...]", //
+		hideParamSyntax = true, description = "Key usages, comma separated: "
+			+ "digitalSignature, nonRepudiation, keyEncipherment, dataEncipherment, keyAgreement, "
+			+ "keyCertSign, cRLSign, encipherOnly, decipherOnly.")
 	List<String> keyUsages = new ArrayList<>();
 
 	@Option(names = "--san", description = "A subject alternative name as type:value, repeatable, "
 		+ "e.g. dns:example.org, ip:10.0.0.1, email:someone@example.org, uri:https://example.org.")
 	List<String> subjectAlternativeNames = new ArrayList<>();
 
-	@Option(names = "--critical", description = "Which of the extensions to mark "
-		+ "critical, comma separated: basic-constraints, key-usage, san.")
+	@Option(names = "--critical", paramLabel = "<criticalExtensions>[,<criticalExtensions>...]", //
+		hideParamSyntax = true, description = "Which of the extensions to mark "
+			+ "critical, comma separated: basic-constraints, key-usage, san.")
 	List<String> criticalExtensions = new ArrayList<>();
 
 	@Override
