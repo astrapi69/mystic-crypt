@@ -30,7 +30,6 @@ picocli-version = "4.7.7"
 pitest-junit5-plugin-version = "1.2.3"
 pitest-version = "1.30.1"
 randomizer-version = "10.7"
-silly-bean-version = "4.0"
 silly-collection-version = "30.0"
 silly-io-version = "5.0"
 silly-strings-version = "10"
@@ -61,7 +60,6 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 meanbean = { module = "com.github.meanbeanlib:meanbean", version.ref = "meanbean-version" }
 picocli = { module = "info.picocli:picocli", version.ref = "picocli-version" }
 randomizer = { module = "io.github.astrapi69:randomizer", version.ref = "randomizer-version" }
-silly-bean = { module = "io.github.astrapi69:silly-bean", version.ref = "silly-bean-version" }
 silly-collection = { module = "io.github.astrapi69:silly-collection", version.ref = "silly-collection-version" }
 silly-io = { module = "io.github.astrapi69:silly-io", version.ref = "silly-io-version" }
 silly-strings = { module = "io.github.astrapi69:silly-strings", version.ref = "silly-strings-version" }
