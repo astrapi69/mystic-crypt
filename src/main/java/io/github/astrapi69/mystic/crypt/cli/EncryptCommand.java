@@ -35,6 +35,7 @@ import picocli.CommandLine.Option;
  * PBKDF2-HMAC-SHA256 and a salt that is fresh for every run.
  */
 @Command(name = "encrypt", mixinStandardHelpOptions = true, //
+	footer = InputLimit.HELP, //
 	description = "Encrypt a file or a text with a passphrase (AES-GCM, PBKDF2-HMAC-SHA256). "
 		+ "Exit code 0 = encrypted, 2 = error.")
 public class EncryptCommand implements Callable<Integer>

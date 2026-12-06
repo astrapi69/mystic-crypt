@@ -102,7 +102,8 @@ final class CliSupport
 		{
 			try
 			{
-				return new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
+				return new String(InputLimit.ofThisJvm().readAll(System.in, "standard input"),
+					StandardCharsets.UTF_8);
 			}
 			catch (java.io.IOException exception)
 			{
@@ -227,14 +228,12 @@ final class CliSupport
 	 * @return the bytes read
 	 * @throws IOException
 	 *             if reading fails
+	 * @throws IllegalArgumentException
+	 *             if the input is larger than {@link InputLimit#ofThisJvm()} allows
 	 */
 	static byte[] readData(File in) throws IOException
 	{
-		if ("-".equals(in.getPath()))
-		{
-			return System.in.readAllBytes();
-		}
-		return Files.readAllBytes(in.toPath());
+		return InputLimit.ofThisJvm().readAll(in);
 	}
 
 	/**

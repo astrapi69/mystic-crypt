@@ -44,6 +44,7 @@ import picocli.CommandLine.Option;
  * This replaces {@code der2pem}, which did one corner of the same job in one direction.
  */
 @Command(name = "convert", mixinStandardHelpOptions = true, //
+	footer = InputLimit.HELP, //
 	description = "Say what a key or certificate file is, and convert it between PEM and DER or "
 		+ "between PKCS#1 and PKCS#8. Exit code 0 = done, 2 = error.")
 public class ConvertCommand implements Callable<Integer>
@@ -93,6 +94,7 @@ public class ConvertCommand implements Callable<Integer>
 	{
 		try
 		{
+			InputLimit.ofThisJvm().requireFits(in);
 			KeyFileDescription description = KeyFileDescription.of(in);
 			// with --describe the description is the answer and belongs on standard output; while
 			// converting it is a remark about the input and would sit in front of the result

@@ -43,6 +43,7 @@ import picocli.CommandLine.Option;
  * algorithm - exits with 2, so it can never be mistaken for an invalid signature.
  */
 @Command(name = "verify-signature", mixinStandardHelpOptions = true, //
+	footer = InputLimit.HELP, //
 	description = "Verify an Ed25519, ML-DSA or SLH-DSA signature; exit code 0 means valid, "
 		+ "1 invalid, 2 an error before verification.")
 public class VerifySignatureCommand implements Callable<Integer>
@@ -85,6 +86,7 @@ public class VerifySignatureCommand implements Callable<Integer>
 		{
 			String keyFactoryAlgorithm = Signatures.keyFactoryAlgorithm(algorithm);
 			byte[] data = CliSupport.readData(in);
+			InputLimit.ofThisJvm().requireFits(signature);
 			byte[] signatureBytes = Files.readAllBytes(signature.toPath());
 			PublicKey publicKey = readPublicKey(keyFactoryAlgorithm);
 			valid = Signatures.verify(algorithm, publicKey, data, signatureBytes);
