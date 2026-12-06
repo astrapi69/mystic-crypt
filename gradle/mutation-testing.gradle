@@ -7,6 +7,12 @@ pitest {
     pitestVersion = libs.versions.pitest.version.get()
     targetClasses = ["io.github.astrapi69.mystic.crypt.*"]
     threads = 4
+    // A gnupg test class starts gpg in its @BeforeAll, seconds that PIT credits to no test and
+    // spends again for every mutant it runs the class against: OfflineMediumTest takes 4.2 s
+    // with every test at 0.0 s. PIT's default allows 4 seconds over the tests' own time, and
+    // 116 of the 134 TIMED_OUT mutants of run 47622582133 were in gnupg classes; a mutant that
+    // times out counts as killed, whatever its tests would have said
+    timeoutConstInMillis = 30000
     outputFormats = ["HTML", "XML"]
     timestampedReports = false
     // measures compatibility with the published releases, which the test task resolves for it
