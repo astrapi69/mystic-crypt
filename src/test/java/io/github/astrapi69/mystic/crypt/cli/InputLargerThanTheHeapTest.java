@@ -126,6 +126,53 @@ class InputLargerThanTheHeapTest
 				in -> new String[] { "convert", "-i", in.large().getPath(), "--describe" })));
 	}
 
+	static Stream<Arguments> commandsThatStillReadTheirInputWhole()
+	{
+		return Stream.of(
+			Arguments.of("send a message from standard input",
+				new Case(true,
+					in -> new String[] { "keyx", "send", "-r", in.path("no-key.txt"),
+							"--message-stdin" })),
+			Arguments.of("send to a recipient key file larger than the heap",
+				new Case(false, in -> new String[] { "keyx", "send", "-r", in.large().getPath() })),
+			Arguments.of("receive with a key file larger than the heap",
+				new Case(false,
+					in -> new String[] { "keyx", "receive", "-k", in.large().getPath(), "-s",
+							in.small().getPath() })),
+			Arguments.of("combine the shares of a file larger than the heap",
+				new Case(false,
+					in -> new String[] { "share", "combine", "--file", in.large().getPath(), "-o",
+							in.path("out.txt") })),
+			Arguments.of("encrypt with a passphrase file of one line larger than the heap",
+				new Case(false,
+					in -> new String[] { "encrypt", "-i", in.small().getPath(), "-o",
+							in.path("out.bin"), "--passphrase-file", in.large().getPath() })),
+			Arguments.of("encrypt with a passphrase line from standard input larger than the heap",
+				new Case(true, in -> new String[] { "encrypt", "-i", in.small().getPath(), "-o",
+						in.path("out.bin"), "--passphrase-stdin" })));
+	}
+
+	/**
+	 * Today's behaviour of the reads #378 left: the input is read whole, or its first line is, and
+	 * an input the heap cannot hold ends in an OutOfMemoryError that no handler of the command line
+	 * answers, with a stack trace and exit code 1
+	 */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("commandsThatStillReadTheirInputWhole")
+	void anInputLargerThanTheHeap_stillEndsInAnOutOfMemoryError(String name, Case command,
+		@TempDir File tempDir) throws Exception
+	{
+		Inputs inputs = inputs(tempDir);
+
+		SeparateJvm.Answer answer = SeparateJvm.run(tempDir, SMALL_HEAP_MIB,
+			command.largeOnStandardInput() ? inputs.large() : inputs.small(),
+			command.arguments().apply(inputs));
+
+		assertEquals(1, answer.exitCode(), "stderr was: '" + answer.err() + "'");
+		assertTrue(answer.err().contains("java.lang.OutOfMemoryError"),
+			"stderr was: '" + answer.err() + "'");
+	}
+
 	/**
 	 * The input is refused before it is read: exit code 2, one line that names its size, or that
 	 * standard input holds more, and the limit, and no output written. Read whole, it ended in an
