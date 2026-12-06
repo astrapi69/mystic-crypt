@@ -36,6 +36,8 @@ import org.bouncycastle.bcpg.DSAPublicBCPGKey;
 import org.bouncycastle.bcpg.ECDSAPublicBCPGKey;
 import org.bouncycastle.bcpg.PublicKeyAlgorithmTags;
 import org.bouncycastle.bcpg.PublicKeyPacket;
+import org.bouncycastle.bcpg.RSAPublicBCPGKey;
+import org.bouncycastle.bcpg.sig.KeyFlags;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
@@ -75,6 +77,25 @@ class KeyNamesTest
 
 		assertEquals(expected,
 			KeyNames.algorithmOf(publicKey(PublicKeyAlgorithmTags.ECDSA, ecdsa)));
+	}
+
+	@Test
+	@DisplayName("an RSA key is named by its size, as gpg names it")
+	void algorithmOf_anRsaKey_isRsaWithItsSize() throws Exception
+	{
+		BCPGKey rsa = new RSAPublicBCPGKey(BigInteger.ONE.shiftLeft(2047).add(BigInteger.ONE),
+			BigInteger.valueOf(65537));
+
+		assertEquals("rsa2048",
+			KeyNames.algorithmOf(publicKey(PublicKeyAlgorithmTags.RSA_GENERAL, rsa)));
+	}
+
+	@ParameterizedTest(name = "flags {0}: {1}")
+	@CsvSource({ "1, C", "2, S", "4, E", "8, E", "12, E", "32, A", "47, SCEA", "0, ''" })
+	@DisplayName("each use a key states is one letter in gpg's order, and both kinds of encryption are E")
+	void usageOf_eachKeyFlag_isItsLetter(final int flags, final String expected)
+	{
+		assertEquals(expected, KeyNames.usageOf(new KeyFlags(false, flags)));
 	}
 
 	@Test
