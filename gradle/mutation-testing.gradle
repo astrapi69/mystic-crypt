@@ -16,3 +16,33 @@ pitest {
     jvmArgs = ["-Dmysticcrypt.pagesIndex=" + (System.getenv('PAGES_INDEX') ?: '')]
     // mutationThreshold lives in build.gradle (fail-closed floor, see there)
 }
+
+// PIT's incremental analysis (its history, an experimental feature of PIT), only where
+// -PpitHistory asks for it, and in one direction per run:
+// - write: a full run that records its results in build/pitHistory.txt. The workflow does this on
+//   develop and master and keeps the file in the Actions cache, keyed by commit and PIT
+//   configuration.
+// - read: a run that takes the results of unchanged classes and tests from build/pitHistory.txt and
+//   records nothing. The workflow does this on a pull request, with the history of the last full
+//   run on develop. Without that file the run is a full one (PIT 1.30.2 reads no history when the
+//   file is missing or empty, ReportOptions.createHistoryReader).
+// Without the property every run is a full one, the release gate's included. Since PIT 1.23.0 the
+// history is a plugin of its own; without it PIT stops with "History has been enabled but no
+// history plugin has been installed/activated" (as in astrapi69/silly-collection).
+def pitHistory = findProperty("pitHistory")
+if (pitHistory != null) {
+    if (!(pitHistory in ["read", "write"])) {
+        throw new GradleException("-PpitHistory=${pitHistory}: expected read or write")
+    }
+    def historyFile = layout.buildDirectory.file("pitHistory.txt")
+    pitest {
+        if (pitHistory == "read") {
+            historyInputLocation.set(historyFile)
+        } else {
+            historyOutputLocation.set(historyFile)
+        }
+    }
+    dependencies {
+        pitest "org.pitest:pitest-history-plugin:${libs.versions.pitest.history.plugin.version.get()}"
+    }
+}
