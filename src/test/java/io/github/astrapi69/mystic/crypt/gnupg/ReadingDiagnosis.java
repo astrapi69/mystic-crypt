@@ -31,9 +31,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.logging.Handler;
 import java.util.logging.LogRecord;
-import java.util.logging.Logger;
 
 /**
  * Keeps, for the report of a failed GnuPG test, what a read of a home met: the key files the home
@@ -96,36 +94,10 @@ final class ReadingDiagnosis
 	 */
 	static <T> Recorded<T> record(final Path home, final Read<T> read) throws IOException
 	{
-		Logger logger = Logger.getLogger(SecretKeyFiles.class.getName());
-		List<String> said = Collections.synchronizedList(new ArrayList<>());
-		Handler listener = new Handler()
-		{
-			@Override
-			public void publish(final LogRecord logged)
-			{
-				said.add(logged.getLevel() + " " + logged.getMessage()
-					+ (logged.getThrown() == null ? "" : ": " + logged.getThrown()));
-			}
-
-			@Override
-			public void flush()
-			{
-			}
-
-			@Override
-			public void close()
-			{
-			}
-		};
-		logger.addHandler(listener);
-		try
+		try (LoggedRecords logged = LoggedRecords.of(SecretKeyFiles.class))
 		{
 			T result = read.read();
-			return new Recorded<>(result, keyFiles(home) + whatTheReaderSaid(said));
-		}
-		finally
-		{
-			logger.removeHandler(listener);
+			return new Recorded<>(result, keyFiles(home) + whatTheReaderSaid(logged.records()));
 		}
 	}
 
@@ -156,13 +128,18 @@ final class ReadingDiagnosis
 			+ "\n";
 	}
 
-	private static String whatTheReaderSaid(final List<String> said)
+	private static String whatTheReaderSaid(final List<LogRecord> said)
 	{
-		synchronized (said)
+		if (said.isEmpty())
 		{
-			return said.isEmpty()
-				? "the reader logged nothing\n"
-				: "the reader logged:\n" + String.join("\n", said) + "\n";
+			return "the reader logged nothing\n";
 		}
+		List<String> lines = new ArrayList<>();
+		for (LogRecord logged : said)
+		{
+			lines.add(logged.getLevel() + " " + logged.getMessage()
+				+ (logged.getThrown() == null ? "" : ": " + logged.getThrown()));
+		}
+		return "the reader logged:\n" + String.join("\n", lines) + "\n";
 	}
 }
