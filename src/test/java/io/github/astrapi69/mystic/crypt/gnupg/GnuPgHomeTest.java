@@ -33,33 +33,41 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import java.nio.file.StandardCopyOption;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.Security;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
+import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.bcpg.BCPGKey;
 import org.bouncycastle.bcpg.HashAlgorithmTags;
 import org.bouncycastle.bcpg.RSAPublicBCPGKey;
 import org.bouncycastle.gpg.KeyGripCalculator;
 import org.bouncycastle.gpg.PGPSecretKeyParser;
 import org.bouncycastle.gpg.SExpression;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
+import org.bouncycastle.operator.OperatorCreationException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -73,7 +81,9 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import io.github.astrapi69.mystic.crypt.cli.MysticCryptCli;
+import io.github.astrapi69.crypt.data.factory.CertFactory;
+import io.github.astrapi69.crypt.data.factory.KeyPairFactory;
+import io.github.astrapi69.crypt.data.key.writer.CertificateWriter;
 import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome.ListedKey;
 
 /**
@@ -86,6 +96,8 @@ import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome.ListedKey;
  * Ed25519 key without a passphrase whose revocation certificate is another key's, a certificate
  * imported without any secret part and a NIST P-256 key. gpgsm keeps an X.509 certificate in the
  * same keybox, which is not an OpenPGP certificate and is passed over.
+ * <p>
+ * gpg writes the home once per JVM ({@link WrittenOnce}); this class works on a copy of its own.
  */
 class GnuPgHomeTest
 {
@@ -102,6 +114,8 @@ class GnuPgHomeTest
 
 	@TempDir
 	static Path directory;
+
+	private static WrittenOnce.Copy<Written> copy;
 
 	private static ThrowawayGnuPgHome home;
 
@@ -150,39 +164,25 @@ class GnuPgHomeTest
 			+ "\n";
 	}
 
+	/**
+	 * What the tests know about the home gpg wrote
+	 *
+	 * @param releaseFingerprint
+	 *            the fingerprint of the key shaped like the release key
+	 * @param gpgSays
+	 *            every key as gpg lists it
+	 */
+	private record Written(String releaseFingerprint, List<ListedKey> gpgSays) {
+	}
+
 	@BeforeAll
-	static void writeTheHomeWithGpg() throws IOException
+	static void readACopyOfTheHomeGpgWrote() throws IOException
 	{
-		home = ThrowawayGnuPgHome.create(directory.resolve("home"));
-		releaseFingerprint = home.generate(RELEASE, "rsa2048", "sign,cert", "0");
-		home.addSubkey(releaseFingerprint, "rsa2048", "encr", "0");
-		home.addSubkey(releaseFingerprint, "rsa2048", "sign", "2y");
-		home.takePrimaryOffline(releaseFingerprint);
-
-		String edwards = home.generate(EDWARDS, "ed25519", "sign,cert", "0");
-		home.addSubkey(edwards, "cv25519", "encr", "1y");
-		Files.delete(revocationFile(edwards));
-
-		String unprotected = home.generateUnprotected(UNPROTECTED, "ed25519", "sign,cert");
-		Files.copy(revocationFile(releaseFingerprint), revocationFile(unprotected),
-			java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-
-		try (ThrowawayGnuPgHome elsewhere = ThrowawayGnuPgHome
-			.create(directory.resolve("elsewhere")))
-		{
-			String foreign = elsewhere.generate(FOREIGN, "ed25519", "sign,cert", "0");
-			home.importKeys(elsewhere.exportPublicKey(foreign));
-		}
-
-		String nist = home.generate(NIST, "nistp256", "sign,cert", "0");
-		home.addSubkey(nist, "nistp256", "encr", "0");
-
-		Path certificate = directory.resolve("x509.pem");
-		assertEquals(0, MysticCryptCli.execute("cert", "--subject", "CN=An X.509 certificate",
-			"--days", "1", "--out", certificate.toString()));
-		home.importX509(certificate);
-
-		gpgSays = home.listKeys();
+		copy = WrittenOnce.copy("GnuPgHomeTest", GnuPgHomeTest::write,
+			directory.resolve("written"));
+		home = copy.home();
+		releaseFingerprint = copy.facts().releaseFingerprint();
+		gpgSays = copy.facts().gpgSays();
 		ReadingDiagnosis.Recorded<List<KeyRingState>> reading = ReadingDiagnosis
 			.record(home.directory(), () -> GnuPgHome.read(home.directory()));
 		read = reading.result();
@@ -190,14 +190,63 @@ class GnuPgHomeTest
 	}
 
 	@AfterAll
-	static void stopTheAgent() throws IOException
+	static void stopTheAgentAndCheckTheTemplate() throws IOException
 	{
-		home.close();
+		copy.close();
 	}
 
-	private static Path revocationFile(final String fingerprint)
+	private static Written write(final ThrowawayGnuPgHome gpg, final Path beside) throws IOException
 	{
-		return home.directory().resolve("openpgp-revocs.d").resolve(fingerprint + ".rev");
+		Path revocations = gpg.directory().resolve("openpgp-revocs.d");
+		String release = gpg.generate(RELEASE, "rsa2048", "sign,cert", "0");
+		gpg.addSubkey(release, "rsa2048", "encr", "0");
+		gpg.addSubkey(release, "rsa2048", "sign", "2y");
+		gpg.takePrimaryOffline(release);
+
+		String edwards = gpg.generate(EDWARDS, "ed25519", "sign,cert", "0");
+		gpg.addSubkey(edwards, "cv25519", "encr", "1y");
+		Files.delete(revocations.resolve(edwards + ".rev"));
+
+		String unprotected = gpg.generateUnprotected(UNPROTECTED, "ed25519", "sign,cert");
+		Files.copy(revocations.resolve(release + ".rev"), revocations.resolve(unprotected + ".rev"),
+			StandardCopyOption.REPLACE_EXISTING);
+
+		try (ThrowawayGnuPgHome elsewhere = ThrowawayGnuPgHome.create(beside.resolve("elsewhere")))
+		{
+			String foreign = elsewhere.generate(FOREIGN, "ed25519", "sign,cert", "0");
+			gpg.importKeys(elsewhere.exportPublicKey(foreign));
+		}
+
+		String nist = gpg.generate(NIST, "nistp256", "sign,cert", "0");
+		gpg.addSubkey(nist, "nistp256", "encr", "0");
+
+		Path certificate = beside.resolve("x509.pem");
+		try
+		{
+			CertificateWriter.writeInPemFormat(selfSignedCertificate(), certificate.toFile());
+		}
+		catch (GeneralSecurityException | OperatorCreationException notMade)
+		{
+			throw new IOException("the X.509 certificate for gpgsm could not be made", notMade);
+		}
+		gpg.importX509(certificate);
+		return new Written(release, gpg.listKeys());
+	}
+
+	/**
+	 * A self-signed X.509 certificate for gpgsm, made with crypt-data and Bouncy Castle: the
+	 * template is written once per JVM, so nothing in it may come from a class PIT mutates, such as
+	 * the command line's {@code cert}
+	 */
+	private static X509Certificate selfSignedCertificate()
+		throws GeneralSecurityException, OperatorCreationException
+	{
+		Security.addProvider(new BouncyCastleProvider());
+		KeyPair keyPair = KeyPairFactory.newKeyPair("RSA", 2048);
+		X500Name name = new X500Name("CN=An X.509 certificate");
+		Instant now = Instant.now();
+		return CertFactory.newX509CertificateV3(keyPair, name, BigInteger.ONE, Date.from(now),
+			Date.from(now.plus(Duration.ofDays(1))), name, "SHA256withRSA");
 	}
 
 	@Test
@@ -293,11 +342,11 @@ class GnuPgHomeTest
 	@DisplayName("reading changes nothing in the home, not a byte and not a file")
 	void read_writesNothing() throws Exception
 	{
-		Map<String, String> before = contentOf(home.directory());
+		Map<String, String> before = WrittenOnce.contentOf(home.directory());
 
 		GnuPgHome.read(home.directory());
 
-		assertEquals(before, contentOf(home.directory()));
+		assertEquals(before, WrittenOnce.contentOf(home.directory()));
 	}
 
 	static Stream<Arguments> keyFilesWithoutAUsablePublicPart()
@@ -650,38 +699,8 @@ class GnuPgHomeTest
 
 	private static Path copyOfTheHome(final String name) throws IOException
 	{
-		Path copy = directory.resolve(name);
-		try (Stream<Path> files = Files.walk(home.directory()))
-		{
-			for (Path file : files.toList())
-			{
-				Path target = copy.resolve(home.directory().relativize(file).toString());
-				if (Files.isDirectory(file))
-				{
-					Files.createDirectories(target);
-				}
-				else if (Files.isRegularFile(file))
-				{
-					Files.copy(file, target);
-				}
-			}
-		}
-		return copy;
-	}
-
-	/** Every file of the directory with the SHA-256 of its content */
-	private static Map<String, String> contentOf(final Path root)
-		throws IOException, NoSuchAlgorithmException
-	{
-		Map<String, String> content = new TreeMap<>();
-		try (Stream<Path> files = Files.walk(root))
-		{
-			for (Path file : files.filter(Files::isRegularFile).toList())
-			{
-				content.put(root.relativize(file).toString(), HexFormat.of().formatHex(
-					MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file))));
-			}
-		}
-		return content;
+		Path homeCopy = directory.resolve(name);
+		WrittenOnce.copyTree(home.directory(), homeCopy);
+		return homeCopy;
 	}
 }

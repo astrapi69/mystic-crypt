@@ -44,6 +44,7 @@ import java.util.Locale;
 
 import org.bouncycastle.bcpg.ArmoredInputStream;
 import org.bouncycastle.bcpg.ArmoredOutputStream;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,7 +54,9 @@ import org.junit.jupiter.api.io.TempDir;
  * {@link OfflineMedium} reads a medium filled the way lethenon's release-key steps fill it
  * (mystic-crypt-ui#642, stage 1b), with every copy written by gpg itself: the secret copy exported
  * before the primary key was taken offline holds its secret part, the one exported after holds a
- * stub, and the revocation certificate is the one gpg wrote when it generated the key
+ * stub, and the revocation certificate is the one gpg wrote when it generated the key.
+ * <p>
+ * gpg writes and exports once per JVM ({@link WrittenOnce}); this class reads a copy of its own.
  */
 class OfflineMediumTest
 {
@@ -68,8 +71,20 @@ class OfflineMediumTest
 	/** The largest revocation certificate {@link RevocationCertificates} reads */
 	private static final int LARGEST_REVOCATION = 64 * 1024;
 
+	private static final String SECRET_BEFORE = "secret-before.asc";
+
+	private static final String SECRET_AFTER = "secret-after.asc";
+
+	private static final String PUBLIC = "public.asc";
+
+	private static final String OTHER_SECRET = "other-secret.asc";
+
+	private static final String OTHER_PUBLIC = "other-public.asc";
+
 	@TempDir
 	static Path directory;
+
+	private static WrittenOnce.Copy<Exported> copy;
 
 	private static String fingerprint;
 
@@ -89,28 +104,55 @@ class OfflineMediumTest
 
 	private static byte[] otherPublic;
 
+	/**
+	 * The fingerprints of what gpg exported
+	 *
+	 * @param release
+	 *            the key whose primary key went offline
+	 * @param other
+	 *            a second key
+	 */
+	private record Exported(String release, String other) {
+	}
+
 	@BeforeAll
-	static void exportTheCopies() throws IOException
+	static void readACopyOfWhatGpgExported() throws IOException
 	{
-		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
-		{
-			fingerprint = home.generate(RELEASE, "ed25519", "cert", "2y");
-			// the release key signs with a subkey that stays at home; without one, gpg exports
-			// nothing at all once the primary key's secret part is gone
-			home.addSubkey(fingerprint, "ed25519", "sign", "1y");
-			keyId = fingerprint.substring(fingerprint.length() - 16);
-			secretBefore = home.exportArmoredSecretKeys(fingerprint);
-			publicCopy = home.exportArmoredPublicKey(fingerprint);
-			revocation = Files.readAllBytes(
-				home.directory().resolve("openpgp-revocs.d").resolve(fingerprint + ".rev"));
-			String other = home.generate(OTHER, "ed25519", "sign,cert", "0");
-			otherRevocation = Files
-				.readAllBytes(home.directory().resolve("openpgp-revocs.d").resolve(other + ".rev"));
-			otherSecret = home.exportArmoredSecretKeys(other);
-			otherPublic = home.exportArmoredPublicKey(other);
-			home.takePrimaryOffline(fingerprint);
-			secretAfter = home.exportArmoredSecretKeys(fingerprint);
-		}
+		copy = WrittenOnce.copy("OfflineMediumTest", OfflineMediumTest::export,
+			directory.resolve("exported"));
+		fingerprint = copy.facts().release();
+		keyId = fingerprint.substring(fingerprint.length() - 16);
+		secretBefore = Files.readAllBytes(copy.root().resolve(SECRET_BEFORE));
+		secretAfter = Files.readAllBytes(copy.root().resolve(SECRET_AFTER));
+		publicCopy = Files.readAllBytes(copy.root().resolve(PUBLIC));
+		otherSecret = Files.readAllBytes(copy.root().resolve(OTHER_SECRET));
+		otherPublic = Files.readAllBytes(copy.root().resolve(OTHER_PUBLIC));
+		Path revocations = copy.home().directory().resolve("openpgp-revocs.d");
+		revocation = Files.readAllBytes(revocations.resolve(fingerprint + ".rev"));
+		otherRevocation = Files.readAllBytes(revocations.resolve(copy.facts().other() + ".rev"));
+	}
+
+	@AfterAll
+	static void stopTheAgentAndCheckTheTemplate() throws IOException
+	{
+		copy.close();
+	}
+
+	private static Exported export(final ThrowawayGnuPgHome home, final Path beside)
+		throws IOException
+	{
+		String release = home.generate(RELEASE, "ed25519", "cert", "2y");
+		// the release key signs with a subkey that stays at home; without one, gpg exports
+		// nothing at all once the primary key's secret part is gone
+		home.addSubkey(release, "ed25519", "sign", "1y");
+		Files.write(beside.resolve(SECRET_BEFORE), home.exportArmoredSecretKeys(release));
+		Files.write(beside.resolve(PUBLIC), home.exportArmoredPublicKey(release));
+		String other = home.generate(OTHER, "ed25519", "sign,cert", "0");
+		Files.write(beside.resolve(OTHER_SECRET), home.exportArmoredSecretKeys(other));
+		Files.write(beside.resolve(OTHER_PUBLIC), home.exportArmoredPublicKey(other));
+		home.takePrimaryOffline(release);
+		Files.write(beside.resolve(SECRET_AFTER), home.exportArmoredSecretKeys(release));
+		return new Exported(release, other);
 	}
 
 	private static Path medium(final String name) throws IOException
