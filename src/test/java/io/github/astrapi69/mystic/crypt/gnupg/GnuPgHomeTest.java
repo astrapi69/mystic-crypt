@@ -375,6 +375,20 @@ class GnuPgHomeTest
 		assertTrue(refused.getMessage().contains("larger than"), refused.getMessage());
 	}
 
+	@Test
+	@DisplayName("a keybox of exactly the largest size is still read: Bouncy Castle ends at the zero bytes after the last blob")
+	void read_aKeyboxOfTheLargestSize_isRead() throws IOException
+	{
+		Path copy = copyOfTheHome("largest-keybox");
+		try (java.io.RandomAccessFile keybox = new java.io.RandomAccessFile(
+			copy.resolve(GnuPgHome.KEYBOX).toFile(), "rw"))
+		{
+			keybox.setLength(64L * 1024 * 1024);
+		}
+
+		assertEquals(read, GnuPgHome.read(copy));
+	}
+
 	/** What a revocation certificate file is made of, built once the home exists */
 	@FunctionalInterface
 	interface Producer

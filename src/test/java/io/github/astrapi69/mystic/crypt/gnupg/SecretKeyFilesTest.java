@@ -33,6 +33,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.bcpg.ECDSAPublicBCPGKey;
 import org.bouncycastle.bcpg.RSAPublicBCPGKey;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -79,6 +81,21 @@ class SecretKeyFilesTest
 
 		assertEquals(SecretPart.HERE, keyFiles.of(rsa("C0FFEE")));
 		assertEquals(SecretPart.OFFLINE, keyFiles.of(rsa("C0FFEF")));
+	}
+
+	@Test
+	@DisplayName("an elliptic-curve key whose point a key file carries as q has its secret part here")
+	void of_anEllipticCurveKeyWithItsKeyFile_isHere() throws IOException
+	{
+		write("ecc.key", "Key: (private-key (ecc (curve nistp256)(q #04C0FFEE#)(d #01#)))\n");
+		ASN1ObjectIdentifier nistP256 = new ASN1ObjectIdentifier("1.2.840.10045.3.1.7");
+
+		SecretKeyFiles keyFiles = SecretKeyFiles.in(directory);
+
+		assertEquals(SecretPart.HERE,
+			keyFiles.of(new ECDSAPublicBCPGKey(nistP256, new BigInteger("04C0FFEE", 16))));
+		assertEquals(SecretPart.OFFLINE,
+			keyFiles.of(new ECDSAPublicBCPGKey(nistP256, new BigInteger("04C0FFEF", 16))));
 	}
 
 	@Test
