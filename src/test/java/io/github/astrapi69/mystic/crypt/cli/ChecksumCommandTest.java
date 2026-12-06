@@ -30,7 +30,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -48,6 +62,75 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class ChecksumCommandTest extends AbstractCliTest
 {
+
+	/** The heap of the JVM that checksums the large file, in MiB */
+	private static final int SMALL_HEAP_MIB = 32;
+
+	/** The size of the large file, in MiB: three times the heap that checksums it */
+	private static final int LARGE_FILE_MIB = 3 * SMALL_HEAP_MIB;
+
+	/** What a run of the command line in a JVM of its own answered */
+	private record Answer(int exitCode, String out, String err) {
+	}
+
+	/**
+	 * Writes the large file, one MiB at a time and each MiB filled with its own byte, and feeds
+	 * every block to the given digest or MAC as well
+	 *
+	 * @param file
+	 *            the file to write
+	 * @param update
+	 *            takes each block
+	 * @throws IOException
+	 *             if the file cannot be written
+	 */
+	private static void writeLargeFile(File file, Consumer<byte[]> update) throws IOException
+	{
+		byte[] block = new byte[1 << 20];
+		try (OutputStream stream = Files.newOutputStream(file.toPath()))
+		{
+			for (int index = 0; index < LARGE_FILE_MIB; index++)
+			{
+				Arrays.fill(block, (byte)index);
+				stream.write(block);
+				update.accept(block);
+			}
+		}
+	}
+
+	/**
+	 * Runs the command line in a JVM of its own whose heap cannot hold the large file
+	 *
+	 * @param tempDir
+	 *            where the streams of the run go
+	 * @param stdin
+	 *            what the run reads from standard input
+	 * @param args
+	 *            the arguments of the command line
+	 * @return what the run answered
+	 * @throws Exception
+	 *             if the run cannot be started or does not end within two minutes
+	 */
+	private static Answer runInASmallHeap(File tempDir, String stdin, String... args)
+		throws Exception
+	{
+		List<String> command = new ArrayList<>(
+			List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+				"-Xmx" + SMALL_HEAP_MIB + "m", "-cp", System.getProperty("java.class.path"),
+				MysticCryptCli.class.getName()));
+		command.addAll(List.of(args));
+		File outFile = new File(tempDir, "out.txt");
+		File errFile = new File(tempDir, "err.txt");
+		Process process = new ProcessBuilder(command).redirectOutput(outFile).redirectError(errFile)
+			.start();
+		try (OutputStream input = process.getOutputStream())
+		{
+			input.write(stdin.getBytes(StandardCharsets.UTF_8));
+		}
+		assertTrue(process.waitFor(2, TimeUnit.MINUTES), "the run must end within two minutes");
+		return new Answer(process.exitValue(), Files.readString(outFile.toPath()),
+			Files.readString(errFile.toPath()));
+	}
 
 	private static File abcFile(File tempDir) throws IOException
 	{
@@ -206,5 +289,43 @@ class ChecksumCommandTest extends AbstractCliTest
 	{
 		assertEquals(0, run("checksum", "--help"));
 		assertTrue(out.contains("--hmac"), "stdout was: '" + out + "'");
+	}
+
+	/**
+	 * The file is read in blocks, not into one array: a file larger than the heap of the JVM that
+	 * checksums it gets its digest. Read whole, it ended in an OutOfMemoryError that no handler of
+	 * the command line answers, with a stack trace and exit code 1, as a file over 2 GiB does on
+	 * any heap
+	 */
+	@Test
+	void aFileLargerThanTheHeapGetsItsDigest(@TempDir File tempDir) throws Exception
+	{
+		File large = new File(tempDir, "large.bin");
+		MessageDigest digest = MessageDigest.getInstance("SHA-256");
+		writeLargeFile(large, digest::update);
+
+		Answer answer = runInASmallHeap(tempDir, "", "checksum", large.getPath());
+
+		assertEquals(0, answer.exitCode(), "stderr was: '" + answer.err() + "'");
+		assertEquals(HexFormat.of().formatHex(digest.digest()),
+			answer.out().strip().split("\\s+")[0]);
+	}
+
+	/** The keyed digest reads the file in blocks as well */
+	@Test
+	void aFileLargerThanTheHeapGetsItsKeyedDigest(@TempDir File tempDir) throws Exception
+	{
+		File large = new File(tempDir, "large.bin");
+		String key = UUID.randomUUID().toString();
+		Mac mac = Mac.getInstance("HmacSHA256");
+		mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+		writeLargeFile(large, mac::update);
+
+		Answer answer = runInASmallHeap(tempDir, key + "\n", "checksum", "--hmac", "--key-stdin",
+			large.getPath());
+
+		assertEquals(0, answer.exitCode(), "stderr was: '" + answer.err() + "'");
+		assertEquals(HexFormat.of().formatHex(mac.doFinal()),
+			answer.out().strip().split("\\s+")[0]);
 	}
 }

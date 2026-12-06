@@ -25,6 +25,8 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.InvalidKeyException;
@@ -72,6 +74,9 @@ public class ChecksumCommand implements Callable<Integer>
 	/** The MAC used when --hmac is given without naming one. */
 	private static final String DEFAULT_MAC_ALGORITHM = "HmacSHA256";
 
+	/** The size of the blocks the file is read in. */
+	private static final int BLOCK_SIZE = 8192;
+
 	@Option(names = { "-a", "--algorithm" }, //
 		description = "Digest algorithm (a JDK name), e.g. MD5, SHA-1, SHA-256, SHA-512 "
 			+ "(default: SHA-256). With --hmac a MAC name such as HmacSHA256 (default: HmacSHA256).")
@@ -94,18 +99,9 @@ public class ChecksumCommand implements Callable<Integer>
 	@Override
 	public Integer call() throws Exception
 	{
-		try
+		try (InputStream content = Files.newInputStream(file.toPath()))
 		{
-			byte[] content = Files.readAllBytes(file.toPath());
-			if (hmac)
-			{
-				String macAlgorithm = algorithm == null ? DEFAULT_MAC_ALGORITHM : algorithm;
-				byte[] mac = keyedDigest(content, macAlgorithm);
-				print(mac, macAlgorithm + " keyed digest");
-				return 0;
-			}
-			String digestAlgorithm = algorithm == null ? DEFAULT_DIGEST_ALGORITHM : algorithm;
-			print(plainDigest(content, digestAlgorithm), digestAlgorithm + " digest");
+			printChecksumOf(content);
 			return 0;
 		}
 		catch (IllegalArgumentException wrongInput)
@@ -113,6 +109,28 @@ public class ChecksumCommand implements Callable<Integer>
 			System.err.println(CliSupport.error(wrongInput.getMessage()));
 			return 2;
 		}
+	}
+
+	/**
+	 * Computes the keyed or the plain digest of the content and prints it. Kept apart from
+	 * {@link #call()} so the try that opens the file has one way out: with two, JaCoCo 0.8.16
+	 * counts the null check javac writes before the close as a branch no test can take
+	 *
+	 * @param content
+	 *            the content of the file
+	 * @throws IOException
+	 *             if the content cannot be read
+	 */
+	private void printChecksumOf(final InputStream content) throws IOException
+	{
+		if (hmac)
+		{
+			String macAlgorithm = algorithm == null ? DEFAULT_MAC_ALGORITHM : algorithm;
+			print(keyedDigest(content, macAlgorithm), macAlgorithm + " keyed digest");
+			return;
+		}
+		String digestAlgorithm = algorithm == null ? DEFAULT_DIGEST_ALGORITHM : algorithm;
+		print(plainDigest(content, digestAlgorithm), digestAlgorithm + " digest");
 	}
 
 	/**
@@ -130,11 +148,19 @@ public class ChecksumCommand implements Callable<Integer>
 			+ CliSupport.printable(file.getPath()));
 	}
 
-	private static byte[] plainDigest(final byte[] content, final String digestAlgorithm)
+	private static byte[] plainDigest(final InputStream content, final String digestAlgorithm)
+		throws IOException
+	{
+		MessageDigest digest = newDigest(digestAlgorithm);
+		readInBlocks(content, digest::update);
+		return digest.digest();
+	}
+
+	private static MessageDigest newDigest(final String digestAlgorithm)
 	{
 		try
 		{
-			return MessageDigest.getInstance(digestAlgorithm).digest(content);
+			return MessageDigest.getInstance(digestAlgorithm);
 		}
 		catch (NoSuchAlgorithmException unknown)
 		{
@@ -143,14 +169,22 @@ public class ChecksumCommand implements Callable<Integer>
 		}
 	}
 
-	private byte[] keyedDigest(final byte[] content, final String macAlgorithm)
+	private byte[] keyedDigest(final InputStream content, final String macAlgorithm)
+		throws IOException
+	{
+		Mac mac = newMac(macAlgorithm);
+		readInBlocks(content, mac::update);
+		return mac.doFinal();
+	}
+
+	private Mac newMac(final String macAlgorithm)
 	{
 		String macKey = SecretInput.MAC_KEY.resolveText(key, keyStdin);
 		try
 		{
 			Mac mac = Mac.getInstance(macAlgorithm);
 			mac.init(new SecretKeySpec(macKey.getBytes(StandardCharsets.UTF_8), macAlgorithm));
-			return mac.doFinal(content);
+			return mac;
 		}
 		catch (NoSuchAlgorithmException unknown)
 		{
@@ -163,5 +197,44 @@ public class ChecksumCommand implements Callable<Integer>
 			throw new IllegalArgumentException("the MAC key was rejected: " + rejected.getMessage(),
 				rejected);
 		}
+	}
+
+	/**
+	 * Feeds the content to the given update block by block, so a file of any size is checksummed
+	 * without being held whole: read into one array, a file larger than the heap, and any file over
+	 * 2 GiB, ends in an {@link OutOfMemoryError} that no handler of the command line answers
+	 *
+	 * @param content
+	 *            the content to read to its end
+	 * @param update
+	 *            takes each block
+	 * @throws IOException
+	 *             if the content cannot be read
+	 */
+	private static void readInBlocks(final InputStream content, final BlockUpdate update)
+		throws IOException
+	{
+		final byte[] block = new byte[BLOCK_SIZE];
+		for (int length = content.read(block); length != -1; length = content.read(block))
+		{
+			update.update(block, 0, length);
+		}
+	}
+
+	/** The update of a digest or a MAC with one block of the content */
+	@FunctionalInterface
+	private interface BlockUpdate
+	{
+		/**
+		 * Takes one block
+		 *
+		 * @param input
+		 *            the array that holds the block
+		 * @param offset
+		 *            where the block starts
+		 * @param length
+		 *            how many bytes it holds
+		 */
+		void update(byte[] input, int offset, int length);
 	}
 }
