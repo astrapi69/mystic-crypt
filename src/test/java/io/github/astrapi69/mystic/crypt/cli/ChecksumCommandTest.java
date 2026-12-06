@@ -34,12 +34,17 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -287,39 +292,40 @@ class ChecksumCommandTest extends AbstractCliTest
 	}
 
 	/**
-	 * The file is read into one array: in a JVM whose heap cannot hold it, the digest ends in an
-	 * OutOfMemoryError that no handler of the command line answers, with a stack trace and exit
-	 * code 1, as a file over 2 GiB does on any heap
+	 * The file is read in blocks, not into one array: a file larger than the heap of the JVM that
+	 * checksums it gets its digest. Read whole, it ended in an OutOfMemoryError that no handler of
+	 * the command line answers, with a stack trace and exit code 1, as a file over 2 GiB does on
+	 * any heap
 	 */
 	@Test
-	void aFileLargerThanTheHeapEndsTheDigestInAnOutOfMemoryError(@TempDir File tempDir)
-		throws Exception
+	void aFileLargerThanTheHeapGetsItsDigest(@TempDir File tempDir) throws Exception
 	{
 		File large = new File(tempDir, "large.bin");
-		writeLargeFile(large, block -> {
-		});
+		MessageDigest digest = MessageDigest.getInstance("SHA-256");
+		writeLargeFile(large, digest::update);
 
 		Answer answer = runInASmallHeap(tempDir, "", "checksum", large.getPath());
 
-		assertEquals(1, answer.exitCode(), "stderr was: '" + answer.err() + "'");
-		assertTrue(answer.err().contains("java.lang.OutOfMemoryError"),
-			"stderr was: '" + answer.err() + "'");
+		assertEquals(0, answer.exitCode(), "stderr was: '" + answer.err() + "'");
+		assertEquals(HexFormat.of().formatHex(digest.digest()),
+			answer.out().strip().split("\\s+")[0]);
 	}
 
-	/** The keyed digest reads the file into one array as well */
+	/** The keyed digest reads the file in blocks as well */
 	@Test
-	void aFileLargerThanTheHeapEndsTheKeyedDigestInAnOutOfMemoryError(@TempDir File tempDir)
-		throws Exception
+	void aFileLargerThanTheHeapGetsItsKeyedDigest(@TempDir File tempDir) throws Exception
 	{
 		File large = new File(tempDir, "large.bin");
-		writeLargeFile(large, block -> {
-		});
+		String key = UUID.randomUUID().toString();
+		Mac mac = Mac.getInstance("HmacSHA256");
+		mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+		writeLargeFile(large, mac::update);
 
-		Answer answer = runInASmallHeap(tempDir, UUID.randomUUID() + "\n", "checksum", "--hmac",
-			"--key-stdin", large.getPath());
+		Answer answer = runInASmallHeap(tempDir, key + "\n", "checksum", "--hmac", "--key-stdin",
+			large.getPath());
 
-		assertEquals(1, answer.exitCode(), "stderr was: '" + answer.err() + "'");
-		assertTrue(answer.err().contains("java.lang.OutOfMemoryError"),
-			"stderr was: '" + answer.err() + "'");
+		assertEquals(0, answer.exitCode(), "stderr was: '" + answer.err() + "'");
+		assertEquals(HexFormat.of().formatHex(mac.doFinal()),
+			answer.out().strip().split("\\s+")[0]);
 	}
 }
