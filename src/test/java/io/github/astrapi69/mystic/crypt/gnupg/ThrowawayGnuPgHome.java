@@ -32,7 +32,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -178,6 +180,31 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	void importKeys(final byte[] exported) throws IOException
 	{
 		run(exported, "--import");
+	}
+
+	/**
+	 * The keygrip gpg names each key of this home by, the name of the key's file in
+	 * {@code private-keys-v1.d}
+	 *
+	 * @return the keygrip of every primary key and subkey gpg lists, by the key's fingerprint
+	 */
+	Map<String, String> keygrips() throws IOException
+	{
+		Map<String, String> keygrips = new LinkedHashMap<>();
+		String fingerprint = null;
+		for (String[] fields : colons("--with-keygrip", "--with-subkey-fingerprint", "--list-keys"))
+		{
+			if ("fpr".equals(fields[0]))
+			{
+				fingerprint = fields[9];
+			}
+			else if ("grp".equals(fields[0]) && fingerprint != null)
+			{
+				keygrips.put(fingerprint, fields[9]);
+				fingerprint = null;
+			}
+		}
+		return keygrips;
 	}
 
 	/**
