@@ -21,6 +21,10 @@ jobs:
     steps:
       - name: Checkout sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # a pull request's merge ref and its first parent, the base branch, which the PIT history
+          # step below compares
+          fetch-depth: 2
       - name: Setup Java
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
@@ -35,6 +39,10 @@ jobs:
       # with a stub for gradlew and a file for Gradle's version service, so it needs no network
       - name: Test the gradle-update script
         run: python3 scripts/gradle_update_test.py
+      # which changes of a pull request make PIT run without its history; the test builds throwaway
+      # repositories, so it needs no network either
+      - name: Test the PIT history scope script
+        run: python3 scripts/pit_history_scope_test.py
       # the project page is checked by page-check.yml on every build of the page, not here: the
       # page follows the release and names the previous one while a pull request is open
       - name: Execute Gradle build
@@ -62,9 +70,16 @@ jobs:
       # astrapi69/silly-collection, PIT 1.30.1 and 1.30.2): a changed helper of the tests while the test
       # classes are unchanged, a changed class the mutated class calls, and an earlier TIMED_OUT kept
       # after its test is gone. So the run of a pull request can count more mutants as detected than a
-      # full run, and the floor is decided by the full run on develop.
-      - name: PIT history of the last full run on the base branch
+      # full run, and the floor is decided by the full run on develop. The first of the three is closed:
+      # a pull request that changes a file under src/test that is no test class takes no history and
+      # runs in full (scripts/pit_history_scope.py, the maintainer's decision of 2026-12-07).
+      - name: PIT history or a full run
         if: ${{ github.event_name == 'pull_request' }}
+        id: pit-scope
+        shell: bash
+        run: python3 scripts/pit_history_scope.py HEAD^1 HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: PIT history of the last full run on the base branch
+        if: ${{ github.event_name == 'pull_request' && steps.pit-scope.outputs.history == 'read' }}
         id: pit-history
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
