@@ -134,6 +134,8 @@ def write(repository, files):
 def repository_with(folder, written, deleted, renamed):
     """A repository whose base commit holds BASE_FILES and whose head commit holds the change"""
     repository = Path(folder)
+    # git -C needs the directory to exist; git init would create it, but -C is resolved first
+    repository.mkdir(parents=True)
     git(repository, "init", "-q")
     write(repository, BASE_FILES)
     git(repository, "add", "-A")
