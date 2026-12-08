@@ -12,6 +12,10 @@ on:
     branches: [ master, develop ]
   pull_request:
     branches: [ master, develop ]
+  # a test written before its code runs red on a branch of its own, pushed for that run alone and
+  # deleted after it, without a pull request. Such a run publishes nothing and saves no PIT
+  # history: both steps run on a push only
+  workflow_dispatch:
 
 jobs:
   build:
