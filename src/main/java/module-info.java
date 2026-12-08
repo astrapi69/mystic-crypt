@@ -79,6 +79,7 @@ module io.github.astrapisixtynine.mystic.crypt
 	exports io.github.astrapi69.mystic.crypt.simple;
 	exports io.github.astrapi69.mystic.crypt.srp;
 	exports io.github.astrapi69.mystic.crypt.ssl;
+	exports io.github.astrapi69.mystic.crypt.text;
 	exports io.github.astrapi69.mystic.crypt.cli;
 
 	// picocli reflectively reads the @Command/@Option annotated fields of the CLI classes
