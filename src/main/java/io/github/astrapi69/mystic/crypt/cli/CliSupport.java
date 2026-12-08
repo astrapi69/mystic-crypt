@@ -37,6 +37,7 @@ import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
 import io.github.astrapi69.crypt.data.key.writer.PrivateKeyWriter;
 import io.github.astrapi69.crypt.data.key.writer.PublicKeyWriter;
 import io.github.astrapi69.mystic.crypt.key.KeyFileWriter;
+import io.github.astrapi69.mystic.crypt.text.PrintableText;
 import picocli.CommandLine.Help.Ansi;
 
 /**
@@ -134,18 +135,17 @@ final class CliSupport
 	}
 
 	/**
-	 * The text on one line, with {@code ?} for every character a terminal would act on instead of
-	 * showing it: the control characters of both ranges (U+0000 to U+001F, U+007F to U+009F), the
-	 * format characters, among them the bidirectional overrides, and the line and paragraph
-	 * separators
+	 * The text on one line, as {@link PrintableText#neutralize(String)} gives it: {@code ?} for
+	 * every character a terminal would act on instead of showing it. The command line and every
+	 * consumer of the library use that one replacement
 	 *
 	 * @param text
-	 *            the text to print, may be {@code null}
+	 *            the text to print, may be {@code null}, which prints as {@code null}
 	 * @return the text on one line
 	 */
 	static String printable(final String text)
 	{
-		return String.valueOf(text).replaceAll("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]", "?");
+		return PrintableText.neutralize(String.valueOf(text));
 	}
 
 	/** Renders a warning line: the command goes on, but the user did something to stop doing. */

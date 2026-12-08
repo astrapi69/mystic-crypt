@@ -37,12 +37,18 @@ import java.util.Objects;
  * depends on the {@link #kind() kind} of the signature: byte for byte for a binary signature, the
  * same text whatever its line endings for a text signature. It does not mean trusted. Whose key
  * that is, and whether to rely on it, is decided by whoever chose the key file.
+ * <p>
+ * Two components hold text that whoever made the key or the signature chose: {@link #userIds()},
+ * which are the key's own, and {@link #reason()}, which can quote a file name and the message of
+ * the OpenPGP implementation about the signature. Such text can hold control characters, the
+ * bidirectional overrides or a line separator, and is not safe to show as it is;
+ * {@link io.github.astrapi69.mystic.crypt.text.PrintableText#neutralize(String)} makes it safe.
  *
  * @param valid
  *            whether the signature is valid for one of the given keys
  * @param reason
  *            why the signature is not valid, in one sentence without a full stop; empty for a valid
- *            signature
+ *            signature. Not safe to show as it is, see above
  * @param kind
  *            what the signature covers: the bytes of the file, its text without its line endings,
  *            or no file at all
@@ -55,7 +61,7 @@ import java.util.Objects;
  * @param userIds
  *            the user IDs of the signer's key: for a valid signature those the key validly carried
  *            when the signature was made, otherwise all it carries; empty when the signer is none
- *            of the given keys
+ *            of the given keys. The key's own text, not safe to show as it is, see above
  * @param created
  *            the creation time the signature states. For a signature that is not valid it is a
  *            claim of the signature packet and nothing more
