@@ -42,10 +42,33 @@ tasks.register('apiBaselineJar') {
     description = "Fetches release $apiBaselineVersion from Maven Central as the API baseline"
     inputs.property('url', baselineUrl)
     outputs.file(baselineFile)
+    // Maven Central refuses a runner now and then: on 2026-12-09 its HTTP 429 failed a build of
+    // mystic-crypt's develop and a pull request of crypt-data, neither of which had changed
+    // anything the answer depends on. So a fetch that fails is tried again after a pause. A release
+    // that does not exist is no such failure: the answer stays the same, and it fails at once.
+    def pausesInSeconds = [10, 30, 60]
     doLast {
+        byte[] release = null
+        for (int attempt = 1; release == null; attempt++) {
+            try {
+                release = new URL(baselineUrl).bytes
+            } catch (FileNotFoundException missing) {
+                throw new GradleException("apiBaselineJar: $baselineUrl does not exist", missing)
+            } catch (IOException failed) {
+                def failure = "${failed.class.simpleName}: ${failed.message}"
+                if (attempt > pausesInSeconds.size()) {
+                    throw new GradleException("apiBaselineJar: $baselineUrl not fetched in " +
+                        "$attempt attempts, the last one failed with $failure", failed)
+                }
+                def pause = pausesInSeconds[attempt - 1]
+                logger.lifecycle("apiBaselineJar: attempt $attempt failed with $failure, " +
+                    "the next one in $pause seconds")
+                Thread.sleep(pause * 1000L)
+            }
+        }
         def target = baselineFile.get().asFile
         target.parentFile.mkdirs()
-        new URL(baselineUrl).withInputStream { input -> target.withOutputStream { it << input } }
+        target.bytes = release
         logger.lifecycle("apiBaselineJar: ${target.length()} bytes from $baselineUrl")
     }
 }
