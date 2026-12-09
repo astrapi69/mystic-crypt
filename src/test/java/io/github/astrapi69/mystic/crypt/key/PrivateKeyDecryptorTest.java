@@ -60,6 +60,7 @@ import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
 import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.file.search.PathFinder;
+import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
 import io.github.astrapi69.random.object.RandomStringFactory;
 
 /**
@@ -95,14 +96,15 @@ public class PrivateKeyDecryptorTest
 				CryptModel<Cipher, PublicKey, byte[]> encryptModel = CryptModel
 					.<Cipher, PublicKey, byte[]> builder().key(publicKey).build();
 				SecretKey symmetricKey = SecretKeyFactoryExtensions
-					.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128);
+					.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 256);
 				CryptModel<Cipher, SecretKey, String> symmetricKeyModel = CryptModel
 					.<Cipher, SecretKey, String> builder().key(symmetricKey)
-					.algorithm(AesAlgorithm.AES).operationMode(Cipher.ENCRYPT_MODE).build();
+					.algorithm(MysticSymmetricAlgorithm.CHACHA20_POLY1305)
+					.operationMode(Cipher.ENCRYPT_MODE).build();
 				return new PublicKeyEncryptor(encryptModel, symmetricKeyModel);
 			}, privateKey -> new PrivateKeyDecryptor(
 				CryptModel.<Cipher, PrivateKey, byte[]> builder().key(privateKey).build(),
-				AesAlgorithm.AES)));
+				MysticSymmetricAlgorithm.CHACHA20_POLY1305)));
 	}
 
 	/**
@@ -144,10 +146,13 @@ public class PrivateKeyDecryptorTest
 	}
 
 	/**
-	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])}: a symmetric blob of exactly the
-	 * nonce length is <em>not</em> rejected by the length guard (it fails later during GCM
-	 * decryption). This pins the boundary of the {@code symmetricBlob.length < NONCE_LENGTH} check
-	 * so a {@code <=} mutant is caught.
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])}: a symmetric blob of the legacy
+	 * serialized envelope of exactly the nonce length is <em>not</em> rejected by the length guard
+	 * (it fails later during GCM decryption). This pins the boundary of the
+	 * {@code symmetricBlob.length < NONCE_LENGTH} check so a {@code <=} mutant is caught. The
+	 * envelope is built here the way the releases before 14.0 wrote it, with the content key
+	 * encrypted by the public key, so the test does not depend on what {@link PublicKeyEncryptor}
+	 * writes today.
 	 *
 	 * @throws Exception
 	 *             is thrown if an error occurs
@@ -161,16 +166,10 @@ public class PrivateKeyDecryptorTest
 		PrivateKey privateKey = PrivateKeyReader.readPrivateKey(privatekeyDerFile);
 		PublicKey publicKey = PrivateKeyExtensions.generatePublicKey(privateKey);
 
-		PublicKeyEncryptor encryptor = new PublicKeyEncryptor(publicKey);
-		byte[] encrypted = encryptor.encrypt("payload".getBytes("UTF-8"));
-
-		// keep the valid RSA-encrypted symmetric key but shrink the symmetric blob to exactly the
-		// nonce length (12 bytes), leaving an empty ciphertext region
-		io.github.astrapi69.crypt.data.model.AesRsaCryptModel model = org.apache.commons.lang3.SerializationUtils
-			.deserialize(encrypted);
-		io.github.astrapi69.crypt.data.model.AesRsaCryptModel tampered = new io.github.astrapi69.crypt.data.model.AesRsaCryptModel(
-			model.getEncryptedKey(), new byte[12]);
-		byte[] tamperedBytes = org.apache.commons.lang3.SerializationUtils.serialize(tampered);
+		// a valid RSA-encrypted symmetric key and a symmetric blob of exactly the nonce length
+		// (12 bytes), leaving an empty ciphertext region
+		byte[] tamperedBytes = SerializationUtils
+			.serialize(legacyEnvelope(publicKey, new byte[12]));
 
 		PrivateKeyDecryptor decryptor = new PrivateKeyDecryptor(privateKey);
 		Exception exception = assertThrows(Exception.class, () -> decryptor.decrypt(tamperedBytes));
@@ -220,7 +219,7 @@ public class PrivateKeyDecryptorTest
 		throws Exception
 	{
 		KeyPair keyPair = newKeyPair();
-		AesRsaCryptModel envelope = envelopeOf(testCase, keyPair.getPublic());
+		AesRsaCryptModel envelope = legacyEnvelope(keyPair.getPublic(), PAYLOAD);
 		byte[] withoutItsKey = serializedWithout(envelope, envelope.getEncryptedKey());
 		PrivateKeyDecryptor decryptor = testCase.decryptorFactory().apply(keyPair.getPrivate());
 
@@ -247,7 +246,7 @@ public class PrivateKeyDecryptorTest
 		throws Exception
 	{
 		KeyPair keyPair = newKeyPair();
-		AesRsaCryptModel envelope = envelopeOf(testCase, keyPair.getPublic());
+		AesRsaCryptModel envelope = legacyEnvelope(keyPair.getPublic(), PAYLOAD);
 		byte[] withoutItsContent = serializedWithout(envelope,
 			envelope.getSymmetricKeyEncryptedObject());
 		PrivateKeyDecryptor decryptor = testCase.decryptorFactory().apply(keyPair.getPrivate());
@@ -265,13 +264,18 @@ public class PrivateKeyDecryptorTest
 		return KeyPairFactory.newKeyPair(KeyPairGeneratorAlgorithm.RSA, 2048);
 	}
 
-	/** The envelope the encryptor of the given case writes around a few bytes */
-	private static AesRsaCryptModel envelopeOf(final ConstructorCase testCase,
-		final PublicKey publicKey) throws Exception
+	/** A few bytes in the place of the encrypted content of a legacy envelope */
+	private static final byte[] PAYLOAD = "payload".getBytes(StandardCharsets.UTF_8);
+
+	/**
+	 * An envelope the way the releases before 14.0 wrote it ({@link LegacyEnvelopes}): a fresh
+	 * content key encrypted by the given public key, beside the given content
+	 */
+	private static AesRsaCryptModel legacyEnvelope(final PublicKey publicKey, final byte[] content)
+		throws Exception
 	{
-		byte[] encrypted = testCase.encryptorFactory().apply(publicKey)
-			.encrypt("payload".getBytes(StandardCharsets.UTF_8));
-		return SerializationUtils.deserialize(encrypted);
+		return LegacyEnvelopes.of(publicKey,
+			SecretKeyFactoryExtensions.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128), content);
 	}
 
 	/**

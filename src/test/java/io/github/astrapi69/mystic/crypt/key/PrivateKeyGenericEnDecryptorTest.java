@@ -55,6 +55,7 @@ import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.file.search.PathFinder;
 import io.github.astrapi69.json.JsonStringToObjectExtensions;
 import io.github.astrapi69.json.ObjectToJsonExtensions;
+import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
 import io.github.astrapi69.test.object.Person;
 import io.github.astrapi69.test.object.enumeration.Gender;
 
@@ -113,10 +114,11 @@ public class PrivateKeyGenericEnDecryptorTest
 				CryptModel<Cipher, PublicKey, byte[]> encryptModel = CryptModel
 					.<Cipher, PublicKey, byte[]> builder().key(publicKey).build();
 				SecretKey symmetricKey = SecretKeyFactoryExtensions
-					.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128);
+					.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 256);
 				CryptModel<Cipher, SecretKey, String> symmetricKeyModel = CryptModel
 					.<Cipher, SecretKey, String> builder().key(symmetricKey)
-					.algorithm(AesAlgorithm.AES).operationMode(Cipher.ENCRYPT_MODE).build();
+					.algorithm(MysticSymmetricAlgorithm.CHACHA20_POLY1305)
+					.operationMode(Cipher.ENCRYPT_MODE).build();
 				return new PublicKeyGenericEncryptor<>(
 					new PublicKeyEncryptor(encryptModel, symmetricKeyModel));
 			}
@@ -127,8 +129,8 @@ public class PrivateKeyGenericEnDecryptorTest
 			{
 				CryptModel<Cipher, PrivateKey, byte[]> decryptModel = CryptModel
 					.<Cipher, PrivateKey, byte[]> builder().key(privateKey).build();
-				return new PrivateKeyGenericDecryptor<>(
-					new PrivateKeyDecryptor(decryptModel, AesAlgorithm.AES), allowedTypes);
+				return new PrivateKeyGenericDecryptor<>(new PrivateKeyDecryptor(decryptModel,
+					MysticSymmetricAlgorithm.CHACHA20_POLY1305), allowedTypes);
 			}
 		}));
 	}

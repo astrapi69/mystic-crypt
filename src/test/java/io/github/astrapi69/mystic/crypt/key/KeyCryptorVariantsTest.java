@@ -51,7 +51,6 @@ import io.github.astrapi69.crypt.api.algorithm.key.KeyPairWithModeAndPaddingAlgo
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.PrivateKeyExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
-import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.file.search.PathFinder;
 import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
@@ -91,8 +90,7 @@ public class KeyCryptorVariantsTest
 			new SymmetricAlgorithmCase("AES/GCM/NoPadding",
 				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING),
 			new SymmetricAlgorithmCase("ChaCha20-Poly1305",
-				MysticSymmetricAlgorithm.CHACHA20_POLY1305),
-			new SymmetricAlgorithmCase("legacy bare AES", AesAlgorithm.AES));
+				MysticSymmetricAlgorithm.CHACHA20_POLY1305));
 	}
 
 	@BeforeEach
@@ -180,8 +178,10 @@ public class KeyCryptorVariantsTest
 	}
 
 	/**
-	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])}, a symmetric blob that is too
-	 * short to contain the nonce has to be rejected
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])}, a symmetric blob of the legacy
+	 * serialized envelope that is too short to contain the nonce has to be rejected. The envelope
+	 * is built here the way the releases before 14.0 wrote it, with the content key encrypted by
+	 * the public key, so the test does not depend on what {@link PublicKeyEncryptor} writes today
 	 *
 	 * @throws Exception
 	 *             is thrown if an error occurs
@@ -189,14 +189,10 @@ public class KeyCryptorVariantsTest
 	@Test
 	public void decrypt_rejectsASymmetricBlobThatIsTooShortForTheNonce() throws Exception
 	{
-		PublicKeyEncryptor encryptor = new PublicKeyEncryptor(newPublicKeyModel(),
-			newSymmetricKeyModel(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING));
 		PrivateKeyDecryptor decryptor = new PrivateKeyDecryptor(newPrivateKeyModel());
-		AesRsaCryptModel cryptData = SerializationUtils
-			.deserialize(encryptor.encrypt(PLAIN_TEXT.getBytes(StandardCharsets.UTF_8)));
-		byte[] tooShort = SerializationUtils
-			.serialize(AesRsaCryptModel.builder().encryptedKey(cryptData.getEncryptedKey())
-				.symmetricKeyEncryptedObject(new byte[11]).build());
+		byte[] tooShort = SerializationUtils.serialize(LegacyEnvelopes.of(publicKey,
+			newSymmetricKeyModel(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING).getKey(),
+			new byte[11]));
 
 		assertThrows(IllegalArgumentException.class, () -> decryptor.decrypt(tooShort));
 	}

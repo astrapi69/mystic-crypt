@@ -27,23 +27,23 @@ package io.github.astrapi69.mystic.crypt.key;
 import java.io.IOException;
 import java.io.InvalidObjectException;
 import java.io.ObjectInputFilter;
+import java.io.ObjectStreamConstants;
 import java.io.UnsupportedEncodingException;
+import java.security.GeneralSecurityException;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.spec.InvalidKeySpecException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 import javax.crypto.Cipher;
 import javax.crypto.NoSuchPaddingException;
 import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
-
-import org.apache.commons.lang3.ArrayUtils;
 
 import io.github.astrapi69.crypt.api.ByteArrayDecryptor;
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
@@ -54,7 +54,11 @@ import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
 import io.github.astrapi69.mystic.crypt.core.AbstractDecryptor;
+import io.github.astrapi69.mystic.crypt.envelope.EnvelopeCipher;
+import io.github.astrapi69.mystic.crypt.envelope.KeyEnvelope;
+import io.github.astrapi69.mystic.crypt.envelope.KeyTransport;
 import io.github.astrapi69.mystic.crypt.io.FilteredDeserialization;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * The class {@link PrivateKeyDecryptor} decrypts encrypted byte array the was encrypted with the
@@ -66,8 +70,9 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 {
 
 	/**
-	 * The types the hybrid envelope holds: the model and its two byte arrays. The envelope comes
-	 * from whoever wrote the bytes, so nothing else is built while it is read
+	 * The types the legacy hybrid envelope of the releases before 14.0 holds: the model and its two
+	 * byte arrays. The envelope comes from whoever wrote the bytes, so nothing else is built while
+	 * it is read
 	 */
 	static final ObjectInputFilter ENVELOPE = FilteredDeserialization
 		.allowing(List.of(AesRsaCryptModel.class, byte[].class));
@@ -177,30 +182,150 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	}
 
 	/**
-	 * {@inheritDoc}
+	 * Decrypts an envelope that {@link PublicKeyEncryptor} wrote: the Java-serialized envelope of
+	 * the releases before 14.0, recognized by the stream magic {@code AC ED} and read through the
+	 * allow-list {@link #ENVELOPE}, or else the binary envelope of version 1 that it writes since
+	 * 14.0 (#343). Bytes that start with neither magic are refused by name and never reach the
+	 * deserialization; bytes that start with {@code AC ED} are read as a stream, and if they are no
+	 * envelope the stream's own exception says why.
+	 * <p>
+	 * Either way the content cipher is the one this decryptor was created with, compared without
+	 * regard to case. A binary envelope names its cipher and its key transport, and one that names
+	 * another cipher, or a key transport other than the one the transformation of the model names,
+	 * is refused before anything is decrypted, so a caller who expects an authenticated cipher is
+	 * never handed content that was not authenticated. The legacy envelope names neither: its
+	 * content key is decrypted with the cipher of the model and its content with the configured
+	 * cipher, as every release before 14.0 read it. The array that holds the decrypted content key
+	 * is overwritten once the content is decrypted; the copy the {@link SecretKeySpec} takes of it
+	 * for the cipher stays, since the JCA gives no way to destroy it.
+	 *
+	 * @param encrypted
+	 *            the envelope
+	 * @return the decrypted bytes
+	 * @throws NullPointerException
+	 *             if the envelope is null
+	 * @throws IllegalArgumentException
+	 *             if the bytes start with neither magic, or the header of the binary envelope is
+	 *             damaged, truncated, of a newer version or names another content cipher or key
+	 *             transport, with a message that says which
+	 * @throws Exception
+	 *             if the content key or the content cannot be decrypted: a
+	 *             {@link java.security.GeneralSecurityException} such as a
+	 *             {@link javax.crypto.BadPaddingException} or an
+	 *             {@link javax.crypto.IllegalBlockSizeException} when the encrypted content key was
+	 *             changed, an {@link javax.crypto.AEADBadTagException} when the content, its tag or
+	 *             the rest of the header was changed, an {@link java.io.IOException} when bytes
+	 *             that start with {@code AC ED} are no legacy envelope
 	 */
 	@Override
 	public byte[] decrypt(final byte[] encrypted) throws Exception
 	{
-		AesRsaCryptModel cryptData = readEnvelope(encrypted);
-		byte[] decryptedKey = getModel().getCipher().doFinal(cryptData.getEncryptedKey());
-		byte[] symmetricBlob = cryptData.getSymmetricKeyEncryptedObject();
-		String algorithm = symmetricAlgorithm.getAlgorithm();
-		if (needsRandomNonce(algorithm))
+		Objects.requireNonNull(encrypted, "encrypted");
+		if (startsWithStreamMagic(encrypted))
 		{
-			if (symmetricBlob.length < NONCE_LENGTH)
-			{
-				throw new IllegalArgumentException(
-					"encrypted data too short to contain a nonce/initialization vector");
-			}
-			byte[] iv = ArrayUtils.subarray(symmetricBlob, 0, NONCE_LENGTH);
-			byte[] cipherBytes = ArrayUtils.subarray(symmetricBlob, NONCE_LENGTH,
-				symmetricBlob.length);
-			Cipher cipher = newSymmetricCipher(decryptedKey, algorithm, iv, Cipher.DECRYPT_MODE);
-			return cipher.doFinal(cipherBytes);
+			return decryptLegacyEnvelope(encrypted);
 		}
-		Cipher cipher = newSymmetricCipher(decryptedKey, algorithm, null, Cipher.DECRYPT_MODE);
-		return cipher.doFinal(symmetricBlob);
+		return decryptEnvelope(KeyEnvelope.read(encrypted));
+	}
+
+	private static boolean startsWithStreamMagic(final byte[] bytes)
+	{
+		return 2 <= bytes.length && (short)(((bytes[0] & 0xFF) << 8)
+			| (bytes[1] & 0xFF)) == ObjectStreamConstants.STREAM_MAGIC;
+	}
+
+	private byte[] decryptEnvelope(final KeyEnvelope envelope) throws GeneralSecurityException
+	{
+		requireTheConfiguredCipher(envelope.cipher());
+		requireTheConfiguredTransport(envelope.transport());
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			byte[] contentKey = copies
+				.hold(envelope.transport().newCipher(Cipher.DECRYPT_MODE, getModel().getKey())
+					.doFinal(envelope.encryptedKey()));
+			Cipher cipher = envelope.cipher().newCipher(Cipher.DECRYPT_MODE,
+				new SecretKeySpec(contentKey, CONTENT_KEY_ALGORITHM), envelope.nonce());
+			cipher.updateAAD(envelope.header());
+			return cipher.doFinal(envelope.ciphertext());
+		}
+	}
+
+	private void requireTheConfiguredCipher(final EnvelopeCipher written)
+	{
+		String configured = symmetricAlgorithm.getAlgorithm();
+		if (!written.transformation().equalsIgnoreCase(configured))
+		{
+			throw new IllegalArgumentException("the key envelope was written with "
+				+ written.transformation() + ", but this decryptor is set to " + configured);
+		}
+	}
+
+	private void requireTheConfiguredTransport(final KeyTransport written)
+	{
+		String configured = getModel().getAlgorithm().getAlgorithm();
+		if (KeyTransport.ofTransformation(configured).filter(written::equals).isEmpty())
+		{
+			throw new IllegalArgumentException(
+				"the content key of the key envelope was encrypted with key transport " + written
+					+ ", but this decryptor is set to " + configured);
+		}
+	}
+
+	/**
+	 * Decrypts the Java-serialized envelope of the releases before 14.0: its content key with the
+	 * configured key transport, its content with {@link #decryptLegacyContent(SecretKey, byte[])}
+	 *
+	 * @param encrypted
+	 *            the serialized envelope
+	 * @return the decrypted bytes
+	 * @throws Exception
+	 *             if the envelope holds a type outside {@link #ENVELOPE} or cannot be decrypted
+	 */
+	private byte[] decryptLegacyEnvelope(final byte[] encrypted) throws Exception
+	{
+		AesRsaCryptModel cryptData = readEnvelope(encrypted);
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			byte[] decryptedKey = copies
+				.hold(getModel().getCipher().doFinal(cryptData.getEncryptedKey()));
+			return decryptLegacyContent(new SecretKeySpec(decryptedKey, CONTENT_KEY_ALGORITHM),
+				cryptData.getSymmetricKeyEncryptedObject());
+		}
+	}
+
+	/**
+	 * Decrypts the content of a legacy envelope with the configured cipher: the nonce in front for
+	 * AES/GCM/NoPadding and ChaCha20-Poly1305, compared without regard to case, and without one for
+	 * any other cipher, the bare AES of the releases before 11.0.0 among them
+	 *
+	 * @param contentKey
+	 *            the decrypted content key
+	 * @param symmetricBlob
+	 *            the encrypted content, with its nonce in front where the cipher takes one
+	 * @return the decrypted bytes
+	 * @throws GeneralSecurityException
+	 *             if the content cannot be decrypted
+	 */
+	private byte[] decryptLegacyContent(final SecretKey contentKey, final byte[] symmetricBlob)
+		throws GeneralSecurityException
+	{
+		String algorithm = symmetricAlgorithm.getAlgorithm();
+		Optional<EnvelopeCipher> withNonce = EnvelopeCipher.find(algorithm);
+		if (withNonce.isEmpty())
+		{
+			Cipher cipher = Cipher.getInstance(algorithm);
+			cipher.init(Cipher.DECRYPT_MODE, contentKey);
+			return cipher.doFinal(symmetricBlob);
+		}
+		int nonceLength = withNonce.get().nonceLength();
+		if (symmetricBlob.length < nonceLength)
+		{
+			throw new IllegalArgumentException(
+				"encrypted data too short to contain a nonce/initialization vector");
+		}
+		Cipher cipher = withNonce.get().newCipher(Cipher.DECRYPT_MODE, contentKey,
+			Arrays.copyOf(symmetricBlob, nonceLength));
+		return cipher.doFinal(symmetricBlob, nonceLength, symmetricBlob.length - nonceLength);
 	}
 
 	/**
@@ -225,73 +350,8 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 		return envelope;
 	}
 
-	private Cipher newSymmetricCipher(byte[] decryptedKey, final String algorithm, final byte[] iv,
-		final int operationMode) throws NoSuchPaddingException, NoSuchAlgorithmException,
-		InvalidKeyException, InvalidAlgorithmParameterException
-	{
-		SecretKey originalKey = new SecretKeySpec(decryptedKey, 0, decryptedKey.length,
-			AesAlgorithm.AES.getAlgorithm());
-		final Cipher cipher = Cipher.getInstance(algorithm);
-		if (isGcmTransformation(algorithm))
-		{
-			cipher.init(operationMode, originalKey, new GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv));
-		}
-		else if (isChaCha20Poly1305Transformation(algorithm))
-		{
-			cipher.init(operationMode, originalKey, new IvParameterSpec(iv));
-		}
-		else
-		{
-			cipher.init(operationMode, originalKey);
-		}
-		return cipher;
-	}
-
-	/**
-	 * Checks if the given transformation is the GCM transformation used as the default.
-	 *
-	 * @param algorithm
-	 *            the transformation to check
-	 * @return true if it is the GCM transformation
-	 */
-	private static boolean isGcmTransformation(final String algorithm)
-	{
-		return MysticSymmetricAlgorithm.AES_GCM_NO_PADDING.getAlgorithm().equals(algorithm);
-	}
-
-	/**
-	 * Checks if the given transformation is the ChaCha20-Poly1305 transformation.
-	 *
-	 * @param algorithm
-	 *            the transformation to check
-	 * @return true if it is the ChaCha20-Poly1305 transformation
-	 */
-	private static boolean isChaCha20Poly1305Transformation(final String algorithm)
-	{
-		return MysticSymmetricAlgorithm.CHACHA20_POLY1305.getAlgorithm().equals(algorithm);
-	}
-
-	/**
-	 * Checks if the given transformation requires a fresh random nonce/IV that was prepended to the
-	 * ciphertext.
-	 *
-	 * @param algorithm
-	 *            the transformation to check
-	 * @return true if a nonce is required
-	 */
-	private static boolean needsRandomNonce(final String algorithm)
-	{
-		return isGcmTransformation(algorithm) || isChaCha20Poly1305Transformation(algorithm);
-	}
-
-	/**
-	 * The length in bytes of a nonce/initialization vector (96-bit, shared by GCM per NIST SP
-	 * 800-38D and by ChaCha20-Poly1305 per RFC 8439).
-	 */
-	private static final int NONCE_LENGTH = 12;
-
-	/** The length in bits of the GCM authentication tag. */
-	private static final int GCM_TAG_LENGTH_BITS = 128;
+	/** The algorithm of the content key, AES for both content ciphers as the writer draws it */
+	private static final String CONTENT_KEY_ALGORITHM = AesAlgorithm.AES.getAlgorithm();
 
 	/**
 	 * {@inheritDoc}
