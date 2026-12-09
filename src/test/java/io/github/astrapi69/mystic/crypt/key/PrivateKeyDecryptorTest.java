@@ -29,7 +29,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.ObjectOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Security;
@@ -38,6 +43,7 @@ import java.util.stream.Stream;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 
+import org.apache.commons.lang3.SerializationUtils;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,9 +51,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
+import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
+import io.github.astrapi69.crypt.data.factory.KeyPairFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.PrivateKeyExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
+import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.file.search.PathFinder;
 import io.github.astrapi69.random.object.RandomStringFactory;
@@ -166,6 +175,119 @@ public class PrivateKeyDecryptorTest
 		Exception exception = assertThrows(Exception.class, () -> decryptor.decrypt(tamperedBytes));
 		assertFalse(exception instanceof IllegalArgumentException,
 			"a blob of exactly the nonce length must pass the length guard, not be rejected by it");
+	}
+
+	/**
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with a stream that holds null
+	 * where the envelope is expected: it ends in a {@link NullPointerException}, over every
+	 * constructor variant
+	 *
+	 * @param testCase
+	 *            the constructor-variant case
+	 * @throws Exception
+	 *             is thrown if an error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("constructorCases")
+	public void decrypt_ofAStreamThatHoldsNull_endsInANullPointerException(ConstructorCase testCase)
+		throws Exception
+	{
+		PrivateKeyDecryptor decryptor = testCase.decryptorFactory()
+			.apply(newKeyPair().getPrivate());
+		byte[] nothing = SerializationUtils.serialize(null);
+
+		assertThrows(NullPointerException.class, () -> decryptor.decrypt(nothing),
+			testCase.description());
+	}
+
+	/**
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with an envelope whose stream
+	 * holds null in the place of the encrypted key: it ends in a runtime exception of the cipher,
+	 * over every constructor variant
+	 *
+	 * @param testCase
+	 *            the constructor-variant case
+	 * @throws Exception
+	 *             is thrown if an error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("constructorCases")
+	public void decrypt_ofAnEnvelopeWithoutItsEncryptedKey_endsInARuntimeException(
+		ConstructorCase testCase) throws Exception
+	{
+		KeyPair keyPair = newKeyPair();
+		AesRsaCryptModel envelope = envelopeOf(testCase, keyPair.getPublic());
+		byte[] withoutItsKey = serializedWithout(envelope, envelope.getEncryptedKey());
+		PrivateKeyDecryptor decryptor = testCase.decryptorFactory().apply(keyPair.getPrivate());
+
+		assertThrows(RuntimeException.class, () -> decryptor.decrypt(withoutItsKey),
+			testCase.description());
+	}
+
+	/**
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with an envelope whose stream
+	 * holds null in the place of the encrypted content: it ends in a runtime exception, which one
+	 * depends on the cipher, over every constructor variant
+	 *
+	 * @param testCase
+	 *            the constructor-variant case
+	 * @throws Exception
+	 *             is thrown if an error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("constructorCases")
+	public void decrypt_ofAnEnvelopeWithoutItsContent_endsInARuntimeException(
+		ConstructorCase testCase) throws Exception
+	{
+		KeyPair keyPair = newKeyPair();
+		AesRsaCryptModel envelope = envelopeOf(testCase, keyPair.getPublic());
+		byte[] withoutItsContent = serializedWithout(envelope,
+			envelope.getSymmetricKeyEncryptedObject());
+		PrivateKeyDecryptor decryptor = testCase.decryptorFactory().apply(keyPair.getPrivate());
+
+		assertThrows(RuntimeException.class, () -> decryptor.decrypt(withoutItsContent),
+			testCase.description());
+	}
+
+	/** A key pair made for this run */
+	private static KeyPair newKeyPair() throws Exception
+	{
+		return KeyPairFactory.newKeyPair(KeyPairGeneratorAlgorithm.RSA, 2048);
+	}
+
+	/** The envelope the encryptor of the given case writes around a few bytes */
+	private static AesRsaCryptModel envelopeOf(final ConstructorCase testCase,
+		final PublicKey publicKey) throws Exception
+	{
+		byte[] encrypted = testCase.encryptorFactory().apply(publicKey)
+			.encrypt("payload".getBytes(StandardCharsets.UTF_8));
+		return SerializationUtils.deserialize(encrypted);
+	}
+
+	/**
+	 * The given envelope as a stream that holds null in the place of the given part. The envelope
+	 * refuses to be built without one of its parts; a stream does not ask it
+	 */
+	private static byte[] serializedWithout(final AesRsaCryptModel envelope, final byte[] part)
+		throws IOException
+	{
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ObjectOutputStream out = new ObjectOutputStream(bytes)
+		{
+			{
+				enableReplaceObject(true);
+			}
+
+			@Override
+			protected Object replaceObject(final Object object)
+			{
+				return object == part ? null : object;
+			}
+		})
+		{
+			out.writeObject(envelope);
+		}
+		return bytes.toByteArray();
 	}
 
 }

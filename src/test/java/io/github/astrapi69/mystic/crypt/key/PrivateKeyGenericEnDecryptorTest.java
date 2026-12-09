@@ -26,9 +26,11 @@ package io.github.astrapi69.mystic.crypt.key;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
 import java.io.Serializable;
+import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.Collection;
@@ -42,6 +44,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
+import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
+import io.github.astrapi69.crypt.data.factory.KeyPairFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.PrivateKeyExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
@@ -193,6 +197,33 @@ public class PrivateKeyGenericEnDecryptorTest
 
 		assertEquals(json, decryptedJson, variant.description());
 		assertEquals(person, JsonStringToObjectExtensions.toObject(decryptedJson, Person.class),
+			variant.description());
+	}
+
+	/**
+	 * Test method for {@link PublicKeyGenericEncryptor#encrypt(Serializable)} with null, which it
+	 * takes and encrypts, and the corresponding method
+	 * {@link PrivateKeyGenericDecryptor#decrypt(byte[])}, which ends in a
+	 * {@link NullPointerException} when it reads that null back, over every constructor variant
+	 *
+	 * @param variant
+	 *            the constructor variant
+	 * @throws Exception
+	 *             is thrown if any error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("constructorVariants")
+	public void decrypt_ofAnEncryptedNull_endsInANullPointerException(ConstructorVariant variant)
+		throws Exception
+	{
+		KeyPair keyPair = KeyPairFactory.newKeyPair(KeyPairGeneratorAlgorithm.RSA, 2048);
+		PublicKeyGenericEncryptor<String> genericEncryptor = variant.factory()
+			.newEncryptor(keyPair.getPublic());
+		PrivateKeyGenericDecryptor<String> genericDecryptor = variant.factory()
+			.newDecryptor(keyPair.getPrivate(), List.of(String.class));
+		byte[] encrypted = genericEncryptor.encrypt(null);
+
+		assertThrows(NullPointerException.class, () -> genericDecryptor.decrypt(encrypted),
 			variant.description());
 	}
 
