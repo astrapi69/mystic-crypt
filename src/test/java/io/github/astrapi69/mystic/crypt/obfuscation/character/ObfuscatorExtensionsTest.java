@@ -30,7 +30,6 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -45,8 +44,6 @@ import com.google.common.collect.BiMap;
 import com.google.common.collect.ForwardingMap;
 import com.google.common.collect.HashBiMap;
 
-import io.github.astrapi69.collection.list.ListFactory;
-import io.github.astrapi69.collection.pair.KeyValuePair;
 import io.github.astrapi69.collection.set.SetFactory;
 import io.github.astrapi69.crypt.api.obfuscation.rule.Operation;
 import io.github.astrapi69.crypt.data.obfuscation.rule.ObfuscationOperationRule;
@@ -269,8 +266,8 @@ public class ObfuscatorExtensionsTest
 	}
 
 	/**
-	 * Test method for {@link ObfuscatorExtensions#disentangle(Map, String)}, the replacement for
-	 * the deprecated {@link List} overload (#278): a plain map reaches the same result
+	 * Test method for {@link ObfuscatorExtensions#disentangle(Map, String)}, a plain map of rules
+	 * resolves every operated and every replacement character back to its origin
 	 */
 	@Test
 	public void disentangle_withMapOfRules_recoversTheObfuscatedText()
@@ -295,25 +292,6 @@ public class ObfuscatorExtensionsTest
 			(Map<Character, ObfuscationOperationRule<Character, Character>>)null, "AcAC"));
 		assertThrows(NullPointerException.class,
 			() -> ObfuscatorExtensions.disentangle(rules, null));
-	}
-
-	/**
-	 * Test method for {@link ObfuscatorExtensions#disentangle(List, String)}, the list based
-	 * variant resolves every operated and every replacement character back to its origin
-	 */
-	@Test
-	@SuppressWarnings("removal")
-	public void disentangle_withListOfRules_recoversTheObfuscatedText()
-	{
-		List<KeyValuePair<Character, ObfuscationOperationRule<Character, Character>>> rules = ListFactory
-			.newArrayList();
-		newSmallChainRules().forEach((key, value) -> rules
-			.add(KeyValuePair.<Character, ObfuscationOperationRule<Character, Character>> builder()
-				.key(key).value(value).build()));
-
-		assertEquals("abac", ObfuscatorExtensions.disentangle(rules, "AcAC"));
-		// characters that are neither an operated nor a replacement character stay unchanged
-		assertEquals("zzz", ObfuscatorExtensions.disentangle(rules, "zzz"));
 	}
 
 	/**

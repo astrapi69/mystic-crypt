@@ -26,7 +26,6 @@ package io.github.astrapi69.mystic.crypt.obfuscation.character;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -38,7 +37,6 @@ import com.google.common.collect.HashBiMap;
 
 import io.github.astrapi69.clone.CloneObjectExtensions;
 import io.github.astrapi69.collection.map.MapFactory;
-import io.github.astrapi69.collection.pair.KeyValuePair;
 import io.github.astrapi69.crypt.api.obfuscation.rule.Operation;
 import io.github.astrapi69.crypt.data.obfuscation.rule.ObfuscationOperationRule;
 
@@ -121,8 +119,7 @@ public final class ObfuscatorExtensions
 	}
 
 	/**
-	 * Disentangle the given obfuscated text using the specified {@link Map} rules. This is the
-	 * replacement for the deprecated {@link #disentangle(List, String)} overload (#278)
+	 * Disentangle the given obfuscated text using the specified {@link Map} rules
 	 *
 	 * @param rules
 	 *            the rules
@@ -137,44 +134,6 @@ public final class ObfuscatorExtensions
 		Objects.requireNonNull(rules);
 		Objects.requireNonNull(obfuscated);
 		return disentangle(HashBiMap.create(rules), obfuscated);
-	}
-
-	/**
-	 * Disentangle the given obfuscated text using the specified {@link List} rules
-	 *
-	 * @param rules
-	 *            the rules
-	 * @param obfuscated
-	 *            the obfuscated text
-	 * @return the disentangled string
-	 * @deprecated the silly-bean library that carries {@link KeyValuePair} is archived; use
-	 *             {@link #disentangle(Map, String)}, with {@code KeyValuePair.toMap(rules)} where a
-	 *             list of pairs is at hand. Scheduled for removal in 14.0 (#278)
-	 */
-	@Deprecated(since = "13.10", forRemoval = true)
-	public static String disentangle(
-		final List<KeyValuePair<Character, ObfuscationOperationRule<Character, Character>>> rules,
-		final String obfuscated)
-	{
-		char currentChar;
-		Character currentCharacter;
-		final StringBuilder sb = new StringBuilder();
-		Map<Character, Character> swapped = swapMapWithReplaceWithAsKey(
-			HashBiMap.create(KeyValuePair.toMap(rules)));
-		for (int i = 0; i < obfuscated.length(); i++)
-		{
-			currentChar = obfuscated.charAt(i);
-			currentCharacter = currentChar;
-			if (swapped.containsKey(currentCharacter))
-			{
-				sb.append(swapped.get(currentCharacter));
-			}
-			else
-			{
-				sb.append(currentChar);
-			}
-		}
-		return sb.toString();
 	}
 
 	/**
