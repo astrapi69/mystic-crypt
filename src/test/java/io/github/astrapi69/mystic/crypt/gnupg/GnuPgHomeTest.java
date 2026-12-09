@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
@@ -467,7 +468,7 @@ class GnuPgHomeTest
 	}
 
 	@Test
-	@DisplayName("a key file whose salt gpg wrote as a string is no longer read once this test has rewritten it in canonical form")
+	@DisplayName("a key file whose salt gpg wrote as a string is still read once it is rewritten in canonical form")
 	void read_aKeyFileInCanonicalForm_whoseSaltGpgWroteAsAString() throws IOException
 	{
 		Path keys = Files.createDirectories(directory.resolve("salt-as-a-string"));
@@ -479,7 +480,7 @@ class GnuPgHomeTest
 
 		assertEquals(1, writeEveryKeyFileInCanonicalForm(keys));
 
-		assertEquals(SecretPart.UNKNOWN, SecretKeyFiles.in(keys).of(publicKey));
+		assertEquals(SecretPart.HERE, SecretKeyFiles.in(keys).of(publicKey));
 	}
 
 	/**
@@ -538,7 +539,7 @@ class GnuPgHomeTest
 				{
 					key = PGPSecretKeyParser.parse(in, 10).getKeyExpression();
 				}
-				byte[] canonical = key.toCanonicalForm();
+				byte[] canonical = canonicalFormOf(key);
 				String start = new String(canonical, 0, Math.min(canonical.length, 30),
 					StandardCharsets.ISO_8859_1);
 				assertTrue(
@@ -550,6 +551,44 @@ class GnuPgHomeTest
 			}
 		}
 		return rewritten;
+	}
+
+	/**
+	 * The canonical form of an S-expression, every atom byte for byte: a string as the bytes gpg
+	 * wrote, one for each character the parser made of them, under the count of those bytes.
+	 * {@link SExpression#toCanonicalForm()} writes a string longer than it says once it holds a
+	 * character above 0x7f, which the test above pins, and a file written that way is read as
+	 * something else or not at all
+	 */
+	private static byte[] canonicalFormOf(final SExpression expression)
+	{
+		ByteArrayOutputStream canonical = new ByteArrayOutputStream();
+		writeCanonicalForm(expression, canonical);
+		return canonical.toByteArray();
+	}
+
+	private static void writeCanonicalForm(final SExpression expression,
+		final ByteArrayOutputStream canonical)
+	{
+		canonical.write('(');
+		for (Object value : expression.getValues())
+		{
+			if (value instanceof SExpression nested)
+			{
+				writeCanonicalForm(nested, canonical);
+			}
+			else
+			{
+				byte[] atom = value instanceof byte[] bytes
+					? bytes
+					: value.toString().getBytes(StandardCharsets.ISO_8859_1);
+				canonical
+					.writeBytes(Integer.toString(atom.length).getBytes(StandardCharsets.US_ASCII));
+				canonical.write(':');
+				canonical.writeBytes(atom);
+			}
+		}
+		canonical.write(')');
 	}
 
 	static Stream<Arguments> revocationFilesThatRevokeNothing()
