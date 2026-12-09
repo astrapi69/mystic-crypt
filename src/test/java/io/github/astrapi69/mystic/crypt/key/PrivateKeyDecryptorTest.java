@@ -38,6 +38,7 @@ import java.util.stream.Stream;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 
+import org.apache.commons.lang3.SerializationUtils;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,9 +46,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
+import io.github.astrapi69.crypt.api.algorithm.key.KeyPairWithModeAndPaddingAlgorithm;
+import io.github.astrapi69.crypt.data.factory.CipherFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.PrivateKeyExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
+import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.file.search.PathFinder;
 import io.github.astrapi69.random.object.RandomStringFactory;
@@ -134,10 +138,13 @@ public class PrivateKeyDecryptorTest
 	}
 
 	/**
-	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])}: a symmetric blob of exactly the
-	 * nonce length is <em>not</em> rejected by the length guard (it fails later during GCM
-	 * decryption). This pins the boundary of the {@code symmetricBlob.length < NONCE_LENGTH} check
-	 * so a {@code <=} mutant is caught.
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])}: a symmetric blob of the legacy
+	 * serialized envelope of exactly the nonce length is <em>not</em> rejected by the length guard
+	 * (it fails later during GCM decryption). This pins the boundary of the
+	 * {@code symmetricBlob.length < NONCE_LENGTH} check so a {@code <=} mutant is caught. The
+	 * envelope is built here the way the releases before 14.0 wrote it, with the content key
+	 * encrypted by the public key, so the test does not depend on what {@link PublicKeyEncryptor}
+	 * writes today.
 	 *
 	 * @throws Exception
 	 *             is thrown if an error occurs
@@ -151,16 +158,16 @@ public class PrivateKeyDecryptorTest
 		PrivateKey privateKey = PrivateKeyReader.readPrivateKey(privatekeyDerFile);
 		PublicKey publicKey = PrivateKeyExtensions.generatePublicKey(privateKey);
 
-		PublicKeyEncryptor encryptor = new PublicKeyEncryptor(publicKey);
-		byte[] encrypted = encryptor.encrypt("payload".getBytes("UTF-8"));
+		Cipher keyCipher = CipherFactory.newCipher(
+			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm());
+		keyCipher.init(Cipher.ENCRYPT_MODE, publicKey);
+		byte[] encryptedKey = keyCipher.doFinal(SecretKeyFactoryExtensions
+			.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128).getEncoded());
 
-		// keep the valid RSA-encrypted symmetric key but shrink the symmetric blob to exactly the
-		// nonce length (12 bytes), leaving an empty ciphertext region
-		io.github.astrapi69.crypt.data.model.AesRsaCryptModel model = org.apache.commons.lang3.SerializationUtils
-			.deserialize(encrypted);
-		io.github.astrapi69.crypt.data.model.AesRsaCryptModel tampered = new io.github.astrapi69.crypt.data.model.AesRsaCryptModel(
-			model.getEncryptedKey(), new byte[12]);
-		byte[] tamperedBytes = org.apache.commons.lang3.SerializationUtils.serialize(tampered);
+		// a valid RSA-encrypted symmetric key and a symmetric blob of exactly the nonce length
+		// (12 bytes), leaving an empty ciphertext region
+		byte[] tamperedBytes = SerializationUtils
+			.serialize(new AesRsaCryptModel(encryptedKey, new byte[12]));
 
 		PrivateKeyDecryptor decryptor = new PrivateKeyDecryptor(privateKey);
 		Exception exception = assertThrows(Exception.class, () -> decryptor.decrypt(tamperedBytes));
