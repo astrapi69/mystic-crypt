@@ -25,7 +25,6 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -41,9 +40,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
 
 /**
- * What {@code sign} and {@code verify-signature} do with an input their heap cannot hold, for the
- * classical families RSA, EC and DSA (#384). Each runs in a JVM of its own with a heap of
- * {@value #SMALL_HEAP_MIB} MiB; the large input has {@value #LARGE_INPUT_MIB} MiB.
+ * That {@code sign} and {@code verify-signature} answer for an input their heap cannot hold, for
+ * the classical families RSA, EC and DSA, which read it in blocks (#384). Each runs in a JVM of its
+ * own with a heap of {@value #SMALL_HEAP_MIB} MiB; the large input has {@value #LARGE_INPUT_MIB}
+ * MiB.
  */
 class ClassicalInputLargerThanTheHeapTest
 {
@@ -75,28 +75,46 @@ class ClassicalInputLargerThanTheHeapTest
 		return small;
 	}
 
-	/** Today the large input is refused before it is read, as for every command that holds it */
+	/**
+	 * RSA, EC and DSA read the input in blocks: a file three times the heap is signed and its
+	 * signature verified, from a file and from standard input alike, and the signature of another
+	 * input is still invalid (exit code 1)
+	 */
 	@ParameterizedTest
 	@ValueSource(strings = { "RSA", "EC", "DSA" })
-	void signAndVerifyAFileLargerThanTheHeap_areRefusedToday(String algorithm,
-		@TempDir File tempDir) throws Exception
+	void signAndVerifyAFileLargerThanTheHeap_answer(String algorithm, @TempDir File tempDir)
+		throws Exception
 	{
 		KeyPair keyPair = ClassicalSignatureCommandTest.newKeyPair(algorithm);
 		File[] keys = ClassicalSignatureCommandTest.writePem(tempDir, keyPair);
 		File large = largeFile(tempDir);
 		File small = smallFile(tempDir);
+		File fileSignature = new File(tempDir, "file.sig");
+		File stdinSignature = new File(tempDir, "stdin.sig");
 
-		SeparateJvm.Answer signed = SeparateJvm.run(tempDir, SMALL_HEAP_MIB, small, "sign",
+		SeparateJvm.Answer signedFile = SeparateJvm.run(tempDir, SMALL_HEAP_MIB, small, "sign",
 			"--algorithm", algorithm, "--key", keys[0].getPath(), "--in", large.getPath(),
-			"--signature", new File(tempDir, "out.sig").getPath());
-		SeparateJvm.Answer verified = SeparateJvm.run(tempDir, SMALL_HEAP_MIB, small,
+			"--signature", fileSignature.getPath());
+		SeparateJvm.Answer signedStdin = SeparateJvm.run(tempDir, SMALL_HEAP_MIB, large, "sign",
+			"--algorithm", algorithm, "--key", keys[0].getPath(), "--in", "-", "--signature",
+			stdinSignature.getPath());
+		SeparateJvm.Answer verifiedFile = SeparateJvm.run(tempDir, SMALL_HEAP_MIB, small,
 			"verify-signature", "--algorithm", algorithm, "--key", keys[1].getPath(), "--in",
-			large.getPath(), "--signature", small.getPath());
+			large.getPath(), "--signature", fileSignature.getPath());
+		SeparateJvm.Answer verifiedStdin = SeparateJvm.run(tempDir, SMALL_HEAP_MIB, large,
+			"verify-signature", "--algorithm", algorithm, "--key", keys[1].getPath(), "--in", "-",
+			"--signature", stdinSignature.getPath());
+		SeparateJvm.Answer verifiedOther = SeparateJvm.run(tempDir, SMALL_HEAP_MIB, small,
+			"verify-signature", "--algorithm", algorithm, "--key", keys[1].getPath(), "--in",
+			small.getPath(), "--signature", fileSignature.getPath());
 
-		assertEquals(2, signed.exitCode(), "stderr was: '" + signed.err() + "'");
-		assertTrue(signed.err().contains("more than the"), signed.err());
-		assertFalse(new File(tempDir, "out.sig").exists(), "out.sig must not be written");
-		assertEquals(2, verified.exitCode(), "stderr was: '" + verified.err() + "'");
-		assertTrue(verified.err().contains("more than the"), verified.err());
+		assertEquals(0, signedFile.exitCode(), "stderr was: '" + signedFile.err() + "'");
+		assertEquals(0, signedStdin.exitCode(), "stderr was: '" + signedStdin.err() + "'");
+		assertEquals(0, verifiedFile.exitCode(), "stderr was: '" + verifiedFile.err() + "'");
+		assertTrue(verifiedFile.out().contains("signature is valid"), verifiedFile.out());
+		assertEquals(0, verifiedStdin.exitCode(), "stderr was: '" + verifiedStdin.err() + "'");
+		assertTrue(verifiedStdin.out().contains("signature is valid"), verifiedStdin.out());
+		assertEquals(1, verifiedOther.exitCode(), "stderr was: '" + verifiedOther.err() + "'");
+		assertTrue(verifiedOther.out().contains("signature is invalid"), verifiedOther.out());
 	}
 }
