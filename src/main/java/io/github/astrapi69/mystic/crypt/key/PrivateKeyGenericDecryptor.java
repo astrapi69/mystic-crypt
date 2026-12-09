@@ -24,7 +24,9 @@
  */
 package io.github.astrapi69.mystic.crypt.key;
 
+import java.io.ByteArrayInputStream;
 import java.io.ObjectInputFilter;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.security.PrivateKey;
 import java.util.Collection;
@@ -102,6 +104,9 @@ public class PrivateKeyGenericDecryptor<T extends Serializable>
 	 *            The private key
 	 * @param allowedTypes
 	 *            every class the decrypted object is made of, the object's own class first
+	 * @throws IllegalArgumentException
+	 *             when the collection holds two different classes that a stream could not tell
+	 *             apart, as {@link FilteredDeserialization#allowing(Collection, long)} describes
 	 */
 	public PrivateKeyGenericDecryptor(final PrivateKey privateKey,
 		final Collection<Class<?>> allowedTypes)
@@ -118,6 +123,9 @@ public class PrivateKeyGenericDecryptor<T extends Serializable>
 	 *            The decryptor that will do the most work
 	 * @param allowedTypes
 	 *            every class the decrypted object is made of, the object's own class first
+	 * @throws IllegalArgumentException
+	 *             when the collection holds two different classes that a stream could not tell
+	 *             apart, as {@link FilteredDeserialization#allowing(Collection, long)} describes
 	 */
 	public PrivateKeyGenericDecryptor(final PrivateKeyDecryptor decryptor,
 		final Collection<Class<?>> allowedTypes)
@@ -132,7 +140,8 @@ public class PrivateKeyGenericDecryptor<T extends Serializable>
 	 *
 	 * @param encrypted
 	 *            The byte array to decrypt
-	 * @return The decrypted object
+	 * @return The decrypted object, or null when null was encrypted:
+	 *         {@link PublicKeyGenericEncryptor#encrypt(Serializable)} takes null as well
 	 * @throws Exception
 	 *             is thrown if decryption fails
 	 */
@@ -140,6 +149,10 @@ public class PrivateKeyGenericDecryptor<T extends Serializable>
 	public T decrypt(final byte[] encrypted) throws Exception
 	{
 		byte[] decrypt = this.decryptor.decrypt(encrypted);
-		return (T)FilteredDeserialization.deserialize(decrypt, Serializable.class, payloadFilter);
+		try (ObjectInputStream in = FilteredDeserialization.open(new ByteArrayInputStream(decrypt),
+			payloadFilter))
+		{
+			return (T)in.readObject();
+		}
 	}
 }

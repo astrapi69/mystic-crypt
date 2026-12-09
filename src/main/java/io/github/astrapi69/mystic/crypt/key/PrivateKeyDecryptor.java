@@ -24,6 +24,8 @@
  */
 package io.github.astrapi69.mystic.crypt.key;
 
+import java.io.IOException;
+import java.io.InvalidObjectException;
 import java.io.ObjectInputFilter;
 import java.io.ObjectStreamConstants;
 import java.io.UnsupportedEncodingException;
@@ -247,8 +249,7 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	 */
 	private byte[] decryptLegacyEnvelope(final byte[] encrypted) throws Exception
 	{
-		AesRsaCryptModel cryptData = FilteredDeserialization.deserialize(encrypted,
-			AesRsaCryptModel.class, ENVELOPE);
+		AesRsaCryptModel cryptData = readEnvelope(encrypted);
 		byte[] decryptedKey = getModel().getCipher().doFinal(cryptData.getEncryptedKey());
 		byte[] symmetricBlob = cryptData.getSymmetricKeyEncryptedObject();
 		String algorithm = symmetricAlgorithm.getAlgorithm();
@@ -267,6 +268,28 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 		}
 		Cipher cipher = newSymmetricCipher(decryptedKey, algorithm, null, Cipher.DECRYPT_MODE);
 		return cipher.doFinal(symmetricBlob);
+	}
+
+	/**
+	 * Reads the envelope through the allow-list of its types. An envelope refuses to be built
+	 * without one of its parts, but a stream does not ask it: it can hold null in the place of the
+	 * envelope and in the place of either part, and each of them is refused here, before a cipher
+	 * sees it
+	 */
+	private static AesRsaCryptModel readEnvelope(final byte[] encrypted)
+		throws IOException, ClassNotFoundException
+	{
+		AesRsaCryptModel envelope = FilteredDeserialization.deserialize(encrypted,
+			AesRsaCryptModel.class, ENVELOPE);
+		if (envelope.getEncryptedKey() == null)
+		{
+			throw new InvalidObjectException("the envelope holds no encrypted key");
+		}
+		if (envelope.getSymmetricKeyEncryptedObject() == null)
+		{
+			throw new InvalidObjectException("the envelope holds no encrypted content");
+		}
+		return envelope;
 	}
 
 	private Cipher newSymmetricCipher(byte[] decryptedKey, final String algorithm, final byte[] iv,

@@ -26,9 +26,13 @@ package io.github.astrapi69.mystic.crypt.key;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
+import java.io.Serial;
 import java.io.Serializable;
+import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.Collection;
@@ -42,6 +46,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
+import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
+import io.github.astrapi69.crypt.data.factory.KeyPairFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.PrivateKeyExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
@@ -193,6 +199,73 @@ public class PrivateKeyGenericEnDecryptorTest
 
 		assertEquals(json, decryptedJson, variant.description());
 		assertEquals(person, JsonStringToObjectExtensions.toObject(decryptedJson, Person.class),
+			variant.description());
+	}
+
+	/**
+	 * Test method for {@link PublicKeyGenericEncryptor#encrypt(Serializable)} with null, which it
+	 * takes and encrypts, and the corresponding method
+	 * {@link PrivateKeyGenericDecryptor#decrypt(byte[])}, which reads that null back, over every
+	 * constructor variant
+	 *
+	 * @param variant
+	 *            the constructor variant
+	 * @throws Exception
+	 *             is thrown if any error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("constructorVariants")
+	public void decrypt_ofAnEncryptedNull_readsNullBack(ConstructorVariant variant) throws Exception
+	{
+		KeyPair keyPair = KeyPairFactory.newKeyPair(KeyPairGeneratorAlgorithm.RSA, 2048);
+		PublicKeyGenericEncryptor<String> genericEncryptor = variant.factory()
+			.newEncryptor(keyPair.getPublic());
+		PrivateKeyGenericDecryptor<String> genericDecryptor = variant.factory()
+			.newDecryptor(keyPair.getPrivate(), List.of(String.class));
+		byte[] encrypted = genericEncryptor.encrypt(null);
+
+		assertNull(genericDecryptor.decrypt(encrypted), variant.description());
+	}
+
+	/** A type that puts an object in its place, when it is read, that is not serializable */
+	static class ResolvesToAPlainObject implements Serializable
+	{
+		@Serial
+		private static final long serialVersionUID = 1L;
+
+		@Serial
+		private Object readResolve()
+		{
+			return new Object();
+		}
+	}
+
+	/**
+	 * Test method for {@link PrivateKeyGenericDecryptor#decrypt(byte[])} with an allowed type that
+	 * puts an object in its place that is no {@link Serializable}, and so not of the decryptor's
+	 * type: the decryptor does not hand it out, the read ends in a {@link ClassCastException}, over
+	 * every constructor variant. The allow-list has to name the class of that object as well, or
+	 * the filter refuses it
+	 *
+	 * @param variant
+	 *            the constructor variant
+	 * @throws Exception
+	 *             is thrown if any error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("constructorVariants")
+	public void decrypt_ofAnAllowedTypeThatResolvesToNoSerializable_endsInAClassCastException(
+		ConstructorVariant variant) throws Exception
+	{
+		KeyPair keyPair = KeyPairFactory.newKeyPair(KeyPairGeneratorAlgorithm.RSA, 2048);
+		PublicKeyGenericEncryptor<ResolvesToAPlainObject> genericEncryptor = variant.factory()
+			.newEncryptor(keyPair.getPublic());
+		PrivateKeyGenericDecryptor<ResolvesToAPlainObject> genericDecryptor = variant.factory()
+			.newDecryptor(keyPair.getPrivate(),
+				List.of(ResolvesToAPlainObject.class, Object.class));
+		byte[] encrypted = genericEncryptor.encrypt(new ResolvesToAPlainObject());
+
+		assertThrows(ClassCastException.class, () -> genericDecryptor.decrypt(encrypted),
 			variant.description());
 	}
 

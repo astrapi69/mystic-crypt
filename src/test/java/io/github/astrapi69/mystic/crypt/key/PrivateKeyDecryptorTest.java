@@ -29,7 +29,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InvalidObjectException;
+import java.io.ObjectOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Security;
@@ -46,8 +52,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
+import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairWithModeAndPaddingAlgorithm;
 import io.github.astrapi69.crypt.data.factory.CipherFactory;
+import io.github.astrapi69.crypt.data.factory.KeyPairFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.PrivateKeyExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
@@ -158,21 +166,147 @@ public class PrivateKeyDecryptorTest
 		PrivateKey privateKey = PrivateKeyReader.readPrivateKey(privatekeyDerFile);
 		PublicKey publicKey = PrivateKeyExtensions.generatePublicKey(privateKey);
 
-		Cipher keyCipher = CipherFactory.newCipher(
-			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm());
-		keyCipher.init(Cipher.ENCRYPT_MODE, publicKey);
-		byte[] encryptedKey = keyCipher.doFinal(SecretKeyFactoryExtensions
-			.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128).getEncoded());
-
 		// a valid RSA-encrypted symmetric key and a symmetric blob of exactly the nonce length
 		// (12 bytes), leaving an empty ciphertext region
 		byte[] tamperedBytes = SerializationUtils
-			.serialize(new AesRsaCryptModel(encryptedKey, new byte[12]));
+			.serialize(legacyEnvelope(publicKey, new byte[12]));
 
 		PrivateKeyDecryptor decryptor = new PrivateKeyDecryptor(privateKey);
 		Exception exception = assertThrows(Exception.class, () -> decryptor.decrypt(tamperedBytes));
 		assertFalse(exception instanceof IllegalArgumentException,
 			"a blob of exactly the nonce length must pass the length guard, not be rejected by it");
+	}
+
+	/**
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with a stream that holds null
+	 * where the envelope is expected: it is refused as a stream that is not an envelope, over every
+	 * constructor variant
+	 *
+	 * @param testCase
+	 *            the constructor-variant case
+	 * @throws Exception
+	 *             is thrown if an error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("constructorCases")
+	public void decrypt_ofAStreamThatHoldsNull_isRefused(ConstructorCase testCase) throws Exception
+	{
+		PrivateKeyDecryptor decryptor = testCase.decryptorFactory()
+			.apply(newKeyPair().getPrivate());
+		byte[] nothing = SerializationUtils.serialize(null);
+
+		InvalidObjectException refused = assertThrows(InvalidObjectException.class,
+			() -> decryptor.decrypt(nothing), testCase.description());
+
+		assertEquals(
+			"expected a " + AesRsaCryptModel.class.getName() + " but the stream gives null",
+			refused.getMessage(), testCase.description());
+	}
+
+	/**
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with an envelope whose stream
+	 * holds null in the place of the encrypted key: it is refused before a cipher sees it, over
+	 * every constructor variant
+	 *
+	 * @param testCase
+	 *            the constructor-variant case
+	 * @throws Exception
+	 *             is thrown if an error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("constructorCases")
+	public void decrypt_ofAnEnvelopeWithoutItsEncryptedKey_isRefused(ConstructorCase testCase)
+		throws Exception
+	{
+		KeyPair keyPair = newKeyPair();
+		AesRsaCryptModel envelope = legacyEnvelope(keyPair.getPublic(), PAYLOAD);
+		byte[] withoutItsKey = serializedWithout(envelope, envelope.getEncryptedKey());
+		PrivateKeyDecryptor decryptor = testCase.decryptorFactory().apply(keyPair.getPrivate());
+
+		InvalidObjectException refused = assertThrows(InvalidObjectException.class,
+			() -> decryptor.decrypt(withoutItsKey), testCase.description());
+
+		assertEquals("the envelope holds no encrypted key", refused.getMessage(),
+			testCase.description());
+	}
+
+	/**
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with an envelope whose stream
+	 * holds null in the place of the encrypted content: it is refused before a cipher sees it, over
+	 * every constructor variant
+	 *
+	 * @param testCase
+	 *            the constructor-variant case
+	 * @throws Exception
+	 *             is thrown if an error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("constructorCases")
+	public void decrypt_ofAnEnvelopeWithoutItsContent_isRefused(ConstructorCase testCase)
+		throws Exception
+	{
+		KeyPair keyPair = newKeyPair();
+		AesRsaCryptModel envelope = legacyEnvelope(keyPair.getPublic(), PAYLOAD);
+		byte[] withoutItsContent = serializedWithout(envelope,
+			envelope.getSymmetricKeyEncryptedObject());
+		PrivateKeyDecryptor decryptor = testCase.decryptorFactory().apply(keyPair.getPrivate());
+
+		InvalidObjectException refused = assertThrows(InvalidObjectException.class,
+			() -> decryptor.decrypt(withoutItsContent), testCase.description());
+
+		assertEquals("the envelope holds no encrypted content", refused.getMessage(),
+			testCase.description());
+	}
+
+	/** A key pair made for this run */
+	private static KeyPair newKeyPair() throws Exception
+	{
+		return KeyPairFactory.newKeyPair(KeyPairGeneratorAlgorithm.RSA, 2048);
+	}
+
+	/** A few bytes in the place of the encrypted content of a legacy envelope */
+	private static final byte[] PAYLOAD = "payload".getBytes(StandardCharsets.UTF_8);
+
+	/**
+	 * An envelope the way the releases before 14.0 wrote it: a fresh content key encrypted by the
+	 * given public key with the transport they used, beside the given content. Built here so that
+	 * the tests of the legacy path do not depend on what {@link PublicKeyEncryptor} writes today
+	 */
+	private static AesRsaCryptModel legacyEnvelope(final PublicKey publicKey, final byte[] content)
+		throws Exception
+	{
+		Cipher keyCipher = CipherFactory.newCipher(
+			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm());
+		keyCipher.init(Cipher.ENCRYPT_MODE, publicKey);
+		byte[] encryptedKey = keyCipher.doFinal(SecretKeyFactoryExtensions
+			.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128).getEncoded());
+		return new AesRsaCryptModel(encryptedKey, content);
+	}
+
+	/**
+	 * The given envelope as a stream that holds null in the place of the given part. The envelope
+	 * refuses to be built without one of its parts; a stream does not ask it
+	 */
+	private static byte[] serializedWithout(final AesRsaCryptModel envelope, final byte[] part)
+		throws IOException
+	{
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ObjectOutputStream out = new ObjectOutputStream(bytes)
+		{
+			{
+				enableReplaceObject(true);
+			}
+
+			@Override
+			protected Object replaceObject(final Object object)
+			{
+				return object == part ? null : object;
+			}
+		})
+		{
+			out.writeObject(envelope);
+		}
+		return bytes.toByteArray();
 	}
 
 }

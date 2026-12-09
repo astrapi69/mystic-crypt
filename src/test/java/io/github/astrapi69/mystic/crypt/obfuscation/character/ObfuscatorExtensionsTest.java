@@ -459,22 +459,14 @@ public class ObfuscatorExtensionsTest
 
 	/**
 	 * Test method for {@link ObfuscatorExtensions#tryToClone(Object)}, the promise of #292: a clone
-	 * that comes back null is the empty {@link Optional} the Javadoc names, and
-	 * {@link ObfuscatorExtensions#inverse(BiMap)} reaches its in-place fallback for the plain
+	 * that comes back null is the empty {@link Optional} the Javadoc names, for the plain
 	 * {@link HashBiMap} the obfuscation plugin builds (astrapi69/mystic-crypt-ui#884)
 	 */
 	@Test
-	public void tryToClone_ofABiMapWhoseCloneIsNull_isEmptyAndInverseInverts()
+	public void tryToClone_ofABiMapWhoseCloneIsNull_isEmpty()
 	{
 		assertTrue(
 			ObfuscatorExtensions.tryToClone(HashBiMap.create(newIndependentRules())).isEmpty());
-
-		BiMap<Character, ObfuscationOperationRule<Character, Character>> rules = HashBiMap
-			.create(newIndependentRules());
-		BiMap<ObfuscationOperationRule<Character, Character>, Character> inverted = ObfuscatorExtensions
-			.inverse(rules);
-		assertEquals(rules.size(), inverted.size());
-		assertTrue(inverted.keySet().stream().allMatch(ObfuscationOperationRule::isInverted));
 	}
 
 	/**
@@ -600,8 +592,7 @@ public class ObfuscatorExtensionsTest
 	}
 
 	/**
-	 * Two independent rules (no replacement character is itself a rule key), which is the
-	 * precondition for {@link ObfuscatorExtensions#inverse(BiMap)} to succeed
+	 * Three independent rules: no replacement character is itself a rule key
 	 *
 	 * @return the newly created rules
 	 */
@@ -612,25 +603,6 @@ public class ObfuscatorExtensionsTest
 		rules.put('b', newRule('b', 'y', Operation.NEGATE, 1));
 		rules.put('c', newRule('c', 'z', Operation.NEGATE, 2));
 		return rules;
-	}
-
-	/**
-	 * Test method for {@link ObfuscatorExtensions#inverse(BiMap)} and
-	 * {@link ObfuscatorExtensions#disentangleImproved(BiMap, String)} with a plain
-	 * {@link HashBiMap}: since #292 both reach the in-place fallback and work for independent
-	 * rules, which is the map the obfuscation plugin builds (astrapi69/mystic-crypt-ui#884). What
-	 * still cannot work is a CHAIN of rules (a replacement character that is itself a rule key):
-	 * its inversion collides in the inverted {@link BiMap} on the BiMap invariant, with or without
-	 * a clone - the open design question of #295, pinned here so it is not rediscovered
-	 */
-	@Test
-	@SuppressWarnings("deprecation")
-	public void inverseAndDisentangleImproved_workForPlainHashBiMapsOfIndependentRules()
-	{
-		assertEquals("abc", ObfuscatorExtensions.disentangleImproved(newIndependentRules(), "xyz"));
-
-		assertThrows(IllegalArgumentException.class,
-			() -> ObfuscatorExtensions.inverse(newSmallChainRules()));
 	}
 
 	/**
@@ -654,97 +626,12 @@ public class ObfuscatorExtensionsTest
 	}
 
 	/**
-	 * Test method for {@link ObfuscatorExtensions#inverse(BiMap)} with a cloneable {@link BiMap},
-	 * the result has to map every inverted rule to its former replacement character and the given
-	 * rules must stay untouched
-	 */
-	@Test
-	public void inverse_withACloneableBiMap_invertsEveryRuleOnACopy()
-	{
-		BiMap<Character, ObfuscationOperationRule<Character, Character>> rules = new CloneableBiMap(
-			newIndependentRules());
-
-		BiMap<ObfuscationOperationRule<Character, Character>, Character> inverted = ObfuscatorExtensions
-			.inverse(rules);
-
-		assertEquals(rules.size(), inverted.size());
-		inverted.forEach((rule, character) -> {
-			assertTrue(rule.isInverted());
-			assertEquals(rule.getCharacter(), character);
-			ObfuscationOperationRule<Character, Character> original = rules
-				.get(rule.getReplaceWith());
-			assertEquals(original.getReplaceWith(), rule.getCharacter());
-			assertFalse(original.isInverted(), "the given rules must not be modified");
-		});
-	}
-
-	/**
-	 * Test method for {@link ObfuscatorExtensions#inverse(BiMap)} with a {@link BiMap} that can not
-	 * be cloned, the given rules themselves have to be inverted in place
-	 */
-	@Test
-	public void inverse_withANotCloneableBiMap_invertsTheGivenRulesInPlace()
-	{
-		BiMap<Character, ObfuscationOperationRule<Character, Character>> rules = new NotReallyCloneableBiMap(
-			newIndependentRules());
-		ObfuscationOperationRule<Character, Character> ruleOfA = rules.get('a');
-
-		BiMap<ObfuscationOperationRule<Character, Character>, Character> inverted = ObfuscatorExtensions
-			.inverse(rules);
-
-		assertTrue(ruleOfA.isInverted());
-		assertEquals('x', ruleOfA.getCharacter());
-		assertEquals('a', ruleOfA.getReplaceWith());
-		assertEquals(Set.of('x', 'y', 'z'), Set.copyOf(inverted.values()));
-		assertTrue(inverted.keySet().stream().allMatch(ObfuscationOperationRule::isInverted));
-	}
-
-	record ImprovedDisentangleCase(String description, String obfuscated, String expected) {
-		@Override
-		public String toString()
-		{
-			return description;
-		}
-	}
-
-	static Stream<ImprovedDisentangleCase> improvedDisentangleCases()
-	{
-		return Stream.of(
-			new ImprovedDisentangleCase("operated characters on their rule index", "ABC", "abc"),
-			new ImprovedDisentangleCase("replacement characters", "xyz", "abc"),
-			new ImprovedDisentangleCase("mixed with characters without a rule", "AB-xy", "ab-ab"),
-			new ImprovedDisentangleCase("an operated character on a foreign index is dropped", "xA",
-				"a"));
-	}
-
-	/**
-	 * Test method for {@link ObfuscatorExtensions#disentangleImproved(BiMap, String)} with a
-	 * cloneable {@link BiMap}
-	 *
-	 * @param testCase
-	 *            the test case
-	 */
-	@ParameterizedTest
-	@MethodSource("improvedDisentangleCases")
-	@SuppressWarnings("deprecation")
-	public void disentangleImproved_withACloneableBiMap_restoresTheOriginalCharacters(
-		final ImprovedDisentangleCase testCase)
-	{
-		BiMap<Character, ObfuscationOperationRule<Character, Character>> rules = new CloneableBiMap(
-			newIndependentRules());
-
-		assertEquals(testCase.expected(),
-			ObfuscatorExtensions.disentangleImproved(rules, testCase.obfuscated()));
-	}
-
-	/**
 	 * Test method for {@link ObfuscatorExtensions#obfuscateWith(BiMap, String)} and
-	 * {@link ObfuscatorExtensions#disentangleImproved(BiMap, String)}, obfuscating and
-	 * disentangling again has to result in the original input
+	 * {@link ObfuscatorExtensions#disentangle(BiMap, String)}, obfuscating and disentangling again
+	 * has to result in the original input
 	 */
 	@Test
-	@SuppressWarnings("deprecation")
-	public void obfuscateWith_thenDisentangleImproved_recoversTheOriginalInput()
+	public void obfuscateWith_thenDisentangle_recoversTheOriginalInput()
 	{
 		BiMap<Character, ObfuscationOperationRule<Character, Character>> rules = new CloneableBiMap(
 			newIndependentRules());
@@ -753,7 +640,7 @@ public class ObfuscatorExtensionsTest
 		String obfuscated = ObfuscatorExtensions.obfuscateWith(rules, input);
 
 		assertEquals("ABCxy-zyx", obfuscated);
-		assertEquals(input, ObfuscatorExtensions.disentangleImproved(rules, obfuscated));
+		assertEquals(input, ObfuscatorExtensions.disentangle(rules, obfuscated));
 	}
 
 	/**
@@ -908,9 +795,6 @@ public class ObfuscatorExtensionsTest
 					"abac")),
 			new NullArgumentCase("disentangle without obfuscated text",
 				() -> ObfuscatorExtensions.disentangle(rules, null)),
-			new NullArgumentCase("inverse without rules",
-				() -> ObfuscatorExtensions.inverse(
-					(BiMap<Character, ObfuscationOperationRule<Character, Character>>)null)),
 			new NullArgumentCase("inverse without rule",
 				() -> ObfuscatorExtensions
 					.inverse((ObfuscationOperationRule<Character, Character>)null)),

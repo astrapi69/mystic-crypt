@@ -114,6 +114,9 @@ public class GenericObjectDecryptor<R, D> extends AbstractObjectDecryptor<R, D>
 	 *             is thrown if initialization of the cipher object fails.
 	 * @throws UnsupportedEncodingException
 	 *             is thrown if the named charset is not supported.
+	 * @throws IllegalArgumentException
+	 *             when the collection holds two different classes that a stream could not tell
+	 *             apart, as {@link FilteredDeserialization#allowing(Collection, long)} describes
 	 */
 	public GenericObjectDecryptor(final CryptModel<Cipher, String, D> model,
 		final Collection<Class<?>> allowedTypes)
@@ -122,6 +125,8 @@ public class GenericObjectDecryptor<R, D> extends AbstractObjectDecryptor<R, D>
 	{
 		super(model);
 		this.allowedTypes = List.copyOf(allowedTypes);
+		// the list is judged here, where it is given, and not when the first file is read
+		FilteredDeserialization.allowing(this.allowedTypes);
 	}
 
 	@Override

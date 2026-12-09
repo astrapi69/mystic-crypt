@@ -24,6 +24,7 @@
  */
 package io.github.astrapi69.mystic.crypt.gnupg;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
@@ -454,6 +456,48 @@ class GnuPgHomeTest
 		}
 	}
 
+	@Test
+	@DisplayName("Bouncy Castle still writes the canonical form of a string as the count of its characters and the bytes of its UTF-8 form, so a character above 0x7f makes the atom longer than it says")
+	void toCanonicalForm_ofAStringWithACharacterAbove0x7f_saysOneByteAndWritesTwo()
+	{
+		SExpression expression = SExpression.builder().addValue(new SExpression.QuotedString("é"))
+			.build();
+
+		assertArrayEquals(new byte[] { '(', '1', ':', (byte)0xC3, (byte)0xA9, ')' },
+			expression.toCanonicalForm());
+	}
+
+	@Test
+	@DisplayName("a key file whose salt gpg wrote as a string is still read once it is rewritten in canonical form")
+	void read_aKeyFileInCanonicalForm_whoseSaltGpgWroteAsAString() throws IOException
+	{
+		Path keys = Files.createDirectories(directory.resolve("salt-as-a-string"));
+		Files.write(keys.resolve("made-up.key"), keyFileWithItsSaltAsAString());
+		RSAPublicBCPGKey publicKey = new RSAPublicBCPGKey(BigInteger.valueOf(0xC5),
+			BigInteger.valueOf(0x10001));
+		assertEquals(SecretPart.HERE, SecretKeyFiles.in(keys).of(publicKey),
+			"precondition: the file is read as gpg wrote it");
+
+		assertEquals(1, writeEveryKeyFileInCanonicalForm(keys));
+
+		assertEquals(SecretPart.HERE, SecretKeyFiles.in(keys).of(publicKey));
+	}
+
+	/**
+	 * A key file as gpg-agent writes it, made up: a modulus of one byte and nothing secret. Its
+	 * salt is of the kind libgcrypt writes as a quoted string instead of hex, byte for byte: the
+	 * first byte is below 0x80 and every byte is one it takes for text, which a byte from 0xa1 on
+	 * is as well ({@code suitable_encoding} in its {@code sexp.c}); eight random bytes are of that
+	 * kind now and then. One byte of this salt is above 0x7f, and its last is a digit
+	 */
+	private static byte[] keyFileWithItsSaltAsAString()
+	{
+		String key = "Key: (protected-private-key (rsa (n #00C5#)(e #010001#)"
+			+ "(protected openpgp-s2k3-ocb-aes ((sha1 \"Aébcdef9\" \"25600000\")"
+			+ "#0102030405060708090A0B0C#)#AABBCC#)(protected-at \"20261209T151315\")))\n";
+		return key.getBytes(StandardCharsets.ISO_8859_1);
+	}
+
 	private static KeyGripCalculator keyGripCalculator() throws PGPException
 	{
 		return new KeyGripCalculator(
@@ -495,7 +539,7 @@ class GnuPgHomeTest
 				{
 					key = PGPSecretKeyParser.parse(in, 10).getKeyExpression();
 				}
-				byte[] canonical = key.toCanonicalForm();
+				byte[] canonical = canonicalFormOf(key);
 				String start = new String(canonical, 0, Math.min(canonical.length, 30),
 					StandardCharsets.ISO_8859_1);
 				assertTrue(
@@ -507,6 +551,44 @@ class GnuPgHomeTest
 			}
 		}
 		return rewritten;
+	}
+
+	/**
+	 * The canonical form of an S-expression, every atom byte for byte: a string as the bytes gpg
+	 * wrote, one for each character the parser made of them, under the count of those bytes.
+	 * {@link SExpression#toCanonicalForm()} writes a string longer than it says once it holds a
+	 * character above 0x7f, which the test above pins, and a file written that way is read as
+	 * something else or not at all
+	 */
+	private static byte[] canonicalFormOf(final SExpression expression)
+	{
+		ByteArrayOutputStream canonical = new ByteArrayOutputStream();
+		writeCanonicalForm(expression, canonical);
+		return canonical.toByteArray();
+	}
+
+	private static void writeCanonicalForm(final SExpression expression,
+		final ByteArrayOutputStream canonical)
+	{
+		canonical.write('(');
+		for (Object value : expression.getValues())
+		{
+			if (value instanceof SExpression nested)
+			{
+				writeCanonicalForm(nested, canonical);
+			}
+			else
+			{
+				byte[] atom = value instanceof byte[] bytes
+					? bytes
+					: value.toString().getBytes(StandardCharsets.ISO_8859_1);
+				canonical
+					.writeBytes(Integer.toString(atom.length).getBytes(StandardCharsets.US_ASCII));
+				canonical.write(':');
+				canonical.writeBytes(atom);
+			}
+		}
+		canonical.write(')');
 	}
 
 	static Stream<Arguments> revocationFilesThatRevokeNothing()

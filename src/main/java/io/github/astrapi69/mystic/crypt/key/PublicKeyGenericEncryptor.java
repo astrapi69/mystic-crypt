@@ -92,7 +92,8 @@ public class PublicKeyGenericEncryptor<T extends Serializable>
 	 * Encrypt the given object
 	 *
 	 * @param toEncrypt
-	 *            The object to encrypt
+	 *            The object to encrypt; null is taken as well, and
+	 *            {@link PrivateKeyGenericDecryptor#decrypt(byte[])} reads it back as null
 	 * @return The encrypted byte array from the given object to encrypt
 	 * @throws Exception
 	 *             is thrown if encryption fails
