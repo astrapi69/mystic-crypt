@@ -185,8 +185,11 @@ public final class ObfuscatorExtensions
 	 * @param obfuscated
 	 *            the obfuscated text
 	 * @return the disentangled string
+	 * @deprecated it inverts the rules through {@link #inverse(BiMap)}, which cannot invert a chain
+	 *             of rules (#295); use {@link #disentangle(BiMap, String)}, which handles chains.
+	 *             Scheduled for removal in 14.0
 	 */
-	@Deprecated
+	@Deprecated(since = "13.15", forRemoval = true)
 	public static String disentangleImproved(
 		final BiMap<Character, ObfuscationOperationRule<Character, Character>> rules,
 		final String obfuscated)
@@ -235,7 +238,15 @@ public final class ObfuscatorExtensions
 	 * @param rules
 	 *            the rules
 	 * @return the inversed BiMap
+	 * @throws IllegalArgumentException
+	 *             if the rules form a chain, a rule whose replacement is another rule's character:
+	 *             the inverted rules then collide on the value side (#295)
+	 * @deprecated it cannot invert a chain of rules (#295), and its only use was
+	 *             {@link #disentangleImproved(BiMap, String)}; use
+	 *             {@link #disentangle(BiMap, String)}, which inverts nothing and handles chains.
+	 *             Scheduled for removal in 14.0
 	 */
+	@Deprecated(since = "13.15", forRemoval = true)
 	public static BiMap<ObfuscationOperationRule<Character, Character>, Character> inverse(
 		final BiMap<Character, ObfuscationOperationRule<Character, Character>> rules)
 	{
