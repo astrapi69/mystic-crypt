@@ -38,18 +38,16 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
 
-import org.apache.commons.lang3.ArrayUtils;
-import org.apache.commons.lang3.SerializationUtils;
-
 import io.github.astrapi69.crypt.api.ByteArrayEncryptor;
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairWithModeAndPaddingAlgorithm;
 import io.github.astrapi69.crypt.data.factory.CipherFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
-import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
 import io.github.astrapi69.mystic.crypt.core.AbstractEncryptor;
+import io.github.astrapi69.mystic.crypt.envelope.EnvelopeCipher;
+import io.github.astrapi69.mystic.crypt.envelope.KeyEnvelope;
 import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 
 /**
@@ -131,34 +129,37 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 	}
 
 	/**
-	 * {@inheritDoc}
+	 * Encrypts the given bytes in the envelope of version 1 ({@code KeyEnvelope}, #343): a fresh
+	 * nonce for an AEAD cipher, the content encrypted with the content key, the content key
+	 * encrypted with the public key, behind a header that names the cipher and is the additional
+	 * authenticated data of an AEAD cipher. Releases before 14.0 wrote a Java-serialized envelope
+	 * instead and cannot read this one; {@link PrivateKeyDecryptor} reads both.
+	 *
+	 * @param toEncrypt
+	 *            the bytes to encrypt
+	 * @return the envelope
+	 * @throws IllegalArgumentException
+	 *             if the content cipher is none of AES/GCM/NoPadding, ChaCha20-Poly1305 and AES,
+	 *             the ciphers the envelope can name
+	 * @throws Exception
+	 *             if the content or the content key cannot be encrypted
 	 */
 	@Override
 	public byte[] encrypt(final byte[] toEncrypt) throws Exception
 	{
-		final SecretKey symmetricKey = symmetricKeyModel.getKey();
-		final String symmetricAlgorithm = symmetricKeyModel.getAlgorithm().getAlgorithm();
-		byte[] symmetricKeyEncryptedBytes;
-		if (needsRandomNonce(symmetricAlgorithm))
+		final SecretKey contentKey = symmetricKeyModel.getKey();
+		final EnvelopeCipher contentCipher = EnvelopeCipher
+			.ofTransformation(symmetricKeyModel.getAlgorithm().getAlgorithm());
+		final byte[] nonce = SecretRandom.bytes(contentCipher.nonceLength());
+		final byte[] encryptedKey = getModel().getCipher().doFinal(contentKey.getEncoded());
+		final byte[] header = KeyEnvelope.header(contentCipher, encryptedKey, nonce);
+		final Cipher cipher = newContentCipher(contentKey, contentCipher, nonce,
+			symmetricKeyModel.getOperationMode());
+		if (contentCipher.authenticated())
 		{
-			// a fresh nonce must be generated for every encryption with this transformation
-			final byte[] iv = SecretRandom.bytes(NONCE_LENGTH);
-			Cipher symmetricKeyCipher = newSymmetricCipher(symmetricKey, symmetricAlgorithm, iv,
-				symmetricKeyModel.getOperationMode());
-			symmetricKeyEncryptedBytes = ArrayUtils.addAll(iv,
-				symmetricKeyCipher.doFinal(toEncrypt));
+			cipher.updateAAD(header);
 		}
-		else
-		{
-			Cipher symmetricKeyCipher = newSymmetricCipher(symmetricKey, symmetricAlgorithm, null,
-				symmetricKeyModel.getOperationMode());
-			symmetricKeyEncryptedBytes = symmetricKeyCipher.doFinal(toEncrypt);
-		}
-		byte[] encryptedKey = getModel().getCipher().doFinal(symmetricKey.getEncoded());
-		AesRsaCryptModel cryptData = AesRsaCryptModel.builder().encryptedKey(encryptedKey)
-			.symmetricKeyEncryptedObject(symmetricKeyEncryptedBytes).build();
-		byte[] encryptedCryptData = SerializationUtils.serialize(cryptData);
-		return encryptedCryptData;
+		return KeyEnvelope.write(header, cipher.doFinal(toEncrypt));
 	}
 
 	/**
@@ -189,68 +190,20 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 		return cipher;
 	}
 
-	private Cipher newSymmetricCipher(final SecretKey key, final String algorithm, final byte[] iv,
-		final int operationMode) throws NoSuchPaddingException, NoSuchAlgorithmException,
-		InvalidKeyException, InvalidAlgorithmParameterException
+	private static Cipher newContentCipher(final SecretKey key, final EnvelopeCipher contentCipher,
+		final byte[] nonce, final int operationMode) throws NoSuchPaddingException,
+		NoSuchAlgorithmException, InvalidKeyException, InvalidAlgorithmParameterException
 	{
-		final Cipher cipher = Cipher.getInstance(algorithm);
-		if (isGcmTransformation(algorithm))
+		final Cipher cipher = Cipher.getInstance(contentCipher.transformation());
+		switch (contentCipher)
 		{
-			cipher.init(operationMode, key, new GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv));
-		}
-		else if (isChaCha20Poly1305Transformation(algorithm))
-		{
-			cipher.init(operationMode, key, new IvParameterSpec(iv));
-		}
-		else
-		{
-			cipher.init(operationMode, key);
+			case AES_GCM -> cipher.init(operationMode, key,
+				new GCMParameterSpec(GCM_TAG_LENGTH_BITS, nonce));
+			case CHACHA20_POLY1305 -> cipher.init(operationMode, key, new IvParameterSpec(nonce));
+			case AES -> cipher.init(operationMode, key);
 		}
 		return cipher;
 	}
-
-	/**
-	 * Checks if the given transformation is the GCM transformation used as the default.
-	 *
-	 * @param algorithm
-	 *            the transformation to check
-	 * @return true if it is the GCM transformation
-	 */
-	private static boolean isGcmTransformation(final String algorithm)
-	{
-		return MysticSymmetricAlgorithm.AES_GCM_NO_PADDING.getAlgorithm().equals(algorithm);
-	}
-
-	/**
-	 * Checks if the given transformation is the ChaCha20-Poly1305 transformation.
-	 *
-	 * @param algorithm
-	 *            the transformation to check
-	 * @return true if it is the ChaCha20-Poly1305 transformation
-	 */
-	private static boolean isChaCha20Poly1305Transformation(final String algorithm)
-	{
-		return MysticSymmetricAlgorithm.CHACHA20_POLY1305.getAlgorithm().equals(algorithm);
-	}
-
-	/**
-	 * Checks if the given transformation requires a fresh random nonce/IV to be generated for every
-	 * encryption and prepended to the ciphertext.
-	 *
-	 * @param algorithm
-	 *            the transformation to check
-	 * @return true if a fresh nonce is required
-	 */
-	private static boolean needsRandomNonce(final String algorithm)
-	{
-		return isGcmTransformation(algorithm) || isChaCha20Poly1305Transformation(algorithm);
-	}
-
-	/**
-	 * The length in bytes of a nonce/initialization vector (96-bit, shared by GCM per NIST SP
-	 * 800-38D and by ChaCha20-Poly1305 per RFC 8439).
-	 */
-	private static final int NONCE_LENGTH = 12;
 
 	/** The length in bits of the GCM authentication tag. */
 	private static final int GCM_TAG_LENGTH_BITS = 128;

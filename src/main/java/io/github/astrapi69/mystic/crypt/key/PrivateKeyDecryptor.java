@@ -26,6 +26,7 @@ package io.github.astrapi69.mystic.crypt.key;
 
 import java.io.ObjectInputFilter;
 import java.io.UnsupportedEncodingException;
+import java.security.GeneralSecurityException;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
@@ -52,6 +53,7 @@ import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
 import io.github.astrapi69.mystic.crypt.core.AbstractDecryptor;
+import io.github.astrapi69.mystic.crypt.envelope.KeyEnvelope;
 import io.github.astrapi69.mystic.crypt.io.FilteredDeserialization;
 
 /**
@@ -64,8 +66,9 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 {
 
 	/**
-	 * The types the hybrid envelope holds: the model and its two byte arrays. The envelope comes
-	 * from whoever wrote the bytes, so nothing else is built while it is read
+	 * The types the legacy hybrid envelope of the releases before 14.0 holds: the model and its two
+	 * byte arrays. The envelope comes from whoever wrote the bytes, so nothing else is built while
+	 * it is read
 	 */
 	static final ObjectInputFilter ENVELOPE = FilteredDeserialization
 		.allowing(List.of(AesRsaCryptModel.class, byte[].class));
@@ -175,10 +178,62 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	}
 
 	/**
-	 * {@inheritDoc}
+	 * Decrypts an envelope that {@link PublicKeyEncryptor} wrote: the binary envelope of version 1
+	 * that it writes since 14.0 (#343), recognized by its magic, or the Java-serialized envelope of
+	 * the releases before, read through the allow-list {@link #ENVELOPE}. Either way the content
+	 * cipher is the one this decryptor was created with; a binary envelope that names another is
+	 * refused before anything is decrypted.
+	 *
+	 * @param encrypted
+	 *            the envelope
+	 * @return the decrypted bytes
+	 * @throws IllegalArgumentException
+	 *             if the binary envelope is damaged, truncated, of a newer version or of another
+	 *             content cipher, with a message that says which
+	 * @throws Exception
+	 *             if the content key or the content cannot be decrypted, an
+	 *             {@link javax.crypto.AEADBadTagException} among them when an authenticated content
+	 *             or header was changed
 	 */
 	@Override
 	public byte[] decrypt(final byte[] encrypted) throws Exception
+	{
+		if (KeyEnvelope.startsWithMagic(encrypted))
+		{
+			return decryptEnvelope(KeyEnvelope.read(encrypted));
+		}
+		return decryptLegacyEnvelope(encrypted);
+	}
+
+	private byte[] decryptEnvelope(final KeyEnvelope envelope) throws GeneralSecurityException
+	{
+		String configured = symmetricAlgorithm.getAlgorithm();
+		if (!envelope.cipher().transformation().equals(configured))
+		{
+			throw new IllegalArgumentException(
+				"the key envelope was written with " + envelope.cipher().transformation()
+					+ ", but this decryptor is set to " + configured);
+		}
+		byte[] contentKey = getModel().getCipher().doFinal(envelope.encryptedKey());
+		byte[] nonce = envelope.cipher().nonceLength() == 0 ? null : envelope.nonce();
+		Cipher cipher = newSymmetricCipher(contentKey, configured, nonce, Cipher.DECRYPT_MODE);
+		if (envelope.cipher().authenticated())
+		{
+			cipher.updateAAD(envelope.header());
+		}
+		return cipher.doFinal(envelope.ciphertext());
+	}
+
+	/**
+	 * Decrypts the Java-serialized envelope of the releases before 14.0
+	 *
+	 * @param encrypted
+	 *            the serialized envelope
+	 * @return the decrypted bytes
+	 * @throws Exception
+	 *             if the envelope holds a type outside {@link #ENVELOPE} or cannot be decrypted
+	 */
+	private byte[] decryptLegacyEnvelope(final byte[] encrypted) throws Exception
 	{
 		AesRsaCryptModel cryptData = FilteredDeserialization.deserialize(encrypted,
 			AesRsaCryptModel.class, ENVELOPE);

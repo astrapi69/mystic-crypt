@@ -41,10 +41,9 @@ import org.junit.jupiter.api.Test;
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PublicKeyReader;
-import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.file.search.PathFinder;
-import io.github.astrapi69.mystic.crypt.io.FilteredDeserialization;
+import io.github.astrapi69.mystic.crypt.envelope.KeyEnvelope;
 import io.github.astrapi69.random.object.RandomStringFactory;
 
 /**
@@ -177,10 +176,13 @@ public class PublicKeyEncryptorTest
 			"the same plaintext must not encrypt to the same ciphertext");
 	}
 
-	private static byte[] symmetricPartOf(final byte[] envelope) throws Exception
+	private static byte[] symmetricPartOf(final byte[] envelope)
 	{
-		return FilteredDeserialization
-			.deserialize(envelope, AesRsaCryptModel.class, PrivateKeyDecryptor.ENVELOPE)
-			.getSymmetricKeyEncryptedObject();
+		KeyEnvelope read = KeyEnvelope.read(envelope);
+		byte[] symmetricPart = Arrays.copyOf(read.nonce(),
+			read.nonce().length + read.ciphertext().length);
+		System.arraycopy(read.ciphertext(), 0, symmetricPart, read.nonce().length,
+			read.ciphertext().length);
+		return symmetricPart;
 	}
 }
