@@ -71,7 +71,8 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 	 * @param model
 	 *            The crypt model
 	 * @param symmetricKeyModel
-	 *            The symmetric key model
+	 *            The symmetric key model, of which the content key and the content cipher are read
+	 *            and the operation mode is not
 	 *
 	 * @throws InvalidAlgorithmParameterException
 	 *             is thrown if initialization of the cipher object fails.
@@ -141,7 +142,9 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 	 * {@link #PublicKeyEncryptor(PublicKey)} draws a new content key for each encryptor; a caller
 	 * who encrypts more than that under one key uses a new encryptor with a new content key. The
 	 * encoded copy of the content key that {@link SecretKey#getEncoded()} hands out is overwritten
-	 * once it is encrypted; the key of the model itself is the caller's.
+	 * once it is encrypted; the key of the model itself is the caller's. The operation mode of the
+	 * symmetric key model is not read: the content is always encrypted, whatever mode the model
+	 * names or whether it names one at all.
 	 * <p>
 	 * The content cipher is one of the two the envelope can name, AES/GCM/NoPadding and
 	 * ChaCha20-Poly1305, compared without regard to case. The key transport follows the
@@ -175,8 +178,7 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 				.doFinal(copies.hold(contentKey.getEncoded()));
 		}
 		final byte[] header = KeyEnvelope.header(transport, contentCipher, encryptedKey, nonce);
-		final Cipher cipher = contentCipher.newCipher(symmetricKeyModel.getOperationMode(),
-			contentKey, nonce);
+		final Cipher cipher = contentCipher.newCipher(Cipher.ENCRYPT_MODE, contentKey, nonce);
 		cipher.updateAAD(header);
 		return KeyEnvelope.write(header, cipher.doFinal(toEncrypt));
 	}

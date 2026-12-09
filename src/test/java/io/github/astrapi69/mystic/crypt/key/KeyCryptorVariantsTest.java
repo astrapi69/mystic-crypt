@@ -31,13 +31,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
-import java.security.InvalidParameterException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.Arrays;
 import java.util.stream.Stream;
 
-import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 
@@ -137,11 +135,8 @@ public class KeyCryptorVariantsTest
 	 *            the operation mode the content key model names
 	 * @param symmetricAlgorithm
 	 *            the content cipher
-	 * @param expectedException
-	 *            what the encryptor throws for it
 	 */
-	record OperationModeCase(String description, int operationMode, Algorithm symmetricAlgorithm,
-		Class<? extends Exception> expectedException) {
+	record OperationModeCase(String description, int operationMode, Algorithm symmetricAlgorithm) {
 		@Override
 		public String toString()
 		{
@@ -153,23 +148,23 @@ public class KeyCryptorVariantsTest
 	{
 		return Stream.of(
 			new OperationModeCase("no operation mode set (0), AES/GCM", 0,
-				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING, InvalidParameterException.class),
+				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING),
 			new OperationModeCase("DECRYPT_MODE, AES/GCM", Cipher.DECRYPT_MODE,
-				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING, AEADBadTagException.class),
+				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING),
 			new OperationModeCase("DECRYPT_MODE, ChaCha20-Poly1305", Cipher.DECRYPT_MODE,
-				MysticSymmetricAlgorithm.CHACHA20_POLY1305, AEADBadTagException.class),
+				MysticSymmetricAlgorithm.CHACHA20_POLY1305),
 			new OperationModeCase("WRAP_MODE, AES/GCM", Cipher.WRAP_MODE,
-				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING, IllegalStateException.class),
+				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING),
 			new OperationModeCase("UNWRAP_MODE, ChaCha20-Poly1305", Cipher.UNWRAP_MODE,
-				MysticSymmetricAlgorithm.CHACHA20_POLY1305, IllegalStateException.class),
+				MysticSymmetricAlgorithm.CHACHA20_POLY1305),
 			new OperationModeCase("one past UNWRAP_MODE (5), AES/GCM", Cipher.UNWRAP_MODE + 1,
-				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING, InvalidParameterException.class));
+				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING));
 	}
 
 	/**
-	 * Pins what {@link PublicKeyEncryptor#encrypt(byte[])} does today with a content key model
-	 * whose operation mode is not {@link Cipher#ENCRYPT_MODE}: it initializes the content cipher
-	 * with that mode and fails, although it only ever encrypts
+	 * Test method for {@link PublicKeyEncryptor#encrypt(byte[])} with a content key model whose
+	 * operation mode is not {@link Cipher#ENCRYPT_MODE}: the encryptor only ever encrypts, so it
+	 * does not read the mode, and the envelope decrypts to the plain text
 	 *
 	 * @param testCase
 	 *            the test case
@@ -178,14 +173,19 @@ public class KeyCryptorVariantsTest
 	 */
 	@ParameterizedTest
 	@MethodSource("operationModeCases")
-	public void encrypt_failsWhenTheContentKeyModelNamesAnotherOperationMode(
+	public void encryptAndDecrypt_roundTripWhateverOperationModeTheContentKeyModelNames(
 		final OperationModeCase testCase) throws Exception
 	{
 		PublicKeyEncryptor encryptor = new PublicKeyEncryptor(newPublicKeyModel(),
 			newSymmetricKeyModel(testCase.symmetricAlgorithm(), testCase.operationMode()));
+		PrivateKeyDecryptor decryptor = new PrivateKeyDecryptor(newPrivateKeyModel(),
+			testCase.symmetricAlgorithm());
 		byte[] plainBytes = PLAIN_TEXT.getBytes(StandardCharsets.UTF_8);
 
-		assertThrows(testCase.expectedException(), () -> encryptor.encrypt(plainBytes));
+		byte[] envelope = encryptor.encrypt(plainBytes);
+
+		assertFalse(Arrays.equals(plainBytes, envelope));
+		assertArrayEquals(plainBytes, decryptor.decrypt(envelope));
 	}
 
 	/**
