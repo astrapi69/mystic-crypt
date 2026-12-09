@@ -114,10 +114,78 @@ public class KeyCryptorVariantsTest
 	private static CryptModel<Cipher, SecretKey, String> newSymmetricKeyModel(
 		final Algorithm symmetricAlgorithm) throws Exception
 	{
+		return newSymmetricKeyModel(symmetricAlgorithm, Cipher.ENCRYPT_MODE);
+	}
+
+	private static CryptModel<Cipher, SecretKey, String> newSymmetricKeyModel(
+		final Algorithm symmetricAlgorithm, final int operationMode) throws Exception
+	{
 		SecretKey symmetricKey = SecretKeyFactoryExtensions
 			.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 256);
 		return CryptModel.<Cipher, SecretKey, String> builder().key(symmetricKey)
-			.algorithm(symmetricAlgorithm).operationMode(Cipher.ENCRYPT_MODE).build();
+			.algorithm(symmetricAlgorithm).operationMode(operationMode).build();
+	}
+
+	/**
+	 * A content key model whose operation mode is not {@link Cipher#ENCRYPT_MODE}
+	 *
+	 * @param description
+	 *            the human readable description of the scenario
+	 * @param operationMode
+	 *            the operation mode the content key model names
+	 * @param symmetricAlgorithm
+	 *            the content cipher
+	 */
+	record OperationModeCase(String description, int operationMode, Algorithm symmetricAlgorithm) {
+		@Override
+		public String toString()
+		{
+			return description;
+		}
+	}
+
+	static Stream<OperationModeCase> operationModeCases()
+	{
+		return Stream.of(
+			new OperationModeCase("no operation mode set (0), AES/GCM", 0,
+				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING),
+			new OperationModeCase("DECRYPT_MODE, AES/GCM", Cipher.DECRYPT_MODE,
+				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING),
+			new OperationModeCase("DECRYPT_MODE, ChaCha20-Poly1305", Cipher.DECRYPT_MODE,
+				MysticSymmetricAlgorithm.CHACHA20_POLY1305),
+			new OperationModeCase("WRAP_MODE, AES/GCM", Cipher.WRAP_MODE,
+				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING),
+			new OperationModeCase("UNWRAP_MODE, ChaCha20-Poly1305", Cipher.UNWRAP_MODE,
+				MysticSymmetricAlgorithm.CHACHA20_POLY1305),
+			new OperationModeCase("one past UNWRAP_MODE (5), AES/GCM", Cipher.UNWRAP_MODE + 1,
+				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING));
+	}
+
+	/**
+	 * Test method for {@link PublicKeyEncryptor#encrypt(byte[])} with a content key model whose
+	 * operation mode is not {@link Cipher#ENCRYPT_MODE}: the encryptor only ever encrypts, so it
+	 * does not read the mode, and the envelope decrypts to the plain text
+	 *
+	 * @param testCase
+	 *            the test case
+	 * @throws Exception
+	 *             is thrown if an error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("operationModeCases")
+	public void encryptAndDecrypt_roundTripWhateverOperationModeTheContentKeyModelNames(
+		final OperationModeCase testCase) throws Exception
+	{
+		PublicKeyEncryptor encryptor = new PublicKeyEncryptor(newPublicKeyModel(),
+			newSymmetricKeyModel(testCase.symmetricAlgorithm(), testCase.operationMode()));
+		PrivateKeyDecryptor decryptor = new PrivateKeyDecryptor(newPrivateKeyModel(),
+			testCase.symmetricAlgorithm());
+		byte[] plainBytes = PLAIN_TEXT.getBytes(StandardCharsets.UTF_8);
+
+		byte[] envelope = encryptor.encrypt(plainBytes);
+
+		assertFalse(Arrays.equals(plainBytes, envelope));
+		assertArrayEquals(plainBytes, decryptor.decrypt(envelope));
 	}
 
 	/**
