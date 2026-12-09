@@ -53,8 +53,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
-import io.github.astrapi69.crypt.api.algorithm.key.KeyPairWithModeAndPaddingAlgorithm;
-import io.github.astrapi69.crypt.data.factory.CipherFactory;
 import io.github.astrapi69.crypt.data.factory.KeyPairFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.PrivateKeyExtensions;
@@ -62,6 +60,7 @@ import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
 import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.file.search.PathFinder;
+import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
 import io.github.astrapi69.random.object.RandomStringFactory;
 
 /**
@@ -97,14 +96,15 @@ public class PrivateKeyDecryptorTest
 				CryptModel<Cipher, PublicKey, byte[]> encryptModel = CryptModel
 					.<Cipher, PublicKey, byte[]> builder().key(publicKey).build();
 				SecretKey symmetricKey = SecretKeyFactoryExtensions
-					.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128);
+					.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 256);
 				CryptModel<Cipher, SecretKey, String> symmetricKeyModel = CryptModel
 					.<Cipher, SecretKey, String> builder().key(symmetricKey)
-					.algorithm(AesAlgorithm.AES).operationMode(Cipher.ENCRYPT_MODE).build();
+					.algorithm(MysticSymmetricAlgorithm.CHACHA20_POLY1305)
+					.operationMode(Cipher.ENCRYPT_MODE).build();
 				return new PublicKeyEncryptor(encryptModel, symmetricKeyModel);
 			}, privateKey -> new PrivateKeyDecryptor(
 				CryptModel.<Cipher, PrivateKey, byte[]> builder().key(privateKey).build(),
-				AesAlgorithm.AES)));
+				MysticSymmetricAlgorithm.CHACHA20_POLY1305)));
 	}
 
 	/**
@@ -268,19 +268,14 @@ public class PrivateKeyDecryptorTest
 	private static final byte[] PAYLOAD = "payload".getBytes(StandardCharsets.UTF_8);
 
 	/**
-	 * An envelope the way the releases before 14.0 wrote it: a fresh content key encrypted by the
-	 * given public key with the transport they used, beside the given content. Built here so that
-	 * the tests of the legacy path do not depend on what {@link PublicKeyEncryptor} writes today
+	 * An envelope the way the releases before 14.0 wrote it ({@link LegacyEnvelopes}): a fresh
+	 * content key encrypted by the given public key, beside the given content
 	 */
 	private static AesRsaCryptModel legacyEnvelope(final PublicKey publicKey, final byte[] content)
 		throws Exception
 	{
-		Cipher keyCipher = CipherFactory.newCipher(
-			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm());
-		keyCipher.init(Cipher.ENCRYPT_MODE, publicKey);
-		byte[] encryptedKey = keyCipher.doFinal(SecretKeyFactoryExtensions
-			.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128).getEncoded());
-		return new AesRsaCryptModel(encryptedKey, content);
+		return LegacyEnvelopes.of(publicKey,
+			SecretKeyFactoryExtensions.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128), content);
 	}
 
 	/**

@@ -24,48 +24,47 @@
  */
 package io.github.astrapi69.mystic.crypt.envelope;
 
+import java.security.GeneralSecurityException;
+import java.security.spec.AlgorithmParameterSpec;
 import java.util.Arrays;
+import java.util.Optional;
 import java.util.stream.Collectors;
+
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.IvParameterSpec;
 
 /**
  * The ciphers of the content that a {@link KeyEnvelope} can name, each with the number the envelope
  * stores for it. The numbers are part of the persisted format: a number is never reused for another
- * cipher.
+ * cipher. Both are authenticated ciphers, so the header of the envelope is the additional
+ * authenticated data of every content; the bare {@code AES} of the releases before 14.0, which a
+ * provider completes with ECB, has no number (decided by the maintainer on 2026-12-09, #343).
  */
 public enum EnvelopeCipher
 {
 
 	/** AES in Galois/Counter Mode, the default of the hybrid encryption since 11.0.0 */
-	AES_GCM(1, "AES/GCM/NoPadding", 12, true),
+	AES_GCM(1, "AES/GCM/NoPadding"),
 
 	/** ChaCha20 with the Poly1305 authenticator, RFC 8439 */
-	CHACHA20_POLY1305(2, "ChaCha20-Poly1305", 12, true),
+	CHACHA20_POLY1305(2, "ChaCha20-Poly1305");
 
-	/**
-	 * The transformation {@code "AES"}, which the provider completes with its default mode and
-	 * padding, {@code AES/ECB/PKCS5Padding} in the JDK's SunJCE provider: no nonce, no
-	 * authentication, and the header of the envelope is not authenticated either. It is the content
-	 * cipher of the hybrid encryption up to 9, kept so that a caller who still names it gets an
-	 * envelope instead of a refusal. The envelope names it by the bare transformation only, so a
-	 * caller who spells out {@code AES/ECB/PKCS5Padding} is refused
-	 */
-	AES(3, "AES", 0, false);
+	/** The length of the nonce both ciphers take, in bytes: 96 bits */
+	private static final int NONCE_LENGTH = 12;
+
+	/** The length of the GCM authentication tag, in bits */
+	private static final int GCM_TAG_LENGTH_BITS = 128;
 
 	private final int id;
 
 	private final String transformation;
 
-	private final int nonceLength;
-
-	private final boolean authenticated;
-
-	EnvelopeCipher(final int id, final String transformation, final int nonceLength,
-		final boolean authenticated)
+	EnvelopeCipher(final int id, final String transformation)
 	{
 		this.id = id;
 		this.transformation = transformation;
-		this.nonceLength = nonceLength;
-		this.authenticated = authenticated;
 	}
 
 	/**
@@ -79,7 +78,7 @@ public enum EnvelopeCipher
 	}
 
 	/**
-	 * The transformation {@link javax.crypto.Cipher#getInstance(String)} takes for this cipher
+	 * The transformation {@link Cipher#getInstance(String)} takes for this cipher
 	 *
 	 * @return the transformation
 	 */
@@ -89,40 +88,72 @@ public enum EnvelopeCipher
 	}
 
 	/**
-	 * The length of the nonce this cipher takes, 0 for a cipher without one
+	 * The length of the nonce this cipher takes
 	 *
-	 * @return the length in bytes
+	 * @return the length in bytes, 12 for both ciphers
 	 */
 	public int nonceLength()
 	{
-		return nonceLength;
+		return NONCE_LENGTH;
 	}
 
 	/**
-	 * Whether this cipher authenticates the content and the additional data, so that the header of
-	 * the envelope is authenticated with it
+	 * A cipher of this transformation, initialized with the given key and nonce
 	 *
-	 * @return true for an AEAD cipher
+	 * @param mode
+	 *            {@link Cipher#ENCRYPT_MODE} or {@link Cipher#DECRYPT_MODE}
+	 * @param key
+	 *            the content key
+	 * @param nonce
+	 *            the nonce, {@link #nonceLength()} bytes
+	 * @return the initialized cipher
+	 * @throws GeneralSecurityException
+	 *             if no provider offers the transformation or the key does not fit it
 	 */
-	public boolean authenticated()
+	public Cipher newCipher(final int mode, final SecretKey key, final byte[] nonce)
+		throws GeneralSecurityException
 	{
-		return authenticated;
+		Cipher cipher = Cipher.getInstance(transformation);
+		cipher.init(mode, key, parameters(nonce));
+		return cipher;
+	}
+
+	private AlgorithmParameterSpec parameters(final byte[] nonce)
+	{
+		return switch (this)
+		{
+			case AES_GCM -> new GCMParameterSpec(GCM_TAG_LENGTH_BITS, nonce);
+			case CHACHA20_POLY1305 -> new IvParameterSpec(nonce);
+		};
 	}
 
 	/**
 	 * The cipher of the given transformation, compared without regard to case as
-	 * {@link javax.crypto.Cipher#getInstance(String)} compares it
+	 * {@link Cipher#getInstance(String)} compares it
 	 *
 	 * @param transformation
-	 *            the transformation as {@link javax.crypto.Cipher#getInstance(String)} takes it
+	 *            the transformation as {@link Cipher#getInstance(String)} takes it
+	 * @return the cipher, or empty if the envelope cannot name the transformation
+	 */
+	public static Optional<EnvelopeCipher> find(final String transformation)
+	{
+		return Arrays.stream(values())
+			.filter(cipher -> cipher.transformation.equalsIgnoreCase(transformation)).findFirst();
+	}
+
+	/**
+	 * The cipher of the given transformation, compared without regard to case as
+	 * {@link Cipher#getInstance(String)} compares it
+	 *
+	 * @param transformation
+	 *            the transformation as {@link Cipher#getInstance(String)} takes it
 	 * @return the cipher
 	 * @throws IllegalArgumentException
 	 *             if the envelope cannot name the transformation
 	 */
 	public static EnvelopeCipher ofTransformation(final String transformation)
 	{
-		return Arrays.stream(values())
-			.filter(cipher -> cipher.transformation.equalsIgnoreCase(transformation)).findFirst()
+		return find(transformation)
 			.orElseThrow(() -> new IllegalArgumentException("the key envelope cannot name "
 				+ transformation + " as the cipher of its content; it names " + names()));
 	}

@@ -26,9 +26,13 @@
  * This package holds the binary envelope that
  * {@link io.github.astrapi69.mystic.crypt.key.PublicKeyEncryptor} writes around a hybrid ciphertext
  * since 14.0 and {@link io.github.astrapi69.mystic.crypt.key.PrivateKeyDecryptor} reads back:
- * {@link io.github.astrapi69.mystic.crypt.envelope.KeyEnvelope} and the ciphers it can name,
- * {@link io.github.astrapi69.mystic.crypt.envelope.EnvelopeCipher}. The module does not export this
- * package, so its layout can change without a change of the API; the layout itself is a persisted
- * format and changes only with a new envelope version.
+ * {@link io.github.astrapi69.mystic.crypt.envelope.KeyEnvelope}, the key transports it can name,
+ * {@link io.github.astrapi69.mystic.crypt.envelope.KeyTransport}, and the ciphers of its content,
+ * {@link io.github.astrapi69.mystic.crypt.envelope.EnvelopeCipher}.
+ * <p>
+ * The module does not export this package. That holds on the module path only: on the class path
+ * every public type here can be reached, and none of them is API, so their names and signatures can
+ * change in any release. The layout of the envelope is a different matter: it is a persisted
+ * format, and it changes only with a new envelope version.
  */
 package io.github.astrapi69.mystic.crypt.envelope;

@@ -35,8 +35,6 @@ import java.util.Objects;
 import javax.crypto.Cipher;
 import javax.crypto.NoSuchPaddingException;
 import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.IvParameterSpec;
 
 import io.github.astrapi69.crypt.api.ByteArrayEncryptor;
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
@@ -48,6 +46,8 @@ import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
 import io.github.astrapi69.mystic.crypt.core.AbstractEncryptor;
 import io.github.astrapi69.mystic.crypt.envelope.EnvelopeCipher;
 import io.github.astrapi69.mystic.crypt.envelope.KeyEnvelope;
+import io.github.astrapi69.mystic.crypt.envelope.KeyTransport;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 
 /**
@@ -130,46 +130,69 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 
 	/**
 	 * Encrypts the given bytes in the envelope of version 1 ({@code KeyEnvelope}, #343): a fresh
-	 * nonce for an AEAD cipher, the content encrypted with the content key, the content key
-	 * encrypted with the public key, behind a header that names the cipher and is the additional
-	 * authenticated data of an AEAD cipher. Releases before 14.0 wrote a Java-serialized envelope
+	 * nonce, the content encrypted with the content key, the content key encrypted with the public
+	 * key, behind a header that names the key transport and the cipher and is the additional
+	 * authenticated data of the content. Releases before 14.0 wrote a Java-serialized envelope
 	 * instead and cannot read this one; {@link PrivateKeyDecryptor} reads both.
 	 * <p>
 	 * The content key is the one of the symmetric key model, so one encryptor uses the same key for
 	 * every call, each with a fresh random nonce of 96 bits. NIST SP 800-38D, section 8.3, allows
 	 * 2^32 encryptions with random nonces under one AES-GCM key.
 	 * {@link #PublicKeyEncryptor(PublicKey)} draws a new content key for each encryptor; a caller
-	 * who encrypts more than that under one key uses a new encryptor with a new content key.
+	 * who encrypts more than that under one key uses a new encryptor with a new content key. The
+	 * encoded copy of the content key is overwritten once it is encrypted.
 	 * <p>
-	 * The content cipher is one of the three the envelope can name, AES/GCM/NoPadding,
-	 * ChaCha20-Poly1305 and AES, compared without regard to case. Any other, AES/ECB/PKCS5Padding
-	 * spelled out among them, is refused before anything is encrypted.
+	 * The content cipher is one of the two the envelope can name, AES/GCM/NoPadding and
+	 * ChaCha20-Poly1305, compared without regard to case. The key transport follows the
+	 * transformation of the model: RSA-OAEP with SHA-1 and MGF1 over SHA-1 for
+	 * RSA/ECB/OAEPWithSHA1AndMGF1Padding, the default, and RSA-OAEP with SHA-256 and MGF1 over
+	 * SHA-256 for RSA/ECB/OAEPWithSHA256AndMGF1Padding, each spelled with or without the hyphen;
+	 * its parameters are set explicitly, whatever a provider makes of the name. Any other content
+	 * cipher, the bare AES among them, and any other transformation of the model,
+	 * RSA/ECB/PKCS1Padding among them, are refused before anything is encrypted.
 	 *
 	 * @param toEncrypt
 	 *            the bytes to encrypt
 	 * @return the envelope
 	 * @throws IllegalArgumentException
-	 *             if the content cipher is none of AES/GCM/NoPadding, ChaCha20-Poly1305 and AES,
-	 *             the ciphers the envelope can name
+	 *             if the content cipher or the key transport is none the envelope can name
 	 * @throws Exception
 	 *             if the content or the content key cannot be encrypted
 	 */
 	@Override
 	public byte[] encrypt(final byte[] toEncrypt) throws Exception
 	{
-		final SecretKey contentKey = symmetricKeyModel.getKey();
 		final EnvelopeCipher contentCipher = EnvelopeCipher
 			.ofTransformation(symmetricKeyModel.getAlgorithm().getAlgorithm());
+		final KeyTransport transport = keyTransport();
+		final SecretKey contentKey = symmetricKeyModel.getKey();
 		final byte[] nonce = SecretRandom.bytes(contentCipher.nonceLength());
-		final byte[] encryptedKey = getModel().getCipher().doFinal(contentKey.getEncoded());
-		final byte[] header = KeyEnvelope.header(contentCipher, encryptedKey, nonce);
-		final Cipher cipher = newContentCipher(contentKey, contentCipher, nonce,
-			symmetricKeyModel.getOperationMode());
-		if (contentCipher.authenticated())
+		final byte[] encryptedKey;
+		try (SecretCopies copies = SecretCopies.open())
 		{
-			cipher.updateAAD(header);
+			encryptedKey = transport.newCipher(Cipher.ENCRYPT_MODE, getModel().getKey())
+				.doFinal(copies.hold(contentKey.getEncoded()));
 		}
+		final byte[] header = KeyEnvelope.header(transport, contentCipher, encryptedKey, nonce);
+		final Cipher cipher = contentCipher.newCipher(symmetricKeyModel.getOperationMode(),
+			contentKey, nonce);
+		cipher.updateAAD(header);
 		return KeyEnvelope.write(header, cipher.doFinal(toEncrypt));
+	}
+
+	/**
+	 * The key transport the transformation of the model names
+	 *
+	 * @return the key transport
+	 * @throws IllegalArgumentException
+	 *             if the envelope cannot name the transformation as its key transport
+	 */
+	private KeyTransport keyTransport()
+	{
+		String transformation = getModel().getAlgorithm().getAlgorithm();
+		return KeyTransport.ofTransformation(transformation).orElseThrow(
+			() -> new IllegalArgumentException("the key envelope cannot name " + transformation
+				+ " as the transport of its content key; it names " + KeyTransport.names()));
 	}
 
 	/**
@@ -200,22 +223,5 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 		return cipher;
 	}
 
-	private static Cipher newContentCipher(final SecretKey key, final EnvelopeCipher contentCipher,
-		final byte[] nonce, final int operationMode) throws NoSuchPaddingException,
-		NoSuchAlgorithmException, InvalidKeyException, InvalidAlgorithmParameterException
-	{
-		final Cipher cipher = Cipher.getInstance(contentCipher.transformation());
-		switch (contentCipher)
-		{
-			case AES_GCM -> cipher.init(operationMode, key,
-				new GCMParameterSpec(GCM_TAG_LENGTH_BITS, nonce));
-			case CHACHA20_POLY1305 -> cipher.init(operationMode, key, new IvParameterSpec(nonce));
-			case AES -> cipher.init(operationMode, key);
-		}
-		return cipher;
-	}
-
-	/** The length in bits of the GCM authentication tag. */
-	private static final int GCM_TAG_LENGTH_BITS = 128;
 
 }

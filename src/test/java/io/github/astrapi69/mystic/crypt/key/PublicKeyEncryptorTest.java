@@ -43,6 +43,7 @@ import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PublicKeyReader;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.file.search.PathFinder;
+import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
 import io.github.astrapi69.mystic.crypt.envelope.KeyEnvelope;
 import io.github.astrapi69.random.object.RandomStringFactory;
 
@@ -108,7 +109,8 @@ public class PublicKeyEncryptorTest
 		symmetricKey = SecretKeyFactoryExtensions.newSecretKey(AesAlgorithm.AES.getAlgorithm(),
 			128);
 		symmetricKeyModel = CryptModel.<Cipher, SecretKey, String> builder().key(symmetricKey)
-			.algorithm(AesAlgorithm.AES).operationMode(Cipher.ENCRYPT_MODE).build();
+			.algorithm(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING)
+			.operationMode(Cipher.ENCRYPT_MODE).build();
 
 		encryptor = new PublicKeyEncryptor(encryptModel, symmetricKeyModel);
 		assertNotNull(encryptor);

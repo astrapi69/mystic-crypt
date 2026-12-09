@@ -48,11 +48,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
 import io.github.astrapi69.crypt.api.algorithm.Algorithm;
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairWithModeAndPaddingAlgorithm;
-import io.github.astrapi69.crypt.data.factory.CipherFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.PrivateKeyExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
-import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.file.search.PathFinder;
 import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
@@ -92,8 +90,7 @@ public class KeyCryptorVariantsTest
 			new SymmetricAlgorithmCase("AES/GCM/NoPadding",
 				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING),
 			new SymmetricAlgorithmCase("ChaCha20-Poly1305",
-				MysticSymmetricAlgorithm.CHACHA20_POLY1305),
-			new SymmetricAlgorithmCase("legacy bare AES", AesAlgorithm.AES));
+				MysticSymmetricAlgorithm.CHACHA20_POLY1305));
 	}
 
 	@BeforeEach
@@ -192,15 +189,10 @@ public class KeyCryptorVariantsTest
 	@Test
 	public void decrypt_rejectsASymmetricBlobThatIsTooShortForTheNonce() throws Exception
 	{
-		Cipher keyCipher = CipherFactory.newCipher(
-			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm());
-		keyCipher.init(Cipher.ENCRYPT_MODE, publicKey);
-		byte[] encryptedKey = keyCipher
-			.doFinal(newSymmetricKeyModel(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING).getKey()
-				.getEncoded());
 		PrivateKeyDecryptor decryptor = new PrivateKeyDecryptor(newPrivateKeyModel());
-		byte[] tooShort = SerializationUtils.serialize(AesRsaCryptModel.builder()
-			.encryptedKey(encryptedKey).symmetricKeyEncryptedObject(new byte[11]).build());
+		byte[] tooShort = SerializationUtils.serialize(LegacyEnvelopes.of(publicKey,
+			newSymmetricKeyModel(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING).getKey(),
+			new byte[11]));
 
 		assertThrows(IllegalArgumentException.class, () -> decryptor.decrypt(tooShort));
 	}
