@@ -24,7 +24,9 @@
  */
 package io.github.astrapi69.mystic.crypt.key;
 
+import java.io.ByteArrayInputStream;
 import java.io.ObjectInputFilter;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 import java.security.PrivateKey;
 import java.util.Collection;
@@ -138,7 +140,8 @@ public class PrivateKeyGenericDecryptor<T extends Serializable>
 	 *
 	 * @param encrypted
 	 *            The byte array to decrypt
-	 * @return The decrypted object
+	 * @return The decrypted object, or null when null was encrypted:
+	 *         {@link PublicKeyGenericEncryptor#encrypt(Serializable)} takes null as well
 	 * @throws Exception
 	 *             is thrown if decryption fails
 	 */
@@ -146,6 +149,10 @@ public class PrivateKeyGenericDecryptor<T extends Serializable>
 	public T decrypt(final byte[] encrypted) throws Exception
 	{
 		byte[] decrypt = this.decryptor.decrypt(encrypted);
-		return (T)FilteredDeserialization.deserialize(decrypt, Serializable.class, payloadFilter);
+		try (ObjectInputStream in = FilteredDeserialization.open(new ByteArrayInputStream(decrypt),
+			payloadFilter))
+		{
+			return (T)in.readObject();
+		}
 	}
 }

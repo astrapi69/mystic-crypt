@@ -62,7 +62,8 @@ public final class PublicKeyHexStringEncryptor
 	 * Encrypt the given {@link String} object
 	 *
 	 * @param string
-	 *            The {@link String} to encrypt
+	 *            The {@link String} to encrypt; null is taken as well, and
+	 *            {@link PrivateKeyHexStringDecryptor#decrypt(String)} reads it back as null
 	 * @return The encrypted {@link String}
 	 *
 	 * @throws Exception
