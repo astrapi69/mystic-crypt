@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.EOFException;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -512,6 +513,47 @@ class KeyEnvelopeTest
 
 		assertTrue(refused.getMessage().contains(damage.named()),
 			"the message names the damage (" + damage.named() + "): " + refused.getMessage());
+	}
+
+	/**
+	 * Bytes that are no binary envelope and do not start with both bytes of the stream magic
+	 * {@code AC ED}: one of the two alone does not send them to the Java deserialization
+	 */
+	static Stream<Arguments> withoutBothBytesOfTheStreamMagic()
+	{
+		return Stream.of(
+			Arguments.of("AC, then 00 and more",
+				new byte[] { (byte)0xAC, 0x00, 0x05, 0x73, 0x72, 0x00 }),
+			Arguments.of("00, then ED and more",
+				new byte[] { 0x00, (byte)0xED, 0x00, 0x05, 0x73, 0x72 }),
+			Arguments.of("AC alone", new byte[] { (byte)0xAC }),
+			Arguments.of("ED, then AC and more",
+				new byte[] { (byte)0xED, (byte)0xAC, 0x00, 0x05, 0x73, 0x72 }));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("withoutBothBytesOfTheStreamMagic")
+	@DisplayName("bytes without both bytes of the stream magic are read as the binary envelope, whose magic refuses them")
+	void decrypt_readsBytesWithoutBothStreamMagicBytes_asTheBinaryEnvelope(final String described,
+		final byte[] bytes) throws Exception
+	{
+		PrivateKeyDecryptor decryptor = decryptorFor(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING);
+
+		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> decryptor.decrypt(bytes));
+
+		assertTrue(refused.getMessage().contains("magic"),
+			"the binary envelope refuses them by its magic: " + refused.getMessage());
+	}
+
+	@Test
+	@DisplayName("the two bytes of the stream magic alone go to the legacy reader, whose stream ends there")
+	void decrypt_readsTheTwoStreamMagicBytesAlone_asALegacyEnvelope() throws Exception
+	{
+		PrivateKeyDecryptor decryptor = decryptorFor(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING);
+
+		assertThrows(EOFException.class,
+			() -> decryptor.decrypt(new byte[] { (byte)0xAC, (byte)0xED }));
 	}
 
 	static Stream<Arguments> otherCiphers()

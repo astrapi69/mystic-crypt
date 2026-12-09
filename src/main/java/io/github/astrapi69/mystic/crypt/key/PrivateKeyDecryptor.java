@@ -195,8 +195,9 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	 * is refused before anything is decrypted, so a caller who expects an authenticated cipher is
 	 * never handed content that was not authenticated. The legacy envelope names neither: its
 	 * content key is decrypted with the cipher of the model and its content with the configured
-	 * cipher, as every release before 14.0 read it. The decrypted content key is overwritten once
-	 * the content is decrypted.
+	 * cipher, as every release before 14.0 read it. The array that holds the decrypted content key
+	 * is overwritten once the content is decrypted; the copy the {@link SecretKeySpec} takes of it
+	 * for the cipher stays, since the JCA gives no way to destroy it.
 	 *
 	 * @param encrypted
 	 *            the envelope
@@ -209,10 +210,12 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	 *             transport, with a message that says which
 	 * @throws Exception
 	 *             if the content key or the content cannot be decrypted: a
-	 *             {@link javax.crypto.BadPaddingException} when the encrypted content key was
+	 *             {@link java.security.GeneralSecurityException} such as a
+	 *             {@link javax.crypto.BadPaddingException} or an
+	 *             {@link javax.crypto.IllegalBlockSizeException} when the encrypted content key was
 	 *             changed, an {@link javax.crypto.AEADBadTagException} when the content, its tag or
-	 *             the header was changed, an {@link java.io.IOException} when bytes that start with
-	 *             {@code AC ED} are no legacy envelope
+	 *             the rest of the header was changed, an {@link java.io.IOException} when bytes
+	 *             that start with {@code AC ED} are no legacy envelope
 	 */
 	@Override
 	public byte[] decrypt(final byte[] encrypted) throws Exception

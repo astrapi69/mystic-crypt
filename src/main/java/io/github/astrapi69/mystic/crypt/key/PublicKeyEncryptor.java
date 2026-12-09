@@ -140,7 +140,8 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 	 * 2^32 encryptions with random nonces under one AES-GCM key.
 	 * {@link #PublicKeyEncryptor(PublicKey)} draws a new content key for each encryptor; a caller
 	 * who encrypts more than that under one key uses a new encryptor with a new content key. The
-	 * encoded copy of the content key is overwritten once it is encrypted.
+	 * encoded copy of the content key that {@link SecretKey#getEncoded()} hands out is overwritten
+	 * once it is encrypted; the key of the model itself is the caller's.
 	 * <p>
 	 * The content cipher is one of the two the envelope can name, AES/GCM/NoPadding and
 	 * ChaCha20-Poly1305, compared without regard to case. The key transport follows the
