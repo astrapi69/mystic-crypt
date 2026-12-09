@@ -194,7 +194,10 @@ and SRP-6a password-authenticated key exchange, AES key wrap, PKCS#11/HSM provid
 `ObjectInputFilter`: `PrivateKeyGenericDecryptor` and `GenericObjectDecryptor` admit only the classes
 their caller names, `String` by default, and every stream is bounded in depth, references and size.
 Callers that decrypt other types pass them to the constructors that take a class collection. Since
-13.8; see the changelog for what that means when upgrading.
+13.8; see the changelog for what that means when upgrading. A class outside the list is refused by
+its name before a class loader is asked for it, since the stream binds each name to the listed class
+itself; the releases before that change, which the changelog names, let the JDK load such a class
+first and refused it afterwards.
 
 **Utilities** - text obfuscation with rule maps, `PrintableText` to show a text from outside (a user
 ID, a reason of a signature check) safely on one line, brute-force and wordlist processors for
