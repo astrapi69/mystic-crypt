@@ -134,6 +134,16 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 	 * encrypted with the public key, behind a header that names the cipher and is the additional
 	 * authenticated data of an AEAD cipher. Releases before 14.0 wrote a Java-serialized envelope
 	 * instead and cannot read this one; {@link PrivateKeyDecryptor} reads both.
+	 * <p>
+	 * The content key is the one of the symmetric key model, so one encryptor uses the same key for
+	 * every call, each with a fresh random nonce of 96 bits. NIST SP 800-38D, section 8.3, allows
+	 * 2^32 encryptions with random nonces under one AES-GCM key.
+	 * {@link #PublicKeyEncryptor(PublicKey)} draws a new content key for each encryptor; a caller
+	 * who encrypts more than that under one key uses a new encryptor with a new content key.
+	 * <p>
+	 * The content cipher is one of the three the envelope can name, AES/GCM/NoPadding,
+	 * ChaCha20-Poly1305 and AES, compared without regard to case. Any other, AES/ECB/PKCS5Padding
+	 * spelled out among them, is refused before anything is encrypted.
 	 *
 	 * @param toEncrypt
 	 *            the bytes to encrypt

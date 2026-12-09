@@ -26,6 +26,7 @@ package io.github.astrapi69.mystic.crypt.key;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,6 +36,7 @@ import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.interfaces.RSAPublicKey;
+import java.security.spec.AlgorithmParameterSpec;
 import java.util.Arrays;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -43,6 +45,7 @@ import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -51,6 +54,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
 import io.github.astrapi69.crypt.api.algorithm.Algorithm;
@@ -79,7 +83,8 @@ import io.github.astrapi69.mystic.crypt.algorithm.MysticSymmetricAlgorithm;
  *
  * For an AEAD cipher the header, every byte before the ciphertext, is the additional authenticated
  * data of the content. The legacy envelope, a Java-serialized object, stays readable
- * ({@link PublishedEnvelopesStillOpenTest}).
+ * ({@link PublishedEnvelopesStillOpenTest}); only bytes that start with its stream magic
+ * {@code AC ED} are read as one.
  */
 class KeyEnvelopeTest
 {
@@ -114,11 +119,16 @@ class KeyEnvelopeTest
 			.algorithm(cipher).operationMode(Cipher.ENCRYPT_MODE).build();
 	}
 
-	private static byte[] encrypt(final Algorithm cipher) throws Exception
+	private static PublicKeyEncryptor encryptorFor(final Algorithm cipher) throws Exception
 	{
 		CryptModel<Cipher, PublicKey, byte[]> publicKeyModel = CryptModel
 			.<Cipher, PublicKey, byte[]> builder().key(keyPair.getPublic()).build();
-		return new PublicKeyEncryptor(publicKeyModel, contentKeyModel(cipher)).encrypt(PAYLOAD);
+		return new PublicKeyEncryptor(publicKeyModel, contentKeyModel(cipher));
+	}
+
+	private static byte[] encrypt(final Algorithm cipher) throws Exception
+	{
+		return encryptorFor(cipher).encrypt(PAYLOAD);
 	}
 
 	private static PrivateKeyDecryptor decryptorFor(final Algorithm cipher) throws Exception
@@ -139,11 +149,52 @@ class KeyEnvelopeTest
 		return KEY_OFFSET + encryptedKeyLength(envelope);
 	}
 
+	private static int nonceOffset(final byte[] envelope)
+	{
+		return nonceLengthOffset(envelope) + 1;
+	}
+
+	private static int headerLength(final byte[] envelope)
+	{
+		return nonceOffset(envelope) + envelope[nonceLengthOffset(envelope)];
+	}
+
+	/**
+	 * The content key of the envelope, decrypted with the private key, so a test can seal or open
+	 * the content by hand
+	 */
+	private static byte[] contentKeyOf(final byte[] envelope) throws Exception
+	{
+		Cipher rsa = CipherFactory.newCipher(
+			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm());
+		rsa.init(Cipher.DECRYPT_MODE, keyPair.getPrivate());
+		return rsa.doFinal(Arrays.copyOfRange(envelope, KEY_OFFSET, nonceLengthOffset(envelope)));
+	}
+
+	/** An AEAD cipher over the content key and nonce of the envelope, built without the library */
+	private static Cipher contentCipherByHand(final Algorithm cipher, final byte[] envelope,
+		final int mode) throws Exception
+	{
+		byte[] nonce = Arrays.copyOfRange(envelope, nonceOffset(envelope), headerLength(envelope));
+		AlgorithmParameterSpec parameters = cipher == MysticSymmetricAlgorithm.AES_GCM_NO_PADDING
+			? new GCMParameterSpec(128, nonce)
+			: new IvParameterSpec(nonce);
+		Cipher content = Cipher.getInstance(cipher.getAlgorithm());
+		content.init(mode, new SecretKeySpec(contentKeyOf(envelope), "AES"), parameters);
+		return content;
+	}
+
 	static Stream<Arguments> ciphers()
 	{
 		return Stream.of(Arguments.of(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING, 1, NONCE_LENGTH),
 			Arguments.of(MysticSymmetricAlgorithm.CHACHA20_POLY1305, 2, NONCE_LENGTH),
 			Arguments.of(AesAlgorithm.AES, 3, 0));
+	}
+
+	static Stream<Algorithm> aeadCiphers()
+	{
+		return Stream.of(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING,
+			MysticSymmetricAlgorithm.CHACHA20_POLY1305);
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -165,17 +216,82 @@ class KeyEnvelopeTest
 		assertArrayEquals(PAYLOAD, decryptorFor(cipher).decrypt(envelope));
 	}
 
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("aeadCiphers")
+	@DisplayName("one encryptor draws a fresh nonce for every envelope under its one content key")
+	void encrypt_drawsAFreshNonceForEveryEnvelope(final Algorithm cipher) throws Exception
+	{
+		PublicKeyEncryptor encryptor = encryptorFor(cipher);
+
+		byte[] first = encryptor.encrypt(PAYLOAD);
+		byte[] second = encryptor.encrypt(PAYLOAD);
+
+		assertArrayEquals(contentKeyOf(first), contentKeyOf(second), "the same content key");
+		assertFalse(
+			Arrays.equals(Arrays.copyOfRange(first, nonceOffset(first), headerLength(first)),
+				Arrays.copyOfRange(second, nonceOffset(second), headerLength(second))),
+			"the nonces differ");
+		assertFalse(
+			Arrays.equals(Arrays.copyOfRange(first, headerLength(first), first.length),
+				Arrays.copyOfRange(second, headerLength(second), second.length)),
+			"the ciphertexts differ");
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("aeadCiphers")
+	@DisplayName("the content is sealed with the whole header as its authenticated data")
+	void encrypt_sealsTheContentWithTheWholeHeader(final Algorithm cipher) throws Exception
+	{
+		byte[] envelope = encrypt(cipher);
+		Cipher opener = contentCipherByHand(cipher, envelope, Cipher.DECRYPT_MODE);
+		opener.updateAAD(Arrays.copyOf(envelope, headerLength(envelope)));
+
+		assertArrayEquals(PAYLOAD,
+			opener.doFinal(Arrays.copyOfRange(envelope, headerLength(envelope), envelope.length)));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = { "aes/gcm/nopadding", "AES/Gcm/NoPadding" })
+	@DisplayName("a transformation in another case names the same cipher on both sides")
+	void encryptAndDecrypt_matchTheTransformationWithoutRegardToCase(final String transformation)
+		throws Exception
+	{
+		Algorithm cipher = () -> transformation;
+
+		byte[] envelope = encrypt(cipher);
+
+		assertEquals(1, envelope[5], "the cipher of the content");
+		assertArrayEquals(PAYLOAD, decryptorFor(cipher).decrypt(envelope));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = { "AES/ECB/PKCS5Padding", "AES/CBC/PKCS5Padding" })
+	@DisplayName("a content cipher the envelope cannot name is refused before anything is encrypted")
+	void encrypt_refusesACipherTheEnvelopeCannotName(final String transformation) throws Exception
+	{
+		PublicKeyEncryptor encryptor = encryptorFor(() -> transformation);
+
+		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> encryptor.encrypt(PAYLOAD));
+
+		assertTrue(refused.getMessage().contains(transformation), refused.getMessage());
+		assertTrue(refused.getMessage().contains("AES/GCM/NoPadding"), refused.getMessage());
+	}
+
 	/**
 	 * A damaged envelope, how it is damaged, and what the refusal names
 	 *
 	 * @param description
 	 *            how the envelope is damaged
 	 * @param damage
-	 *            turns an intact AES-GCM envelope into the damaged one
+	 *            turns an intact envelope into the damaged one
 	 * @param named
 	 *            a part of the message the refusal must contain
+	 * @param needsANonce
+	 *            whether the damage reaches into a nonce, which only the AEAD ciphers have
 	 */
-	record Damage(String description, UnaryOperator<byte[]> damage, String named) {
+	record Damage(String description, UnaryOperator<byte[]> damage, String named,
+		boolean needsANonce) {
 		@Override
 		public String toString()
 		{
@@ -192,33 +308,43 @@ class KeyEnvelopeTest
 
 	static Stream<Damage> damages()
 	{
-		return Stream.of(new Damage("a newer envelope version", e -> withByte(e, 4, 2), "newer"),
-			new Damage("envelope version 0", e -> withByte(e, 4, 0), "version 0"),
-			new Damage("an unknown cipher", e -> withByte(e, 5, 0x7F), "127"),
-			new Damage("cut after the magic", e -> Arrays.copyOf(e, 4), "truncated"),
-			new Damage("cut inside the header", e -> Arrays.copyOf(e, 7), "truncated"),
+		return Stream.of(new Damage("no byte at all", e -> new byte[0], "truncated", false),
+			new Damage("cut inside the magic", e -> Arrays.copyOf(e, 3), "truncated", false),
+			new Damage("a changed magic", e -> withByte(e, 0, 'X'), "magic", false),
+			new Damage("a newer envelope version", e -> withByte(e, 4, 2), "newer", false),
+			new Damage("envelope version 0", e -> withByte(e, 4, 0), "version 0", false),
+			new Damage("an unknown cipher", e -> withByte(e, 5, 0x7F), "127", false),
+			new Damage("cut after the magic", e -> Arrays.copyOf(e, 4), "truncated", false),
+			new Damage("cut inside the header", e -> Arrays.copyOf(e, 7), "truncated", false),
 			new Damage("cut inside the encrypted key", e -> Arrays.copyOf(e, KEY_OFFSET + 10),
-				"truncated"),
+				"truncated", false),
 			new Damage("an encrypted key of length 0",
 				e -> withByte(withByte(e, KEY_LENGTH_OFFSET, 0), KEY_LENGTH_OFFSET + 1, 0),
-				"encrypted key"),
+				"encrypted key", false),
 			new Damage("a nonce length the cipher does not use",
-				e -> withByte(e, nonceLengthOffset(e), 16), "nonce"),
-			new Damage("cut inside the nonce", e -> Arrays.copyOf(e, nonceLengthOffset(e) + 1 + 5),
-				"truncated"),
-			new Damage("nothing after the header",
-				e -> Arrays.copyOf(e, nonceLengthOffset(e) + 1 + NONCE_LENGTH), "ciphertext"));
+				e -> withByte(e, nonceLengthOffset(e), 16), "nonce", false),
+			new Damage("cut inside the nonce", e -> Arrays.copyOf(e, nonceOffset(e) + 5),
+				"truncated", true),
+			new Damage("nothing after the header", e -> Arrays.copyOf(e, headerLength(e)),
+				"ciphertext", false));
 	}
 
-	@ParameterizedTest(name = "{0}")
-	@MethodSource("damages")
-	@DisplayName("a damaged envelope is refused with a message that names the damage")
-	void decrypt_refusesADamagedEnvelope_withAMessageNamingTheDamage(final Damage damage)
-		throws Exception
+	static Stream<Arguments> damagedEnvelopes()
 	{
-		byte[] damaged = damage.damage()
-			.apply(encrypt(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING));
-		PrivateKeyDecryptor decryptor = decryptorFor(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING);
+		return ciphers().map(arguments -> (Algorithm)arguments.get()[0])
+			.flatMap(cipher -> damages()
+				.filter(damage -> !damage.needsANonce() || cipher != AesAlgorithm.AES)
+				.map(damage -> Arguments.of(cipher, damage)));
+	}
+
+	@ParameterizedTest(name = "{0}: {1}")
+	@MethodSource("damagedEnvelopes")
+	@DisplayName("a damaged envelope is refused with a message that names the damage")
+	void decrypt_refusesADamagedEnvelope_withAMessageNamingTheDamage(final Algorithm cipher,
+		final Damage damage) throws Exception
+	{
+		byte[] damaged = damage.damage().apply(encrypt(cipher));
+		PrivateKeyDecryptor decryptor = decryptorFor(cipher);
 
 		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
 			() -> decryptor.decrypt(damaged));
@@ -227,40 +353,120 @@ class KeyEnvelopeTest
 			"the message names the damage (" + damage.named() + "): " + refused.getMessage());
 	}
 
-	@Test
-	@DisplayName("an envelope written with one cipher is refused by a decryptor set to another")
-	void decrypt_refusesAnEnvelopeOfAnotherCipher_namingBoth() throws Exception
+	static Stream<Arguments> otherCiphers()
 	{
-		byte[] envelope = encrypt(MysticSymmetricAlgorithm.CHACHA20_POLY1305);
-		PrivateKeyDecryptor decryptor = decryptorFor(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING);
+		return Stream.of(
+			Arguments.of(MysticSymmetricAlgorithm.CHACHA20_POLY1305,
+				MysticSymmetricAlgorithm.AES_GCM_NO_PADDING),
+			Arguments.of(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING, AesAlgorithm.AES),
+			Arguments.of(AesAlgorithm.AES, MysticSymmetricAlgorithm.AES_GCM_NO_PADDING));
+	}
+
+	@ParameterizedTest(name = "written with {0}, opened with {1}")
+	@MethodSource("otherCiphers")
+	@DisplayName("an envelope written with one cipher is refused by a decryptor set to another")
+	void decrypt_refusesAnEnvelopeOfAnotherCipher_namingBoth(final Algorithm written,
+		final Algorithm configured) throws Exception
+	{
+		byte[] envelope = encrypt(written);
+		PrivateKeyDecryptor decryptor = decryptorFor(configured);
 
 		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
 			() -> decryptor.decrypt(envelope));
 
-		assertTrue(refused.getMessage().contains("ChaCha20-Poly1305"), refused.getMessage());
-		assertTrue(refused.getMessage().contains("AES/GCM/NoPadding"), refused.getMessage());
+		assertTrue(refused.getMessage().contains("written with " + written.getAlgorithm()),
+			refused.getMessage());
+		assertTrue(refused.getMessage().contains("set to " + configured.getAlgorithm()),
+			refused.getMessage());
+	}
+
+	/**
+	 * A part of the header that a forger seals the content with instead of the whole header
+	 *
+	 * @param description
+	 *            which part
+	 * @param from
+	 *            where the part starts in the header
+	 * @param upToTheNonce
+	 *            whether the part ends before the nonce instead of at the end of the header
+	 */
+	record HeaderPart(String description, int from, boolean upToTheNonce) {
+		@Override
+		public String toString()
+		{
+			return description;
+		}
+
+		byte[] of(final byte[] envelope)
+		{
+			return Arrays.copyOfRange(envelope, from,
+				upToTheNonce ? nonceOffset(envelope) : headerLength(envelope));
+		}
+	}
+
+	static Stream<HeaderPart> headerParts()
+	{
+		return Stream.of(new HeaderPart("the header without its magic", 4, false),
+			new HeaderPart("the header without magic, version and cipher", KEY_LENGTH_OFFSET,
+				false),
+			new HeaderPart("the encrypted key and the nonce only", KEY_OFFSET, false),
+			new HeaderPart("the header without its nonce", 0, true));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("headerParts")
+	@DisplayName("content sealed with only a part of the header as authenticated data does not open")
+	void decrypt_refusesContentSealedWithOnlyAPartOfItsHeader(final HeaderPart part)
+		throws Exception
+	{
+		Algorithm cipher = MysticSymmetricAlgorithm.AES_GCM_NO_PADDING;
+		byte[] envelope = encrypt(cipher);
+		Cipher sealer = contentCipherByHand(cipher, envelope, Cipher.ENCRYPT_MODE);
+		sealer.updateAAD(part.of(envelope));
+		byte[] sealed = sealer.doFinal(PAYLOAD);
+		byte[] forged = Arrays.copyOf(envelope, headerLength(envelope) + sealed.length);
+		System.arraycopy(sealed, 0, forged, headerLength(envelope), sealed.length);
+
+		assertThrows(AEADBadTagException.class, () -> decryptorFor(cipher).decrypt(forged));
 	}
 
 	@Test
 	@DisplayName("content sealed without the header as authenticated data does not open")
 	void decrypt_refusesContentThatWasNotSealedWithItsHeader() throws Exception
 	{
-		byte[] envelope = encrypt(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING);
-		int nonceOffset = nonceLengthOffset(envelope) + 1;
-		int headerLength = nonceOffset + NONCE_LENGTH;
-		Cipher rsa = CipherFactory.newCipher(
-			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm());
-		rsa.init(Cipher.DECRYPT_MODE, keyPair.getPrivate());
-		byte[] contentKey = rsa
-			.doFinal(Arrays.copyOfRange(envelope, KEY_OFFSET, nonceLengthOffset(envelope)));
-		Cipher withoutHeader = Cipher.getInstance("AES/GCM/NoPadding");
-		withoutHeader.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(contentKey, "AES"),
-			new GCMParameterSpec(128, Arrays.copyOfRange(envelope, nonceOffset, headerLength)));
-		byte[] sealedWithoutHeader = withoutHeader.doFinal(PAYLOAD);
-		byte[] forged = Arrays.copyOf(envelope, headerLength + sealedWithoutHeader.length);
-		System.arraycopy(sealedWithoutHeader, 0, forged, headerLength, sealedWithoutHeader.length);
+		Algorithm cipher = MysticSymmetricAlgorithm.AES_GCM_NO_PADDING;
+		byte[] envelope = encrypt(cipher);
+		byte[] sealedWithoutHeader = contentCipherByHand(cipher, envelope, Cipher.ENCRYPT_MODE)
+			.doFinal(PAYLOAD);
+		byte[] forged = Arrays.copyOf(envelope,
+			headerLength(envelope) + sealedWithoutHeader.length);
+		System.arraycopy(sealedWithoutHeader, 0, forged, headerLength(envelope),
+			sealedWithoutHeader.length);
 
-		assertThrows(AEADBadTagException.class,
-			() -> decryptorFor(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING).decrypt(forged));
+		assertThrows(AEADBadTagException.class, () -> decryptorFor(cipher).decrypt(forged));
+	}
+
+	static Stream<Arguments> changedContents()
+	{
+		Stream<Arguments> changes = Stream.of(
+			Arguments.of("a changed first byte of the ciphertext",
+				(UnaryOperator<byte[]>)e -> withByte(e, headerLength(e), e[headerLength(e)] ^ 1)),
+			Arguments.of("a changed last byte of the tag",
+				(UnaryOperator<byte[]>)e -> withByte(e, e.length - 1, e[e.length - 1] ^ 1)),
+			Arguments.of("a byte appended",
+				(UnaryOperator<byte[]>)e -> Arrays.copyOf(e, e.length + 1)));
+		return changes.flatMap(change -> aeadCiphers()
+			.map(cipher -> Arguments.of(cipher, change.get()[0], change.get()[1])));
+	}
+
+	@ParameterizedTest(name = "{0}: {1}")
+	@MethodSource("changedContents")
+	@DisplayName("a changed or lengthened ciphertext fails the tag of an AEAD cipher")
+	void decrypt_refusesAChangedCiphertext(final Algorithm cipher, final String description,
+		final UnaryOperator<byte[]> change) throws Exception
+	{
+		byte[] changed = change.apply(encrypt(cipher));
+
+		assertThrows(AEADBadTagException.class, () -> decryptorFor(cipher).decrypt(changed));
 	}
 }

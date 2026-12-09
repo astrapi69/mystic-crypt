@@ -42,9 +42,12 @@ public enum EnvelopeCipher
 	CHACHA20_POLY1305(2, "ChaCha20-Poly1305", 12, true),
 
 	/**
-	 * Plain AES as the provider resolves it, without a nonce and without authentication: the
-	 * content cipher of the hybrid encryption up to 9, kept so that a caller who still names it
-	 * gets an envelope instead of a refusal
+	 * The transformation {@code "AES"}, which the provider completes with its default mode and
+	 * padding, {@code AES/ECB/PKCS5Padding} in the JDK's SunJCE provider: no nonce, no
+	 * authentication, and the header of the envelope is not authenticated either. It is the content
+	 * cipher of the hybrid encryption up to 9, kept so that a caller who still names it gets an
+	 * envelope instead of a refusal. The envelope names it by the bare transformation only, so a
+	 * caller who spells out {@code AES/ECB/PKCS5Padding} is refused
 	 */
 	AES(3, "AES", 0, false);
 
@@ -107,7 +110,8 @@ public enum EnvelopeCipher
 	}
 
 	/**
-	 * The cipher of the given transformation
+	 * The cipher of the given transformation, compared without regard to case as
+	 * {@link javax.crypto.Cipher#getInstance(String)} compares it
 	 *
 	 * @param transformation
 	 *            the transformation as {@link javax.crypto.Cipher#getInstance(String)} takes it
@@ -118,7 +122,7 @@ public enum EnvelopeCipher
 	public static EnvelopeCipher ofTransformation(final String transformation)
 	{
 		return Arrays.stream(values())
-			.filter(cipher -> cipher.transformation.equals(transformation)).findFirst()
+			.filter(cipher -> cipher.transformation.equalsIgnoreCase(transformation)).findFirst()
 			.orElseThrow(() -> new IllegalArgumentException("the key envelope cannot name "
 				+ transformation + " as the cipher of its content; it names " + names()));
 	}

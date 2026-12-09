@@ -25,6 +25,7 @@
 package io.github.astrapi69.mystic.crypt.key;
 
 import java.io.ObjectInputFilter;
+import java.io.ObjectStreamConstants;
 import java.io.UnsupportedEncodingException;
 import java.security.GeneralSecurityException;
 import java.security.InvalidAlgorithmParameterException;
@@ -178,18 +179,22 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	}
 
 	/**
-	 * Decrypts an envelope that {@link PublicKeyEncryptor} wrote: the binary envelope of version 1
-	 * that it writes since 14.0 (#343), recognized by its magic, or the Java-serialized envelope of
-	 * the releases before, read through the allow-list {@link #ENVELOPE}. Either way the content
-	 * cipher is the one this decryptor was created with; a binary envelope that names another is
-	 * refused before anything is decrypted.
+	 * Decrypts an envelope that {@link PublicKeyEncryptor} wrote: the Java-serialized envelope of
+	 * the releases before 14.0, recognized by the stream magic {@code AC ED} and read through the
+	 * allow-list {@link #ENVELOPE}, or else the binary envelope of version 1 that it writes since
+	 * 14.0 (#343), so that bytes which are neither are refused by name and never reach the
+	 * deserialization. Either way the content cipher is the one this decryptor was created with,
+	 * compared without regard to case; a binary envelope that names another is refused before
+	 * anything is decrypted, so a caller who expects an authenticated cipher is never handed
+	 * content that was not authenticated. Before 14.0 the configured cipher was applied to whatever
+	 * the envelope held.
 	 *
 	 * @param encrypted
 	 *            the envelope
 	 * @return the decrypted bytes
 	 * @throws IllegalArgumentException
-	 *             if the binary envelope is damaged, truncated, of a newer version or of another
-	 *             content cipher, with a message that says which
+	 *             if the bytes are no envelope, or the binary envelope is damaged, truncated, of a
+	 *             newer version or of another content cipher, with a message that says which
 	 * @throws Exception
 	 *             if the content key or the content cannot be decrypted, an
 	 *             {@link javax.crypto.AEADBadTagException} among them when an authenticated content
@@ -198,25 +203,32 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	@Override
 	public byte[] decrypt(final byte[] encrypted) throws Exception
 	{
-		if (KeyEnvelope.startsWithMagic(encrypted))
+		Objects.requireNonNull(encrypted, "encrypted");
+		if (startsWithStreamMagic(encrypted))
 		{
-			return decryptEnvelope(KeyEnvelope.read(encrypted));
+			return decryptLegacyEnvelope(encrypted);
 		}
-		return decryptLegacyEnvelope(encrypted);
+		return decryptEnvelope(KeyEnvelope.read(encrypted));
+	}
+
+	private static boolean startsWithStreamMagic(final byte[] bytes)
+	{
+		return 2 <= bytes.length && (short)(((bytes[0] & 0xFF) << 8)
+			| (bytes[1] & 0xFF)) == ObjectStreamConstants.STREAM_MAGIC;
 	}
 
 	private byte[] decryptEnvelope(final KeyEnvelope envelope) throws GeneralSecurityException
 	{
 		String configured = symmetricAlgorithm.getAlgorithm();
-		if (!envelope.cipher().transformation().equals(configured))
+		String transformation = envelope.cipher().transformation();
+		if (!transformation.equalsIgnoreCase(configured))
 		{
-			throw new IllegalArgumentException(
-				"the key envelope was written with " + envelope.cipher().transformation()
-					+ ", but this decryptor is set to " + configured);
+			throw new IllegalArgumentException("the key envelope was written with " + transformation
+				+ ", but this decryptor is set to " + configured);
 		}
 		byte[] contentKey = getModel().getCipher().doFinal(envelope.encryptedKey());
 		byte[] nonce = envelope.cipher().nonceLength() == 0 ? null : envelope.nonce();
-		Cipher cipher = newSymmetricCipher(contentKey, configured, nonce, Cipher.DECRYPT_MODE);
+		Cipher cipher = newSymmetricCipher(contentKey, transformation, nonce, Cipher.DECRYPT_MODE);
 		if (envelope.cipher().authenticated())
 		{
 			cipher.updateAAD(envelope.header());

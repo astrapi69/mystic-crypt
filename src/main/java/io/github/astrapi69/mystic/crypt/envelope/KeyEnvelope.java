@@ -47,10 +47,13 @@ import java.util.Objects;
  * </pre>
  *
  * The header is every byte before the ciphertext; for an {@link EnvelopeCipher#authenticated() AEAD
- * cipher} it is the additional authenticated data of the content, so a changed header byte fails
- * the tag. A version this release does not know, a cipher it does not know, a nonce of another
- * length than the cipher takes and an envelope that ends early are refused with a message that
- * names what is wrong.
+ * cipher} it is the additional authenticated data of the content, so a header changed after the
+ * envelope was written fails the tag. That proves integrity, not origin: whoever holds the public
+ * key writes a valid envelope of any content, with any of the ciphers, so the envelope says nothing
+ * about who wrote it. For {@link EnvelopeCipher#AES} neither the header nor the content is
+ * authenticated. A missing or changed magic, a version this release does not know, a cipher it does
+ * not know, a nonce of another length than the cipher takes and an envelope that ends early are
+ * refused with a message that names what is wrong.
  *
  * @param cipher
  *            the cipher of the content
@@ -88,7 +91,7 @@ public record KeyEnvelope(EnvelopeCipher cipher, byte[] encryptedKey, byte[] non
 	 */
 	public static boolean startsWithMagic(final byte[] bytes)
 	{
-		Objects.requireNonNull(bytes);
+		Objects.requireNonNull(bytes, "bytes");
 		return MAGIC.length <= bytes.length
 			&& Arrays.equals(bytes, 0, MAGIC.length, MAGIC, 0, MAGIC.length);
 	}
@@ -155,16 +158,18 @@ public record KeyEnvelope(EnvelopeCipher cipher, byte[] encryptedKey, byte[] non
 	 *            the bytes of the envelope, starting with its magic
 	 * @return the parts of the envelope
 	 * @throws IllegalArgumentException
-	 *             if the bytes do not start with the magic, name a version or cipher this release
-	 *             does not know, hold a nonce of another length than the cipher takes, or end
-	 *             before the header does or right after it
+	 *             if the bytes are shorter than the magic or do not start with it, name a version
+	 *             or cipher this release does not know, hold a nonce of another length than the
+	 *             cipher takes, or end before the header does or right after it
 	 */
 	public static KeyEnvelope read(final byte[] envelope)
 	{
+		Objects.requireNonNull(envelope, "envelope");
+		requireLength(envelope, MAGIC.length, "its magic");
 		if (!startsWithMagic(envelope))
 		{
-			throw new IllegalArgumentException(
-				"the bytes do not start with the magic of a key " + "envelope");
+			throw new IllegalArgumentException("the key envelope does not start with its magic "
+				+ new String(MAGIC, StandardCharsets.US_ASCII));
 		}
 		requireLength(envelope, MAGIC.length + 1, "its version");
 		int version = envelope[MAGIC.length] & 0xFF;
@@ -210,7 +215,7 @@ public record KeyEnvelope(EnvelopeCipher cipher, byte[] encryptedKey, byte[] non
 		if (envelope.length < length)
 		{
 			throw new IllegalArgumentException("the key envelope is truncated: it ends after "
-				+ envelope.length + " bytes, but " + part + " need the first " + length);
+				+ envelope.length + " bytes, and " + length + " are needed for " + part);
 		}
 	}
 
