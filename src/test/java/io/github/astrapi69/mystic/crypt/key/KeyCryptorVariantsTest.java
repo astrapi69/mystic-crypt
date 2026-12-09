@@ -48,6 +48,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
 import io.github.astrapi69.crypt.api.algorithm.Algorithm;
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairWithModeAndPaddingAlgorithm;
+import io.github.astrapi69.crypt.data.factory.CipherFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.PrivateKeyExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PrivateKeyReader;
@@ -180,8 +181,10 @@ public class KeyCryptorVariantsTest
 	}
 
 	/**
-	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])}, a symmetric blob that is too
-	 * short to contain the nonce has to be rejected
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])}, a symmetric blob of the legacy
+	 * serialized envelope that is too short to contain the nonce has to be rejected. The envelope
+	 * is built here the way the releases before 14.0 wrote it, with the content key encrypted by
+	 * the public key, so the test does not depend on what {@link PublicKeyEncryptor} writes today
 	 *
 	 * @throws Exception
 	 *             is thrown if an error occurs
@@ -189,14 +192,15 @@ public class KeyCryptorVariantsTest
 	@Test
 	public void decrypt_rejectsASymmetricBlobThatIsTooShortForTheNonce() throws Exception
 	{
-		PublicKeyEncryptor encryptor = new PublicKeyEncryptor(newPublicKeyModel(),
-			newSymmetricKeyModel(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING));
+		Cipher keyCipher = CipherFactory.newCipher(
+			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm());
+		keyCipher.init(Cipher.ENCRYPT_MODE, publicKey);
+		byte[] encryptedKey = keyCipher
+			.doFinal(newSymmetricKeyModel(MysticSymmetricAlgorithm.AES_GCM_NO_PADDING).getKey()
+				.getEncoded());
 		PrivateKeyDecryptor decryptor = new PrivateKeyDecryptor(newPrivateKeyModel());
-		AesRsaCryptModel cryptData = SerializationUtils
-			.deserialize(encryptor.encrypt(PLAIN_TEXT.getBytes(StandardCharsets.UTF_8)));
-		byte[] tooShort = SerializationUtils
-			.serialize(AesRsaCryptModel.builder().encryptedKey(cryptData.getEncryptedKey())
-				.symmetricKeyEncryptedObject(new byte[11]).build());
+		byte[] tooShort = SerializationUtils.serialize(AesRsaCryptModel.builder()
+			.encryptedKey(encryptedKey).symmetricKeyEncryptedObject(new byte[11]).build());
 
 		assertThrows(IllegalArgumentException.class, () -> decryptor.decrypt(tooShort));
 	}
