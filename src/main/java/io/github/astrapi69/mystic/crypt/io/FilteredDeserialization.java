@@ -134,7 +134,9 @@ public final class FilteredDeserialization
 	}
 
 	/**
-	 * Reads one object of the expected type from the given bytes through the given filter
+	 * Reads one object of the expected type from the given bytes through the given filter. What it
+	 * returns is never null: a stream can hold null in the place of an object, and an allowed type
+	 * can put null in its own place when it is read, and both are refused
 	 *
 	 * @param <T>
 	 *            the expected type
@@ -144,12 +146,13 @@ public final class FilteredDeserialization
 	 *            the type the object must have
 	 * @param filter
 	 *            the filter the stream reads through
-	 * @return the object
+	 * @return the object, never null
 	 * @throws java.io.InvalidClassException
 	 *             when the stream names a class that is not on the allow-list, or the filter
 	 *             refuses a class or a limit
 	 * @throws InvalidObjectException
-	 *             when the stream holds an allowed object of another type than the expected one
+	 *             when the stream gives null, or holds an allowed object of another type than the
+	 *             expected one
 	 * @throws IOException
 	 *             when the bytes are not a serialized object
 	 * @throws ClassNotFoundException
@@ -166,7 +169,8 @@ public final class FilteredDeserialization
 			if (!expected.isInstance(object))
 			{
 				throw new InvalidObjectException("expected a " + expected.getName()
-					+ " but the stream holds a " + object.getClass().getName());
+					+ " but the stream "
+					+ (object == null ? "gives null" : "holds a " + object.getClass().getName()));
 			}
 			return expected.cast(object);
 		}

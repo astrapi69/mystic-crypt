@@ -26,7 +26,7 @@ package io.github.astrapi69.mystic.crypt.key;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.File;
 import java.security.KeyPair;
@@ -82,20 +82,20 @@ public class PrivateKeyHexStringDecryptorTest
 
 	/**
 	 * Test method for {@link PrivateKeyHexStringDecryptor#decrypt(String)} with a null that
-	 * {@link PublicKeyHexStringEncryptor#encrypt(String)} took and encrypted: it ends in a
-	 * {@link NullPointerException}
+	 * {@link PublicKeyHexStringEncryptor#encrypt(String)} took and encrypted: it is read back as
+	 * null
 	 *
 	 * @throws Exception
 	 *             is thrown if any error occurs
 	 */
 	@Test
-	public void decrypt_ofAnEncryptedNull_endsInANullPointerException() throws Exception
+	public void decrypt_ofAnEncryptedNull_readsNullBack() throws Exception
 	{
 		KeyPair keyPair = KeyPairFactory.newKeyPair(KeyPairGeneratorAlgorithm.RSA, 2048);
 		String encrypted = new PublicKeyHexStringEncryptor(keyPair.getPublic()).encrypt(null);
 		PrivateKeyHexStringDecryptor decryptor = new PrivateKeyHexStringDecryptor(
 			keyPair.getPrivate());
 
-		assertThrows(NullPointerException.class, () -> decryptor.decrypt(encrypted));
+		assertNull(decryptor.decrypt(encrypted));
 	}
 }

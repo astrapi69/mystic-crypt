@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InvalidObjectException;
 import java.io.ObjectOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -179,7 +180,7 @@ public class PrivateKeyDecryptorTest
 
 	/**
 	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with a stream that holds null
-	 * where the envelope is expected: it ends in a {@link NullPointerException}, over every
+	 * where the envelope is expected: it is refused as a stream that is not an envelope, over every
 	 * constructor variant
 	 *
 	 * @param testCase
@@ -189,21 +190,24 @@ public class PrivateKeyDecryptorTest
 	 */
 	@ParameterizedTest
 	@MethodSource("constructorCases")
-	public void decrypt_ofAStreamThatHoldsNull_endsInANullPointerException(ConstructorCase testCase)
-		throws Exception
+	public void decrypt_ofAStreamThatHoldsNull_isRefused(ConstructorCase testCase) throws Exception
 	{
 		PrivateKeyDecryptor decryptor = testCase.decryptorFactory()
 			.apply(newKeyPair().getPrivate());
 		byte[] nothing = SerializationUtils.serialize(null);
 
-		assertThrows(NullPointerException.class, () -> decryptor.decrypt(nothing),
-			testCase.description());
+		InvalidObjectException refused = assertThrows(InvalidObjectException.class,
+			() -> decryptor.decrypt(nothing), testCase.description());
+
+		assertEquals(
+			"expected a " + AesRsaCryptModel.class.getName() + " but the stream gives null",
+			refused.getMessage(), testCase.description());
 	}
 
 	/**
 	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with an envelope whose stream
-	 * holds null in the place of the encrypted key: it ends in a runtime exception of the cipher,
-	 * over every constructor variant
+	 * holds null in the place of the encrypted key: it is refused before a cipher sees it, over
+	 * every constructor variant
 	 *
 	 * @param testCase
 	 *            the constructor-variant case
@@ -212,22 +216,25 @@ public class PrivateKeyDecryptorTest
 	 */
 	@ParameterizedTest
 	@MethodSource("constructorCases")
-	public void decrypt_ofAnEnvelopeWithoutItsEncryptedKey_endsInARuntimeException(
-		ConstructorCase testCase) throws Exception
+	public void decrypt_ofAnEnvelopeWithoutItsEncryptedKey_isRefused(ConstructorCase testCase)
+		throws Exception
 	{
 		KeyPair keyPair = newKeyPair();
 		AesRsaCryptModel envelope = envelopeOf(testCase, keyPair.getPublic());
 		byte[] withoutItsKey = serializedWithout(envelope, envelope.getEncryptedKey());
 		PrivateKeyDecryptor decryptor = testCase.decryptorFactory().apply(keyPair.getPrivate());
 
-		assertThrows(RuntimeException.class, () -> decryptor.decrypt(withoutItsKey),
+		InvalidObjectException refused = assertThrows(InvalidObjectException.class,
+			() -> decryptor.decrypt(withoutItsKey), testCase.description());
+
+		assertEquals("the envelope holds no encrypted key", refused.getMessage(),
 			testCase.description());
 	}
 
 	/**
 	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with an envelope whose stream
-	 * holds null in the place of the encrypted content: it ends in a runtime exception, which one
-	 * depends on the cipher, over every constructor variant
+	 * holds null in the place of the encrypted content: it is refused before a cipher sees it, over
+	 * every constructor variant
 	 *
 	 * @param testCase
 	 *            the constructor-variant case
@@ -236,8 +243,8 @@ public class PrivateKeyDecryptorTest
 	 */
 	@ParameterizedTest
 	@MethodSource("constructorCases")
-	public void decrypt_ofAnEnvelopeWithoutItsContent_endsInARuntimeException(
-		ConstructorCase testCase) throws Exception
+	public void decrypt_ofAnEnvelopeWithoutItsContent_isRefused(ConstructorCase testCase)
+		throws Exception
 	{
 		KeyPair keyPair = newKeyPair();
 		AesRsaCryptModel envelope = envelopeOf(testCase, keyPair.getPublic());
@@ -245,7 +252,10 @@ public class PrivateKeyDecryptorTest
 			envelope.getSymmetricKeyEncryptedObject());
 		PrivateKeyDecryptor decryptor = testCase.decryptorFactory().apply(keyPair.getPrivate());
 
-		assertThrows(RuntimeException.class, () -> decryptor.decrypt(withoutItsContent),
+		InvalidObjectException refused = assertThrows(InvalidObjectException.class,
+			() -> decryptor.decrypt(withoutItsContent), testCase.description());
+
+		assertEquals("the envelope holds no encrypted content", refused.getMessage(),
 			testCase.description());
 	}
 

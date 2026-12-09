@@ -86,7 +86,7 @@ public final class PrivateKeyHexStringDecryptor
 	 *
 	 * @param encypted
 	 *            The encrypted {@link String} to decrypt
-	 * @return The decrypted {@link String}
+	 * @return The decrypted {@link String}, or null when null was encrypted
 	 * @throws Exception
 	 *             is thrown if decryption fails.
 	 */

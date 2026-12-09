@@ -147,25 +147,31 @@ class FilteredDeserializationTest
 
 	@ParameterizedTest(name = "expected: {0}")
 	@ValueSource(classes = { String.class, AesRsaCryptModel.class, Object.class })
-	@DisplayName("a stream that holds null ends in a NullPointerException, whatever type is expected")
-	void deserialize_aStreamThatHoldsNull_endsInANullPointerException(final Class<?> expected)
-		throws Exception
+	@DisplayName("a stream that holds null is refused, whatever type is expected")
+	void deserialize_aStreamThatHoldsNull_isRefused(final Class<?> expected) throws Exception
 	{
 		byte[] nothing = serialized(null);
 
-		assertThrows(NullPointerException.class, () -> FilteredDeserialization.deserialize(nothing,
-			expected, FilteredDeserialization.allowing(List.of(String.class))));
+		InvalidObjectException refused = assertThrows(InvalidObjectException.class,
+			() -> FilteredDeserialization.deserialize(nothing, expected,
+				FilteredDeserialization.allowing(List.of(String.class))));
+
+		assertEquals("expected a " + expected.getName() + " but the stream gives null",
+			refused.getMessage());
 	}
 
 	@Test
-	@DisplayName("an allowed type that resolves to null when it is read ends in a NullPointerException as well")
-	void deserialize_anAllowedTypeThatResolvesToNull_endsInANullPointerException() throws Exception
+	@DisplayName("an allowed type that resolves to null when it is read is refused as well")
+	void deserialize_anAllowedTypeThatResolvesToNull_isRefused() throws Exception
 	{
 		byte[] resolvesToNull = serialized(new ResolvesToNull());
 
-		assertThrows(NullPointerException.class,
+		InvalidObjectException refused = assertThrows(InvalidObjectException.class,
 			() -> FilteredDeserialization.deserialize(resolvesToNull, ResolvesToNull.class,
 				FilteredDeserialization.allowing(List.of(ResolvesToNull.class))));
+
+		assertEquals("expected a " + ResolvesToNull.class.getName() + " but the stream gives null",
+			refused.getMessage());
 	}
 
 	@Test
