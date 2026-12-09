@@ -30,13 +30,21 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
+import org.bouncycastle.bcpg.ArmoredInputStream;
+import org.bouncycastle.bcpg.ArmoredOutputStream;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,7 +54,9 @@ import org.junit.jupiter.api.io.TempDir;
  * {@link OfflineMedium} reads a medium filled the way lethenon's release-key steps fill it
  * (mystic-crypt-ui#642, stage 1b), with every copy written by gpg itself: the secret copy exported
  * before the primary key was taken offline holds its secret part, the one exported after holds a
- * stub, and the revocation certificate is the one gpg wrote when it generated the key
+ * stub, and the revocation certificate is the one gpg wrote when it generated the key.
+ * <p>
+ * gpg writes and exports once per JVM ({@link WrittenOnce}); this class reads a copy of its own.
  */
 class OfflineMediumTest
 {
@@ -55,8 +65,26 @@ class OfflineMediumTest
 
 	private static final String OTHER = "Other Test <other@example.org>";
 
+	/** The largest key copy {@link OfflineMedium} reads */
+	private static final int LARGEST_COPY = 1024 * 1024;
+
+	/** The largest revocation certificate {@link RevocationCertificates} reads */
+	private static final int LARGEST_REVOCATION = 64 * 1024;
+
+	private static final String SECRET_BEFORE = "secret-before.asc";
+
+	private static final String SECRET_AFTER = "secret-after.asc";
+
+	private static final String PUBLIC = "public.asc";
+
+	private static final String OTHER_SECRET = "other-secret.asc";
+
+	private static final String OTHER_PUBLIC = "other-public.asc";
+
 	@TempDir
 	static Path directory;
+
+	private static WrittenOnce.Copy<Exported> copy;
 
 	private static String fingerprint;
 
@@ -72,26 +100,59 @@ class OfflineMediumTest
 
 	private static byte[] otherRevocation;
 
+	private static byte[] otherSecret;
+
+	private static byte[] otherPublic;
+
+	/**
+	 * The fingerprints of what gpg exported
+	 *
+	 * @param release
+	 *            the key whose primary key went offline
+	 * @param other
+	 *            a second key
+	 */
+	private record Exported(String release, String other) {
+	}
+
 	@BeforeAll
-	static void exportTheCopies() throws IOException
+	static void readACopyOfWhatGpgExported() throws IOException
 	{
-		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
-		{
-			fingerprint = home.generate(RELEASE, "ed25519", "cert", "2y");
-			// the release key signs with a subkey that stays at home; without one, gpg exports
-			// nothing at all once the primary key's secret part is gone
-			home.addSubkey(fingerprint, "ed25519", "sign", "1y");
-			keyId = fingerprint.substring(fingerprint.length() - 16);
-			secretBefore = home.exportArmoredSecretKeys(fingerprint);
-			publicCopy = home.exportArmoredPublicKey(fingerprint);
-			revocation = Files.readAllBytes(
-				home.directory().resolve("openpgp-revocs.d").resolve(fingerprint + ".rev"));
-			String other = home.generate(OTHER, "ed25519", "sign,cert", "0");
-			otherRevocation = Files
-				.readAllBytes(home.directory().resolve("openpgp-revocs.d").resolve(other + ".rev"));
-			home.takePrimaryOffline(fingerprint);
-			secretAfter = home.exportArmoredSecretKeys(fingerprint);
-		}
+		copy = WrittenOnce.copy("OfflineMediumTest", OfflineMediumTest::export,
+			directory.resolve("exported"));
+		fingerprint = copy.facts().release();
+		keyId = fingerprint.substring(fingerprint.length() - 16);
+		secretBefore = Files.readAllBytes(copy.root().resolve(SECRET_BEFORE));
+		secretAfter = Files.readAllBytes(copy.root().resolve(SECRET_AFTER));
+		publicCopy = Files.readAllBytes(copy.root().resolve(PUBLIC));
+		otherSecret = Files.readAllBytes(copy.root().resolve(OTHER_SECRET));
+		otherPublic = Files.readAllBytes(copy.root().resolve(OTHER_PUBLIC));
+		Path revocations = copy.home().directory().resolve("openpgp-revocs.d");
+		revocation = Files.readAllBytes(revocations.resolve(fingerprint + ".rev"));
+		otherRevocation = Files.readAllBytes(revocations.resolve(copy.facts().other() + ".rev"));
+	}
+
+	@AfterAll
+	static void stopTheAgentAndCheckTheTemplate() throws IOException
+	{
+		copy.close();
+	}
+
+	private static Exported export(final ThrowawayGnuPgHome home, final Path beside)
+		throws IOException
+	{
+		String release = home.generate(RELEASE, "ed25519", "cert", "2y");
+		// the release key signs with a subkey that stays at home; without one, gpg exports
+		// nothing at all once the primary key's secret part is gone
+		home.addSubkey(release, "ed25519", "sign", "1y");
+		Files.write(beside.resolve(SECRET_BEFORE), home.exportArmoredSecretKeys(release));
+		Files.write(beside.resolve(PUBLIC), home.exportArmoredPublicKey(release));
+		String other = home.generate(OTHER, "ed25519", "sign,cert", "0");
+		Files.write(beside.resolve(OTHER_SECRET), home.exportArmoredSecretKeys(other));
+		Files.write(beside.resolve(OTHER_PUBLIC), home.exportArmoredPublicKey(other));
+		home.takePrimaryOffline(release);
+		Files.write(beside.resolve(SECRET_AFTER), home.exportArmoredSecretKeys(release));
+		return new Exported(release, other);
 	}
 
 	private static Path medium(final String name) throws IOException
@@ -103,6 +164,53 @@ class OfflineMediumTest
 		throws IOException
 	{
 		Files.write(medium.resolve(keyId + "-" + kind + ".asc"), content);
+	}
+
+	/** The packets of an armored file, without the armor and any text above it */
+	private static byte[] dearmored(final byte[] armored) throws IOException
+	{
+		try (InputStream in = new ArmoredInputStream(new ByteArrayInputStream(armored)))
+		{
+			return in.readAllBytes();
+		}
+	}
+
+	private static byte[] armored(final byte[] packets) throws IOException
+	{
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		try (ArmoredOutputStream out = new ArmoredOutputStream(bytes))
+		{
+			out.write(packets);
+		}
+		return bytes.toByteArray();
+	}
+
+	/** Two exports under one armor, the packets of the first before those of the second */
+	private static byte[] armoredTogether(final byte[] first, final byte[] second)
+		throws IOException
+	{
+		ByteArrayOutputStream packets = new ByteArrayOutputStream();
+		packets.write(dearmored(first));
+		packets.write(dearmored(second));
+		return armored(packets.toByteArray());
+	}
+
+	/**
+	 * The content followed by line feeds up to the given size, which the armor reader never reaches
+	 */
+	private static byte[] padded(final byte[] content, final int size)
+	{
+		byte[] padded = Arrays.copyOf(content, size);
+		Arrays.fill(padded, content.length, size, (byte)'\n');
+		return padded;
+	}
+
+	/** The revocation signature gpg wrote, without the comment above it and the armor */
+	private static byte[] revocationSignature() throws IOException
+	{
+		String armored = new String(revocation, StandardCharsets.ISO_8859_1)
+			.replace("\n:-----BEGIN", "\n-----BEGIN");
+		return dearmored(armored.getBytes(StandardCharsets.ISO_8859_1));
 	}
 
 	@Test
@@ -186,16 +294,109 @@ class OfflineMediumTest
 	}
 
 	@Test
-	@DisplayName("a secret copy larger than any exported key is not read and counts as unreadable")
+	@DisplayName("a secret copy larger than any exported key is not read, counts as unreadable, and the log names it")
 	void anOversizedSecretCopy_isUnreadable() throws IOException
 	{
 		Path medium = medium("oversized");
-		write(medium, "secret", new byte[1024 * 1024 + 1]);
+		write(medium, "secret", new byte[LARGEST_COPY + 1]);
+
+		try (LoggedRecords logged = LoggedRecords.of(OfflineMedium.class))
+		{
+			MediumKey key = OfflineMedium.read(medium).keys().get(0);
+
+			assertEquals(MediumSecret.UNREADABLE, key.secret());
+			assertEquals("", key.fingerprint());
+			assertEquals(
+				List.of(
+					"WARNING could not read the key copy " + medium.resolve(keyId + "-secret.asc")),
+				logged.lines());
+		}
+	}
+
+	@Test
+	@DisplayName("a public copy of exactly the largest size is still read")
+	void aPublicCopyOfTheLargestSize_isRead() throws IOException
+	{
+		Path medium = medium("largest-public");
+		write(medium, "public", padded(publicCopy, LARGEST_COPY));
+
+		assertEquals(fingerprint, OfflineMedium.read(medium).keys().get(0).fingerprint());
+	}
+
+	@Test
+	@DisplayName("a secret copy that holds another key first is read for the key it is named by")
+	void aSecretCopyWithAnotherKeyFirst_isReadForItsOwnKey() throws IOException
+	{
+		Path medium = medium("secret-other-first");
+		write(medium, "secret", armoredTogether(otherSecret, secretBefore));
 
 		MediumKey key = OfflineMedium.read(medium).keys().get(0);
 
-		assertEquals(MediumSecret.UNREADABLE, key.secret());
-		assertEquals("", key.fingerprint());
+		assertEquals(MediumSecret.PRIMARY, key.secret());
+		assertEquals(fingerprint, key.fingerprint());
+	}
+
+	@Test
+	@DisplayName("a public copy that holds another key first is read for the key it is named by")
+	void aPublicCopyWithAnotherKeyFirst_isReadForItsOwnKey() throws IOException
+	{
+		Path medium = medium("public-other-first");
+		write(medium, "public", armoredTogether(otherPublic, publicCopy));
+
+		assertEquals(fingerprint, OfflineMedium.read(medium).keys().get(0).fingerprint());
+	}
+
+	@Test
+	@DisplayName("a folder named like a copy is no copy")
+	void aFolderNamedLikeACopy_isNoKey() throws IOException
+	{
+		Path medium = medium("folder-named-like-a-copy");
+		Files.createDirectory(medium.resolve(keyId + "-secret.asc"));
+
+		assertEquals(List.of(), OfflineMedium.read(medium).keys());
+	}
+
+	@Test
+	@DisplayName("a revocation certificate whose signature differs in one bit does not revoke the key")
+	void aRevocationChangedInOneBit_isNotValid() throws IOException
+	{
+		byte[] changed = revocationSignature();
+		changed[changed.length - 1] ^= 1;
+		Path medium = medium("changed-revocation");
+		write(medium, "public", publicCopy);
+		write(medium, "revoke", armored(changed));
+
+		assertEquals(RevocationCertificate.NOT_VALID,
+			OfflineMedium.read(medium).keys().get(0).revocationCertificate());
+	}
+
+	@Test
+	@DisplayName("a revocation certificate of exactly the largest size is still read")
+	void aRevocationOfTheLargestSize_isValid() throws IOException
+	{
+		Path medium = medium("largest-revocation");
+		write(medium, "public", publicCopy);
+		write(medium, "revoke", padded(revocation, LARGEST_REVOCATION));
+
+		assertEquals(RevocationCertificate.VALID,
+			OfflineMedium.read(medium).keys().get(0).revocationCertificate());
+	}
+
+	@Test
+	@DisplayName("a revocation certificate over the largest size is not read, does not revoke, and the log names it")
+	void anOversizedRevocation_isNotValid() throws IOException
+	{
+		Path medium = medium("oversized-revocation");
+		write(medium, "public", publicCopy);
+		write(medium, "revoke", padded(revocation, LARGEST_REVOCATION + 1));
+
+		try (LoggedRecords logged = LoggedRecords.of(RevocationCertificates.class))
+		{
+			assertEquals(RevocationCertificate.NOT_VALID,
+				OfflineMedium.read(medium).keys().get(0).revocationCertificate());
+			assertEquals(List.of("WARNING could not read the revocation certificate "
+				+ medium.resolve(keyId + "-revoke.asc")), logged.lines());
+		}
 	}
 
 	@Test

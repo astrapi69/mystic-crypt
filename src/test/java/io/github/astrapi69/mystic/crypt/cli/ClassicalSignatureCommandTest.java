@@ -61,7 +61,7 @@ class ClassicalSignatureCommandTest extends AbstractCliTest
 	}
 
 	/** Generates a key pair through Bouncy Castle, as the UI and the commands do. */
-	private static KeyPair newKeyPair(String keyAlgorithm) throws Exception
+	static KeyPair newKeyPair(String keyAlgorithm) throws Exception
 	{
 		KeyPairGenerator generator = KeyPairGenerator.getInstance(keyAlgorithm,
 			BouncyCastleProvider.PROVIDER_NAME);
@@ -77,7 +77,7 @@ class ClassicalSignatureCommandTest extends AbstractCliTest
 		return generator.generateKeyPair();
 	}
 
-	private static File[] writePem(File tempDir, KeyPair keyPair) throws Exception
+	static File[] writePem(File tempDir, KeyPair keyPair) throws Exception
 	{
 		File privatePem = new File(tempDir, "private.pem");
 		File publicPem = new File(tempDir, "public.pem");

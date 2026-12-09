@@ -53,10 +53,12 @@ import io.github.astrapi69.mystic.crypt.gnupg.MediumState;
 import io.github.astrapi69.mystic.crypt.gnupg.RevocationCertificate;
 import io.github.astrapi69.mystic.crypt.gnupg.SecretPart;
 import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome;
+import io.github.astrapi69.mystic.crypt.gnupg.WrittenOnce;
 
 /**
  * The {@code release-key status} command against a GnuPG home gpg wrote: a release key with its
- * primary key offline and a signing subkey that expires, and a second certificate
+ * primary key offline and a signing subkey that expires, and a second certificate. gpg writes the
+ * home once per JVM ({@link WrittenOnce}); this class works on a copy of its own
  */
 class ReleaseKeyStatusCommandTest extends AbstractCliTest
 {
@@ -64,24 +66,36 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 	@TempDir
 	static Path directory;
 
+	private static WrittenOnce.Copy<String> copy;
+
 	private static ThrowawayGnuPgHome home;
 
 	private static String release;
 
 	@BeforeAll
-	static void writeTheHomeWithGpg() throws IOException
+	static void copyTheHomeGpgWrote() throws IOException
 	{
-		home = ThrowawayGnuPgHome.create(directory.resolve("home"));
-		release = home.generate("Release Test <release@example.org>", "ed25519", "sign,cert", "0");
-		home.addSubkey(release, "ed25519", "sign", "2y");
-		home.takePrimaryOffline(release);
-		home.generate("Other Test <other@example.org>", "ed25519", "sign,cert", "0");
+		copy = WrittenOnce.copy("ReleaseKeyStatusCommandTest", ReleaseKeyStatusCommandTest::write,
+			directory.resolve("written"));
+		home = copy.home();
+		release = copy.facts();
 	}
 
 	@AfterAll
-	static void stopTheAgent() throws IOException
+	static void stopTheAgentAndCheckTheTemplate() throws IOException
 	{
-		home.close();
+		copy.close();
+	}
+
+	/** A release key with its primary key offline and a signing subkey, and a second key */
+	private static String write(final ThrowawayGnuPgHome gpg, final Path beside) throws IOException
+	{
+		String key = gpg.generate("Release Test <release@example.org>", "ed25519", "sign,cert",
+			"0");
+		gpg.addSubkey(key, "ed25519", "sign", "2y");
+		gpg.takePrimaryOffline(key);
+		gpg.generate("Other Test <other@example.org>", "ed25519", "sign,cert", "0");
+		return key;
 	}
 
 	@Test

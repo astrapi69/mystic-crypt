@@ -24,11 +24,8 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
-import java.io.BufferedReader;
 import java.io.Console;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 /**
@@ -150,8 +147,7 @@ record SecretInput(String argument, String stdinFlag, String what) {
 	{
 		try
 		{
-			String line = new BufferedReader(
-				new InputStreamReader(System.in, StandardCharsets.UTF_8)).readLine();
+			String line = InputLimit.ofThisJvm().firstLine(System.in, "standard input");
 			if (line == null)
 			{
 				throw new IllegalArgumentException(

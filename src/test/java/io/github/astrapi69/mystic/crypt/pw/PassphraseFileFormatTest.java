@@ -220,6 +220,18 @@ class PassphraseFileFormatTest
 			refusal.getMessage());
 	}
 
+	/**
+	 * A null passphrase is refused with the NullPointerException open documents, before the content
+	 * is looked at: content in none of the formats does not turn it into another refusal
+	 */
+	@Test
+	void aNullPassphrase_isRefusedBeforeTheContentIsLookedAt()
+	{
+		final byte[] notSealed = "not sealed".getBytes(StandardCharsets.US_ASCII);
+
+		assertThrows(NullPointerException.class, () -> PassphraseFileFormat.open(notSealed, null));
+	}
+
 	@Test
 	void theMarkerOfMcrypt_isPassphraseCryptorsOwn()
 	{

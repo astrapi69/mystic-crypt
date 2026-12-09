@@ -37,6 +37,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.KeyPair;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -173,5 +174,49 @@ class CliSupportTest
 	void errorRendersTheMessage()
 	{
 		assertTrue(CliSupport.error("boom").contains("boom"));
+	}
+
+	/**
+	 * {@code -} streams standard input, and closing that stream leaves standard input open. The
+	 * end-to-end tests of #384 read standard input in a separate JVM, which the coverage of this
+	 * build does not see
+	 */
+	@Test
+	void openData_streamsStandardInputAndLeavesItOpen_whenTheFileIsADash() throws Exception
+	{
+		InputStream originalIn = System.in;
+		AtomicBoolean closed = new AtomicBoolean();
+		System.setIn(new ByteArrayInputStream("piped".getBytes(StandardCharsets.UTF_8))
+		{
+			@Override
+			public void close()
+			{
+				closed.set(true);
+			}
+		});
+		try
+		{
+			try (InputStream data = CliSupport.openData(new File("-")))
+			{
+				assertEquals("piped", new String(data.readAllBytes(), StandardCharsets.UTF_8));
+			}
+			assertFalse(closed.get(), "standard input was closed");
+		}
+		finally
+		{
+			System.setIn(originalIn);
+		}
+	}
+
+	/** A path streams the file it names */
+	@Test
+	void openData_streamsTheFile_whenTheFileIsAPath(@TempDir File tempDir) throws Exception
+	{
+		File file = new File(tempDir, "data.bin");
+		Files.writeString(file.toPath(), "on disk", StandardCharsets.UTF_8);
+		try (InputStream data = CliSupport.openData(file))
+		{
+			assertEquals("on disk", new String(data.readAllBytes(), StandardCharsets.UTF_8));
+		}
 	}
 }

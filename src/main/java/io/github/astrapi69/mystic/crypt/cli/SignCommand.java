@@ -25,6 +25,7 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import java.io.File;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.security.PrivateKey;
 import java.util.concurrent.Callable;
@@ -42,6 +43,7 @@ import picocli.CommandLine.Option;
  * {@code verify-signature} subcommand checks such a signature.
  */
 @Command(name = "sign", mixinStandardHelpOptions = true, //
+	footer = InputLimit.HELP_SIGNATURE, //
 	description = "Sign a file (or standard input) with an RSA, ECDSA, DSA, Ed25519, ML-DSA or "
 		+ "SLH-DSA private key, from a PEM or DER file.")
 public class SignCommand implements Callable<Integer>
@@ -83,12 +85,30 @@ public class SignCommand implements Callable<Integer>
 		// because every other command needed the same one (issue #101)
 		CliSupport.refuseDashAsPath(signature, "--signature", CliSupport.PASS_A_PATH);
 		String keyFactoryAlgorithm = Signatures.keyFactoryAlgorithm(algorithm);
-		byte[] data = CliSupport.readData(in);
-		PrivateKey privateKey = readPrivateKey(keyFactoryAlgorithm);
-		byte[] signatureBytes = Signatures.sign(algorithm, privateKey, data);
+		byte[] signatureBytes = Signatures.isClassical(algorithm)
+			? signStreamed(keyFactoryAlgorithm)
+			: signHeld(keyFactoryAlgorithm);
 		Files.write(signature.toPath(), signatureBytes);
 		System.out.println("wrote signature to " + signature);
 		return 0;
+	}
+
+	/** The classical families read the input in blocks, so it has no limit */
+	private byte[] signStreamed(String keyFactoryAlgorithm) throws Exception
+	{
+		PrivateKey privateKey = readPrivateKey(keyFactoryAlgorithm);
+		try (InputStream data = CliSupport.openData(in))
+		{
+			return Signatures.sign(algorithm, privateKey, data);
+		}
+	}
+
+	/** The other families need the whole input at once, so it is read under the limit */
+	private byte[] signHeld(String keyFactoryAlgorithm) throws Exception
+	{
+		byte[] data = CliSupport.readData(in);
+		PrivateKey privateKey = readPrivateKey(keyFactoryAlgorithm);
+		return Signatures.sign(algorithm, privateKey, data);
 	}
 
 	/**

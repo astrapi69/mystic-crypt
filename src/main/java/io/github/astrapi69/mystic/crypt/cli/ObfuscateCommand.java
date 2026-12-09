@@ -39,6 +39,7 @@ import picocli.CommandLine.Option;
  * with the same rules.
  */
 @Command(name = "obfuscate", mixinStandardHelpOptions = true, //
+	footer = InputLimit.HELP, //
 	description = "Obfuscate text with a character-substitution map (--rule a=x), optionally "
 		+ "with an operation at named positions (--rule a=x:UPPERCASE@0,3). "
 		+ "Exit code 0 = obfuscated, 2 = error.")

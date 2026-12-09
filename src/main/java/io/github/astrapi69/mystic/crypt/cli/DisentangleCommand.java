@@ -37,6 +37,7 @@ import picocli.CommandLine.Option;
  * original text from obfuscated text.
  */
 @Command(name = "disentangle", mixinStandardHelpOptions = true, //
+	footer = InputLimit.HELP, //
 	description = "Recover text obfuscated by 'obfuscate', using the same --rule a=x map.")
 public class DisentangleCommand implements Callable<Integer>
 {

@@ -112,12 +112,12 @@ public class KeystoreVerifier
 		{
 			KeyStore keystore = KeyStore.getInstance(type);
 			keystore.load(fis, password);
-			return true;
 		}
 		catch (IOException | NoSuchAlgorithmException | CertificateException | KeyStoreException e)
 		{
 			return false;
 		}
+		return true;
 	}
 
 	/**

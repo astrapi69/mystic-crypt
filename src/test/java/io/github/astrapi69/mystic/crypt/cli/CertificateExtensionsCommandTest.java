@@ -352,10 +352,15 @@ class CertificateExtensionsCommandTest extends AbstractCliTest
 		}
 	}
 
+	/**
+	 * The items of a value are the ones picocli gives for it; {@code \"x"a,b"} needs the escaped
+	 * quote to stay escaped while the quoted part is put back, and {@code \x"a,b"} needs the
+	 * character after a backslash to end the escape there, or the quoted part is not restored
+	 */
 	@ParameterizedTest
 	@ValueSource(strings = { "a", "a,b", "\"x,san,y\"", "a,\"b,c\",d", "\"a,b\",\"c,d\"", ",", ",,",
 			"a,", ",a", "a,,b", "", "\\\"a,b\\\"", "\"a\\\"b,c\"", "\"a\"\"b,c\"", "a,\"",
-			"x\\\\\"a,b\"", "\"x,san" })
+			"x\\\\\"a,b\"", "\"x,san", "\\\"x\"a,b\"", "\\x\"a,b\"" })
 	void commaSeparated_givesTheItemsPicocliSplitAValueInto(String value)
 	{
 		Splitter splitter = new Splitter();

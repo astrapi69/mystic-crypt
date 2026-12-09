@@ -32,7 +32,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -54,11 +56,12 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 
 	private final Path log;
 
-	private final String passphrase = "throwaway-" + UUID.randomUUID();
+	private final String passphrase;
 
-	private ThrowawayGnuPgHome(final Path directory)
+	private ThrowawayGnuPgHome(final Path directory, final String passphrase)
 	{
 		this.directory = directory;
+		this.passphrase = passphrase;
 		this.log = directory.resolveSibling(directory.getFileName() + "-gpg.log");
 	}
 
@@ -73,7 +76,22 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	{
 		Files.createDirectories(directory);
 		Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
-		return new ThrowawayGnuPgHome(directory);
+		return new ThrowawayGnuPgHome(directory, "throwaway-" + UUID.randomUUID());
+	}
+
+	/**
+	 * This home at another place: the caller has copied its files there, and the copy becomes a
+	 * home of its own, with this home's passphrase, so that the copied secret keys open, and with
+	 * an agent of its own, which its first gpg call starts
+	 *
+	 * @param copy
+	 *            the directory that holds the copied files
+	 * @return the home over the copy
+	 */
+	ThrowawayGnuPgHome at(final Path copy) throws IOException
+	{
+		Files.setPosixFilePermissions(copy, PosixFilePermissions.fromString("rwx------"));
+		return new ThrowawayGnuPgHome(copy, passphrase);
 	}
 
 	public Path directory()
@@ -178,6 +196,31 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	void importKeys(final byte[] exported) throws IOException
 	{
 		run(exported, "--import");
+	}
+
+	/**
+	 * The keygrip gpg names each key of this home by, the name of the key's file in
+	 * {@code private-keys-v1.d}
+	 *
+	 * @return the keygrip of every primary key and subkey gpg lists, by the key's fingerprint
+	 */
+	Map<String, String> keygrips() throws IOException
+	{
+		Map<String, String> keygrips = new LinkedHashMap<>();
+		String fingerprint = null;
+		for (String[] fields : colons("--with-keygrip", "--with-subkey-fingerprint", "--list-keys"))
+		{
+			if ("fpr".equals(fields[0]))
+			{
+				fingerprint = fields[9];
+			}
+			else if ("grp".equals(fields[0]) && fingerprint != null)
+			{
+				keygrips.put(fingerprint, fields[9]);
+				fingerprint = null;
+			}
+		}
+		return keygrips;
 	}
 
 	/**

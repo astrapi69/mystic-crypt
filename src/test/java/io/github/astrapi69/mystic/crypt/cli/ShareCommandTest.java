@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -42,6 +43,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import io.github.astrapi69.mystic.crypt.secret.SecretShare;
+import io.github.astrapi69.mystic.crypt.secret.SecretSharing;
 
 /**
  * Unit tests for the {@code share split} and {@code share combine} subcommands, driven through the
@@ -210,6 +212,38 @@ class ShareCommandTest extends AbstractCliTest
 		assertEquals(2, run("share", "split", "--secret", "tiny", "-t", "2", "-n", "5"));
 		assertTrue(err.contains("secret length"),
 			"the message must explain the limit, but was: '" + err + "'");
+	}
+
+	/**
+	 * The fixed limit of {@code share split} is the library's: a secret of that many bytes is
+	 * split, one byte more is refused. Red when Bouncy Castle changes its bound
+	 */
+	@Test
+	void theLargestSecret_isTheMostTheLibrarySplits()
+	{
+		assertEquals(3, SecretSharing.split(new byte[ShareCommand.LARGEST_SECRET], 2, 3).size());
+		assertThrows(IllegalArgumentException.class,
+			() -> SecretSharing.split(new byte[ShareCommand.LARGEST_SECRET + 1], 2, 3));
+	}
+
+	/**
+	 * A file one byte over the largest secret is refused before it is read, with its size and the
+	 * limit, and no share is written
+	 */
+	@Test
+	void aFileOverTheLargestSecret_isRefusedBeforeItIsRead(@TempDir File tempDir) throws IOException
+	{
+		File overTheLimit = new File(tempDir, "over.bin");
+		Files.write(overTheLimit.toPath(), new byte[ShareCommand.LARGEST_SECRET + 1]);
+		File shares = new File(tempDir, "shares.txt");
+
+		assertEquals(2, run("share", "split", "--file", overTheLimit.getPath(), "-t", "2", "-n",
+			"3", "-o", shares.getPath()));
+
+		assertTrue(err.contains(overTheLimit.getPath() + " has " + (ShareCommand.LARGEST_SECRET + 1)
+			+ " bytes, more than the " + ShareCommand.LARGEST_SECRET
+			+ " bytes Shamir's secret sharing splits"), err);
+		assertFalse(shares.exists(), "no share is written");
 	}
 
 	@Test

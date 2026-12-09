@@ -50,7 +50,7 @@ JDK 21) instead of carrying Bouncy Castle fallbacks for what the JDK already pro
 
 ## Installation
 
-Latest release on Maven Central: 13.14
+Latest release on Maven Central: 13.15
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.astrapi69/mystic-crypt.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.astrapi69/mystic-crypt)
 
@@ -58,7 +58,7 @@ Latest release on Maven Central: 13.14
 
 ```toml
 [versions]
-mystic-crypt-version = "13.14"
+mystic-crypt-version = "13.15"
 
 [libraries]
 mystic-crypt = { module = "io.github.astrapi69:mystic-crypt", version.ref = "mystic-crypt-version" }
@@ -74,7 +74,7 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation "io.github.astrapi69:mystic-crypt:13.14"
+    implementation "io.github.astrapi69:mystic-crypt:13.15"
 }
 ```
 
@@ -84,7 +84,7 @@ dependencies {
 <dependency>
     <groupId>io.github.astrapi69</groupId>
     <artifactId>mystic-crypt</artifactId>
-    <version>13.14</version>
+    <version>13.15</version>
 </dependency>
 ```
 
@@ -196,8 +196,9 @@ their caller names, `String` by default, and every stream is bounded in depth, r
 Callers that decrypt other types pass them to the constructors that take a class collection. Since
 13.8; see the changelog for what that means when upgrading.
 
-**Utilities** - text obfuscation with rule maps, brute-force and wordlist processors for password
-recovery, Google Maps URL signing.
+**Utilities** - text obfuscation with rule maps, `PrintableText` to show a text from outside (a user
+ID, a reason of a signature check) safely on one line, brute-force and wordlist processors for
+password recovery, Google Maps URL signing.
 
 The [capability matrix](docs/CRYPTO_CAPABILITIES.md) lists every one of these with the classes
 involved, and, just as importantly, what is deliberately *not* implemented and why.
@@ -207,7 +208,7 @@ involved, and, just as importantly, what is deliberately *not* implemented and w
 The published `-all` artifact is a runnable uber-jar:
 
 ```shell
-java -jar mystic-crypt-13.14-all.jar --help
+java -jar mystic-crypt-13.15-all.jar --help
 ```
 
 | Command | Description |
@@ -237,8 +238,8 @@ standard error and goes away in 14.0, because an argument is visible to every pr
 and lands in shell history.
 
 ```shell
-java -jar mystic-crypt-13.14-all.jar hash --password-stdin < password.txt
-java -jar mystic-crypt-13.14-all.jar checksum --algorithm SHA-256 build.gradle
+java -jar mystic-crypt-13.15-all.jar hash --password-stdin < password.txt
+java -jar mystic-crypt-13.15-all.jar checksum --algorithm SHA-256 build.gradle
 ```
 
 ## Documentation

@@ -30,7 +30,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.UUID;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -48,6 +55,12 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class ChecksumCommandTest extends AbstractCliTest
 {
+
+	/** The heap of the JVM that checksums the large file, in MiB */
+	private static final int SMALL_HEAP_MIB = 32;
+
+	/** The size of the large file, in MiB: three times the heap that checksums it */
+	private static final int LARGE_FILE_MIB = 3 * SMALL_HEAP_MIB;
 
 	private static File abcFile(File tempDir) throws IOException
 	{
@@ -206,5 +219,44 @@ class ChecksumCommandTest extends AbstractCliTest
 	{
 		assertEquals(0, run("checksum", "--help"));
 		assertTrue(out.contains("--hmac"), "stdout was: '" + out + "'");
+	}
+
+	/**
+	 * The file is read in blocks, not into one array: a file larger than the heap of the JVM that
+	 * checksums it gets its digest. Read whole, it ended in an OutOfMemoryError that no handler of
+	 * the command line answers, with a stack trace and exit code 1, as a file over 2 GiB does on
+	 * any heap
+	 */
+	@Test
+	void aFileLargerThanTheHeapGetsItsDigest(@TempDir File tempDir) throws Exception
+	{
+		File large = new File(tempDir, "large.bin");
+		MessageDigest digest = MessageDigest.getInstance("SHA-256");
+		SeparateJvm.writeFile(large, LARGE_FILE_MIB, digest::update);
+
+		SeparateJvm.Answer answer = SeparateJvm.run(tempDir, SMALL_HEAP_MIB, "", "checksum",
+			large.getPath());
+
+		assertEquals(0, answer.exitCode(), "stderr was: '" + answer.err() + "'");
+		assertEquals(HexFormat.of().formatHex(digest.digest()),
+			answer.out().strip().split("\\s+")[0]);
+	}
+
+	/** The keyed digest reads the file in blocks as well */
+	@Test
+	void aFileLargerThanTheHeapGetsItsKeyedDigest(@TempDir File tempDir) throws Exception
+	{
+		File large = new File(tempDir, "large.bin");
+		String key = UUID.randomUUID().toString();
+		Mac mac = Mac.getInstance("HmacSHA256");
+		mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+		SeparateJvm.writeFile(large, LARGE_FILE_MIB, mac::update);
+
+		SeparateJvm.Answer answer = SeparateJvm.run(tempDir, SMALL_HEAP_MIB, key + "\n", "checksum",
+			"--hmac", "--key-stdin", large.getPath());
+
+		assertEquals(0, answer.exitCode(), "stderr was: '" + answer.err() + "'");
+		assertEquals(HexFormat.of().formatHex(mac.doFinal()),
+			answer.out().strip().split("\\s+")[0]);
 	}
 }
