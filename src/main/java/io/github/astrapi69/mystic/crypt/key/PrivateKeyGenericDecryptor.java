@@ -102,6 +102,9 @@ public class PrivateKeyGenericDecryptor<T extends Serializable>
 	 *            The private key
 	 * @param allowedTypes
 	 *            every class the decrypted object is made of, the object's own class first
+	 * @throws IllegalArgumentException
+	 *             when the collection holds two different classes that a stream could not tell
+	 *             apart, as {@link FilteredDeserialization#allowing(Collection, long)} describes
 	 */
 	public PrivateKeyGenericDecryptor(final PrivateKey privateKey,
 		final Collection<Class<?>> allowedTypes)
@@ -118,6 +121,9 @@ public class PrivateKeyGenericDecryptor<T extends Serializable>
 	 *            The decryptor that will do the most work
 	 * @param allowedTypes
 	 *            every class the decrypted object is made of, the object's own class first
+	 * @throws IllegalArgumentException
+	 *             when the collection holds two different classes that a stream could not tell
+	 *             apart, as {@link FilteredDeserialization#allowing(Collection, long)} describes
 	 */
 	public PrivateKeyGenericDecryptor(final PrivateKeyDecryptor decryptor,
 		final Collection<Class<?>> allowedTypes)

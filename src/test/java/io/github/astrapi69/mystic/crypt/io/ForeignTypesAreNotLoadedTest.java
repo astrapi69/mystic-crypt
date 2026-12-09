@@ -25,6 +25,7 @@
 package io.github.astrapi69.mystic.crypt.io;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -83,9 +84,11 @@ import io.github.astrapi69.mystic.crypt.key.PublicKeyGenericEncryptor;
 /**
  * What a stream's names become, and when. A filter alone is asked late: the JDK first resolves the
  * class a stream names, which loads it and for a dynamic proxy defines a class, and asks the filter
- * afterwards. To see that, a reader runs here in a class loader of its own that notes every class
- * it is asked for; the first test shows that the note catches what a plain filtered stream does.
- * Every crafted stream is harmless: types that do nothing, and names of types that do not exist.
+ * afterwards. The reader binds every name itself, to the class its allow-list holds under that
+ * name, and refuses every other name before a class loader is asked for it. To see that, a reader
+ * runs here in a class loader of its own that notes every class it is asked for; the first test
+ * shows that the note catches what a plain filtered stream does. Every crafted stream is harmless:
+ * types that do nothing, and names of types that do not exist.
  */
 class ForeignTypesAreNotLoadedTest
 {
@@ -355,14 +358,18 @@ class ForeignTypesAreNotLoadedTest
 				serialized(proxyOf(ForeignInterface.class)), ForeignInterface.class.getName()));
 	}
 
-	/** Today: the filter refused the type, and by then the class loader had been asked for it */
-	private static void assertLoadedAnyway(final InvalidClassException refused,
+	/**
+	 * The reader itself refused the type, by its name, and the class loader was never asked for it.
+	 * Asked now, the loader finds the type, and notes that it was asked
+	 */
+	private static void assertNeverLoaded(final InvalidClassException refused,
 		final RecordingLoader loader, final String type) throws ClassNotFoundException
 	{
-		assertTrue(refused.getMessage().contains("REJECTED"), refused.getMessage());
-		assertTrue(loader.wasAskedFor(type), "the class loader was not asked for " + type);
+		assertTrue(refused.getMessage().contains("not on the allow-list"), refused.getMessage());
+		assertFalse(loader.wasAskedFor(type), "the class loader was asked for " + type);
 		assertEquals(type, loader.loadClass(type).getName(),
 			"precondition: the loader finds the type when it is asked");
+		assertTrue(loader.wasAskedFor(type), "precondition: the loader notes what it is asked for");
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -383,8 +390,8 @@ class ForeignTypesAreNotLoadedTest
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("foreignStreams")
-	@DisplayName("the reader with an allow-list has loaded the type, too, by the time it refuses it")
-	void theReader_hasLoadedTheType_byTheTimeItRefusesIt(final String what, final byte[] stream,
+	@DisplayName("the reader with an allow-list refuses the type before a class loader is asked for it")
+	void theReader_refusesTheType_beforeItIsLoaded(final String what, final byte[] stream,
 		final String foreignType) throws Exception
 	{
 		try (RecordingLoader loader = new RecordingLoader())
@@ -392,13 +399,13 @@ class ForeignTypesAreNotLoadedTest
 			InvalidClassException refused = assertThrows(InvalidClassException.class,
 				() -> loader.read("throughTheAllowList", stream));
 
-			assertLoadedAnyway(refused, loader, foreignType);
+			assertNeverLoaded(refused, loader, foreignType);
 		}
 	}
 
 	@Test
-	@DisplayName("the reader of the hybrid envelope has loaded a foreign type by the time it refuses it")
-	void theEnvelopeReader_hasLoadedAForeignType_byTheTimeItRefusesIt() throws Exception
+	@DisplayName("the reader of the hybrid envelope refuses a foreign type before it is loaded")
+	void theEnvelopeReader_refusesAForeignType_beforeItIsLoaded() throws Exception
 	{
 		byte[] crafted = serialized(new Foreign());
 
@@ -407,13 +414,13 @@ class ForeignTypesAreNotLoadedTest
 			InvalidClassException refused = assertThrows(InvalidClassException.class,
 				() -> loader.read("throughTheEnvelopeReader", keyPair.getPrivate(), crafted));
 
-			assertLoadedAnyway(refused, loader, Foreign.class.getName());
+			assertNeverLoaded(refused, loader, Foreign.class.getName());
 		}
 	}
 
 	@Test
-	@DisplayName("the reader of a decrypted object has loaded a foreign type by the time it refuses it")
-	void thePayloadReader_hasLoadedAForeignType_byTheTimeItRefusesIt() throws Exception
+	@DisplayName("the reader of a decrypted object refuses a foreign type before it is loaded")
+	void thePayloadReader_refusesAForeignType_beforeItIsLoaded() throws Exception
 	{
 		byte[] encrypted = new PublicKeyGenericEncryptor<Serializable>(keyPair.getPublic())
 			.encrypt(new Foreign());
@@ -423,13 +430,13 @@ class ForeignTypesAreNotLoadedTest
 			InvalidClassException refused = assertThrows(InvalidClassException.class,
 				() -> loader.read("throughThePayloadReader", keyPair.getPrivate(), encrypted));
 
-			assertLoadedAnyway(refused, loader, Foreign.class.getName());
+			assertNeverLoaded(refused, loader, Foreign.class.getName());
 		}
 	}
 
 	@Test
-	@DisplayName("the reader of an encrypted file has loaded a foreign type by the time it refuses it")
-	void theFileReader_hasLoadedAForeignType_byTheTimeItRefusesIt() throws Exception
+	@DisplayName("the reader of an encrypted file refuses a foreign type before it is loaded")
+	void theFileReader_refusesAForeignType_beforeItIsLoaded() throws Exception
 	{
 		String key = madeUpKey();
 		byte[] salt = eightRandomBytes();
@@ -441,52 +448,56 @@ class ForeignTypesAreNotLoadedTest
 			InvalidClassException refused = assertThrows(InvalidClassException.class,
 				() -> loader.read("throughTheFileReader", key, salt, encrypted));
 
-			assertLoadedAnyway(refused, loader, Foreign.class.getName());
+			assertNeverLoaded(refused, loader, Foreign.class.getName());
 		}
 	}
 
 	@Test
-	@DisplayName("for a type that does not exist, the class path is searched before the allow-list is asked")
-	void deserialize_aTypeThatDoesNotExist_isSearchedFor() throws Exception
+	@DisplayName("a type that does not exist is refused by its name: nothing searches the class path for it")
+	void deserialize_aTypeThatDoesNotExist_isRefusedByItsName() throws Exception
 	{
 		byte[] stream = naming("no.such.Type", 0L);
 
-		ClassNotFoundException searched = assertThrows(ClassNotFoundException.class,
+		InvalidClassException refused = assertThrows(InvalidClassException.class,
 			() -> FilteredDeserialization.deserialize(stream, String.class,
 				FilteredDeserialization.allowing(List.of(String.class))));
 
-		assertTrue(searched.getMessage().contains("no.such.Type"), searched.getMessage());
+		assertTrue(refused.getMessage().startsWith("no.such.Type; "), refused.getMessage());
 	}
 
 	@Test
-	@DisplayName("the failed search repeats a name with control characters as the stream gave it")
-	void deserialize_aNameWithControlCharacters_isRepeatedAsItCame() throws Exception
+	@DisplayName("the refusal shows a name with control characters on one line, a ? for each of them")
+	void deserialize_aNameWithControlCharacters_isShownOnOneLine() throws Exception
 	{
 		byte[] stream = naming("no.such\u001B\n.Type", 0L);
 
-		ClassNotFoundException searched = assertThrows(ClassNotFoundException.class,
+		InvalidClassException refused = assertThrows(InvalidClassException.class,
 			() -> FilteredDeserialization.deserialize(stream, String.class,
 				FilteredDeserialization.allowing(List.of(String.class))));
 
-		assertTrue(searched.getMessage().contains("\u001B\n"), searched.getMessage());
+		assertTrue(refused.getMessage().startsWith("no.such??.Type; "), refused.getMessage());
 	}
 
 	@Test
-	@DisplayName("an allow-list takes two different classes of one name, although a stream can only mean one of them")
-	void allowing_twoClassesOfOneName_areTaken() throws Exception
+	@DisplayName("an allow-list with two different classes of one name is refused: a stream names a class by its name, so the list could not say which of the two it means")
+	void allowing_twoClassesOfOneName_isRefused() throws Exception
 	{
 		try (RecordingLoader other = new RecordingLoader())
 		{
 			Class<?> twin = other.loadClass(Foreign.class.getName());
 			assertNotSame(Foreign.class, twin, "precondition: the same name, another class");
 
-			assertNotNull(FilteredDeserialization.allowing(List.of(Foreign.class, twin)));
+			IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+				() -> FilteredDeserialization.allowing(List.of(Foreign.class, twin)));
+
+			assertTrue(refused.getMessage().contains(Foreign.class.getName()),
+				refused.getMessage());
 		}
 	}
 
 	@Test
-	@DisplayName("an allow-list takes two proxy classes of the same interfaces, although a stream can only mean one of them")
-	void allowing_twoProxyClassesOfTheSameInterfaces_areTaken() throws Exception
+	@DisplayName("an allow-list with two proxy classes of the same interfaces is refused: a stream names a proxy by its interfaces, so the list could not say which of the two it means")
+	void allowing_twoProxyClassesOfTheSameInterfaces_isRefused() throws Exception
 	{
 		Class<?> listed = proxyOf(ForeignInterface.class).getClass();
 
@@ -497,13 +508,17 @@ class ForeignTypesAreNotLoadedTest
 				new IdleHandler()).getClass();
 			assertNotSame(listed, twin, "precondition: the same interface names, another class");
 
-			assertNotNull(FilteredDeserialization.allowing(List.of(listed, twin)));
+			IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+				() -> FilteredDeserialization.allowing(List.of(listed, twin)));
+
+			assertTrue(refused.getMessage().contains(ForeignInterface.class.getName()),
+				refused.getMessage());
 		}
 	}
 
 	@Test
-	@DisplayName("the reader of an encrypted file takes such a list, too, when it is built")
-	void theFileReader_builtWithTwoClassesOfOneName_takesThem() throws Exception
+	@DisplayName("the reader of an encrypted file refuses such a list when it is built, not when it first reads")
+	void theFileReader_builtWithTwoClassesOfOneName_refusesThem() throws Exception
 	{
 		CryptModel<Cipher, String, String> model = Reads.fileModel(madeUpKey(), eightRandomBytes());
 
@@ -511,14 +526,15 @@ class ForeignTypesAreNotLoadedTest
 		{
 			Class<?> twin = other.loadClass(Foreign.class.getName());
 
-			assertNotNull(new GenericObjectDecryptor<Serializable, String>(model,
-				List.of(Foreign.class, twin)));
+			assertThrows(IllegalArgumentException.class,
+				() -> new GenericObjectDecryptor<Serializable, String>(model,
+					List.of(Foreign.class, twin)));
 		}
 	}
 
 	@Test
-	@DisplayName("a name in the stream is bound to what the reader's class loader finds, which is not the listed class of that name")
-	void deserialize_aNameOfAListedClass_isBoundByTheClassLoader() throws Exception
+	@DisplayName("a name in the stream is bound to the class the allow-list holds under it, whatever a class loader would find")
+	void deserialize_aNameOfAListedClass_isBoundToThatClass() throws Exception
 	{
 		byte[] stream = serialized(new Foreign());
 
@@ -527,9 +543,10 @@ class ForeignTypesAreNotLoadedTest
 			Class<?> listed = other.loadClass(Foreign.class.getName());
 			assertNotSame(Foreign.class, listed, "precondition: the same name, another class");
 
-			assertThrows(InvalidClassException.class,
-				() -> FilteredDeserialization.deserialize(stream, Object.class,
-					FilteredDeserialization.allowing(List.of(listed))));
+			Object read = FilteredDeserialization.deserialize(stream, Object.class,
+				FilteredDeserialization.allowing(List.of(listed)));
+
+			assertSame(listed, read.getClass());
 		}
 	}
 
@@ -558,7 +575,10 @@ class ForeignTypesAreNotLoadedTest
 				FilteredDeserialization.allowing(List.of(listed.getClass(), ForeignInterface.class,
 					Runnable.class, Proxy.class, IdleHandler.class))));
 
-		assertTrue(refused.getMessage().contains("REJECTED"), refused.getMessage());
+		assertTrue(
+			refused.getMessage()
+				.startsWith("a dynamic proxy (interfaces: 2, first: java.lang.Runnable); "),
+			refused.getMessage());
 	}
 
 	@Test
@@ -572,7 +592,8 @@ class ForeignTypesAreNotLoadedTest
 			() -> FilteredDeserialization.deserialize(stream, Object.class,
 				FilteredDeserialization.allowing(List.of(Proxy.class, IdleHandler.class))));
 
-		assertTrue(refused.getMessage().contains("REJECTED"), refused.getMessage());
+		assertTrue(refused.getMessage().startsWith("a dynamic proxy (interfaces: 0); "),
+			refused.getMessage());
 
 		Object read = FilteredDeserialization.deserialize(stream, Object.class,
 			FilteredDeserialization
