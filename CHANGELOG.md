@@ -1,6 +1,60 @@
 ## Change log
 ----------------------
 
+Version 13.15
+---------------
+
+A minor release: `PrintableText.neutralize` shows a text from outside safely on one line; the command line refuses an
+input larger than the heap allows before reading it, with exit code 2 instead of an `OutOfMemoryError`, and `checksum`
+reads its file in blocks, so a file of any size gets its digest; `ObfuscatorExtensions.inverse(BiMap)` and
+`ObfuscatorExtensions.disentangleImproved(BiMap, String)` are deprecated for removal in 14.0.
+
+ADDED:
+
+- `PrintableText.neutralize(String)` in the new package `io.github.astrapi69.mystic.crypt.text`: shows a text from
+  outside, such as a user ID or the reason of an OpenPGP signature check, safely on one line, with `?` for every control
+  character, format character (the bidirectional overrides among them) and line or paragraph separator. The command
+  line uses the same replacement, and the javadoc of `OpenPgpSignatureCheck` names the components that need it (#402,
+  PR #404).
+
+CHANGED:
+
+- build only: PIT 1.30.2 instead of 1.30.1 (PR #391).
+
+DEPRECATED:
+
+- `ObfuscatorExtensions.inverse(BiMap)` and `ObfuscatorExtensions.disentangleImproved(BiMap, String)` are deprecated for
+  removal and are removed in 14.0. `inverse(BiMap)` cannot invert a chain of rules, one whose replacement character is
+  another rule's character, and throws an `IllegalArgumentException` for one (#295). Use instead:
+  - for `disentangleImproved(BiMap, String)`: `disentangle(BiMap, String)`, which handles chains;
+  - for `inverse(BiMap)`: `disentangle(BiMap, String)` as well, which reverses the rules without inverting them; its
+    only use was `disentangleImproved` (PR #405).
+
+FIXED:
+
+- `cert --critical` refuses a name that is none of `basic-constraints`, `key-usage` and `san`, with the value and the
+  three that exist, exit code 2 and no certificate written; before, a mistyped name was ignored and the certificate was
+  written with nothing marked critical. Names are trimmed and compared case-insensitively (#377).
+- `cert --help` shows again that `--key-usage` and `--critical` take a comma separated list; parsing is unchanged
+  (#376).
+- `checksum` reads its file in blocks of 8 KiB, so a file of any size gets its digest or keyed digest; before, it read
+  the whole file into memory, and a file larger than the heap ended with an `OutOfMemoryError` and exit code 1 (#378,
+  PR #383).
+- `encrypt`, `decrypt`, `sign`, `verify-signature`, `share split` and `convert` refuse an input larger than the heap
+  allows before reading it, with exit code 2 and one line naming the size and the limit (the smaller of the largest
+  array and an eighth of the maximum heap); before, such an input ended in an `OutOfMemoryError` with a stack trace and
+  exit code 1, and one over 2 GiB did so on any heap. `share split` refuses a file over 65534 bytes, the bound of Bouncy
+  Castle's splitter, before reading it, and each command's `--help` names its limit. Text read from standard input by
+  `encrypt`, `decrypt`, `obfuscate` and `disentangle` goes through the same limit (#378, PR #393).
+- `keyx send` and `keyx receive` (their key, handshake and message files and a message from standard input) and
+  `share combine` (its `--file`) refuse an input larger than the same limit before reading it, and their `--help`
+  names it. The first line of `--passphrase-file` and every secret given with a `--...-stdin` flag are read up to the
+  first line end and refused once that line holds more than the limit; a large passphrase file with a short first
+  line is still read. Before, each of them ended in an `OutOfMemoryError` with a stack trace and exit code 1 on an
+  input larger than the heap (#378, PR #396).
+- `release-key status` recognizes a secret key file of a GnuPG home that is written in the canonical S-expression form;
+  before, its key was reported as `UNKNOWN` instead of its state, for example `OFFLINE` (#256, PR #385).
+
 Version 13.14
 ---------------
 
