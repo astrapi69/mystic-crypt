@@ -28,6 +28,7 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 import javax.crypto.spec.PBEKeySpec;
@@ -48,21 +49,55 @@ import javax.crypto.spec.PBEKeySpec;
  * A copy that never leaves the method cannot be read by a test through the method's result, and
  * without its wipe the secret stays in memory longer - a change of behaviour no assertion on the
  * result can see. So every copy goes through here, and after the wipe a test can look at each one
- * (#227).
+ * (#227): {@link #watch(Consumer)} shows them to it, in this library's tests and in a consumer's
+ * (#416).
  */
 public final class SecretCopies implements AutoCloseable
 {
 
 	/**
-	 * What a test watches: after closing, every copy is shown to it, already overwritten. Empty
-	 * outside a test; package-private, so a test that wants to watch lives in this package
+	 * The innermost open {@link #watch(Consumer)} block of a thread: after closing, every copy is
+	 * shown to its watcher, already overwritten. Empty outside such a block
 	 */
-	static final ThreadLocal<Consumer<Object>> WATCHER = new ThreadLocal<>();
+	private static final ThreadLocal<Watching> WATCHING = new ThreadLocal<>();
 
 	private final List<Held> held = new ArrayList<>();
 
 	private SecretCopies()
 	{
+	}
+
+	/**
+	 * Lets a test watch on the current thread: until the handle it returns is closed, every copy a
+	 * {@link SecretCopies} of this thread held is shown to the given watcher when that holder is
+	 * closed, already overwritten. A consumer that routes its own copies through here asserts with
+	 * it, from its own tests, that each one was overwritten (#416):
+	 *
+	 * <pre>
+	 * List&lt;Object&gt; shown = new ArrayList&lt;&gt;();
+	 * try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+	 * {
+	 * 	methodThatHoldsItsCopies();
+	 * }
+	 * </pre>
+	 *
+	 * The watcher never sees a secret: a copy is shown after it was overwritten. Blocks nest: the
+	 * innermost one watches, and closing it gives the watching back to the one around it. Handles
+	 * are closed in the reverse order they were opened, as try-with-resources does, and on the
+	 * thread that opened them
+	 *
+	 * @param watcher
+	 *            what every overwritten copy is shown to
+	 * @return the handle that ends the watching when it is closed
+	 * @throws NullPointerException
+	 *             if the watcher is null
+	 */
+	public static Watch watch(final Consumer<Object> watcher)
+	{
+		Objects.requireNonNull(watcher, "watcher");
+		Watching watching = new Watching(watcher, WATCHING.get());
+		WATCHING.set(watching);
+		return watching;
 	}
 
 	/**
@@ -143,10 +178,10 @@ public final class SecretCopies implements AutoCloseable
 	public void close()
 	{
 		held.forEach(copy -> copy.overwrite().run());
-		Consumer<Object> watcher = WATCHER.get();
-		if (watcher != null)
+		Watching watching = WATCHING.get();
+		if (watching != null)
 		{
-			held.forEach(copy -> watcher.accept(copy.copy()));
+			held.forEach(copy -> watching.watcher.accept(copy.copy()));
 		}
 	}
 
@@ -161,5 +196,63 @@ public final class SecretCopies implements AutoCloseable
 
 	/** A copy held, and how it is overwritten: each kind brings its own, so no kind is unknown */
 	private record Held(Object copy, Runnable overwrite) {
+	}
+
+	/**
+	 * The handle of a {@link SecretCopies#watch(Consumer)} block: closing it ends the watching
+	 */
+	public interface Watch extends AutoCloseable
+	{
+
+		/**
+		 * Ends the watching and gives it back to the block around this one, if there is one.
+		 * Closing a second time does nothing
+		 *
+		 * @throws IllegalStateException
+		 *             if a block opened inside this one is still open, or if this is another thread
+		 *             than the one that opened the block; the watching then goes on unchanged
+		 */
+		@Override
+		void close();
+	}
+
+	/** One open block: its watcher, and the block around it, null if there is none */
+	private static final class Watching implements Watch
+	{
+
+		private final Consumer<Object> watcher;
+
+		private final Watching around;
+
+		private boolean closed;
+
+		private Watching(final Consumer<Object> watcher, final Watching around)
+		{
+			this.watcher = watcher;
+			this.around = around;
+		}
+
+		@Override
+		public void close()
+		{
+			if (closed)
+			{
+				return;
+			}
+			if (WATCHING.get() != this)
+			{
+				throw new IllegalStateException(
+					"a watch is closed in the reverse order it was opened, on the thread that opened it");
+			}
+			closed = true;
+			if (around == null)
+			{
+				WATCHING.remove();
+			}
+			else
+			{
+				WATCHING.set(around);
+			}
+		}
 	}
 }

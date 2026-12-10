@@ -69,16 +69,18 @@ class SecretCopiesTest
 
 	private final List<Object> shown = new ArrayList<>();
 
+	private SecretCopies.Watch watching;
+
 	@BeforeEach
 	void watch()
 	{
-		SecretCopies.WATCHER.set(shown::add);
+		watching = SecretCopies.watch(shown::add);
 	}
 
 	@AfterEach
 	void stopWatching()
 	{
-		SecretCopies.WATCHER.remove();
+		watching.close();
 	}
 
 	@Test

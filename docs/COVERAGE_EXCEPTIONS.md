@@ -252,7 +252,7 @@ by why it stays.
 
 - `PassphraseCryptor.deriveKey` used to stand here: the wipe of the derived key bytes, argued as
   killable only by exposing the array to a test. #227 found the way that costs nothing: the copy goes
-  through `SecretCopies`, which a test in the `secret` package can watch, and the mutant is killed.
+  through `SecretCopies`, which a test can watch with `SecretCopies.watch`, and the mutant is killed.
   The same holds for the `Ed25519ExpandedPrivateKey.of` and `SeedDerivation.keyPairOf` wipes that
   were listed above as unobservable.
 
