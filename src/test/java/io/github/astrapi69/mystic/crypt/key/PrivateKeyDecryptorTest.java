@@ -26,6 +26,7 @@ package io.github.astrapi69.mystic.crypt.key;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -288,8 +289,9 @@ public class PrivateKeyDecryptorTest
 	/**
 	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with an envelope whose stream
 	 * holds an object of another type in the place of one of its two byte arrays: a string, or an
-	 * envelope, both of which the allow-list lets through. The read ends in the
-	 * {@link ClassCastException} of the field assignment, over every constructor variant
+	 * envelope, both of which the allow-list lets through. It is refused as bytes that are no
+	 * envelope, with the {@link ClassCastException} of the field assignment as the cause, over
+	 * every constructor variant
 	 *
 	 * @param testCase
 	 *            the part, what stands in its place and the constructor variant
@@ -298,8 +300,8 @@ public class PrivateKeyDecryptorTest
 	 */
 	@ParameterizedTest
 	@MethodSource("partsOfAnotherType")
-	public void decrypt_ofAnEnvelopeWithAPartOfAnotherType_endsInAClassCastException(
-		PartOfAnotherType testCase) throws Exception
+	public void decrypt_ofAnEnvelopeWithAPartOfAnotherType_isRefused(PartOfAnotherType testCase)
+		throws Exception
 	{
 		KeyPair keyPair = newKeyPair();
 		AesRsaCryptModel envelope = legacyEnvelope(keyPair.getPublic(), PAYLOAD);
@@ -308,8 +310,12 @@ public class PrivateKeyDecryptorTest
 		PrivateKeyDecryptor decryptor = testCase.constructors().decryptorFactory()
 			.apply(keyPair.getPrivate());
 
-		assertThrows(ClassCastException.class, () -> decryptor.decrypt(withAnotherType),
-			testCase.description());
+		InvalidObjectException refused = assertThrows(InvalidObjectException.class,
+			() -> decryptor.decrypt(withAnotherType), testCase.description());
+
+		assertEquals("the stream holds a value of another type than the field it stands for",
+			refused.getMessage(), testCase.description());
+		assertInstanceOf(ClassCastException.class, refused.getCause(), testCase.description());
 	}
 
 	/** An envelope of its own two byte arrays, to stand where a byte array belongs */

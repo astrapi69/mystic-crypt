@@ -151,8 +151,8 @@ public final class FilteredDeserialization
 	 *             when the stream names a class that is not on the allow-list, or the filter
 	 *             refuses a class or a limit
 	 * @throws InvalidObjectException
-	 *             when the stream gives null, or holds an allowed object of another type than the
-	 *             expected one
+	 *             when the stream gives null, holds an allowed object of another type than the
+	 *             expected one, or holds a value of another type than the field it stands for
 	 * @throws IOException
 	 *             when the bytes are not a serialized object
 	 * @throws ClassNotFoundException
@@ -165,7 +165,7 @@ public final class FilteredDeserialization
 	{
 		try (ObjectInputStream in = open(new ByteArrayInputStream(bytes), filter))
 		{
-			Object object = in.readObject();
+			Object object = readOne(in);
 			if (!expected.isInstance(object))
 			{
 				throw new InvalidObjectException("expected a " + expected.getName()
@@ -173,6 +173,27 @@ public final class FilteredDeserialization
 					+ (object == null ? "gives null" : "holds a " + object.getClass().getName()));
 			}
 			return expected.cast(object);
+		}
+	}
+
+	/**
+	 * Reads the next object of the stream. A stream can hold a value of another type than the field
+	 * it stands for: a string, which no filter is asked about, or an object of an allowed class.
+	 * The JDK assigns the field while it reads and answers that with a {@link ClassCastException};
+	 * here it is refused like every other stream that does not hold what was expected
+	 */
+	private static Object readOne(final ObjectInputStream in)
+		throws IOException, ClassNotFoundException
+	{
+		try
+		{
+			return in.readObject();
+		}
+		catch (ClassCastException ofAnotherType)
+		{
+			throw new InvalidObjectException(
+				"the stream holds a value of another type than the field it stands for",
+				ofAnotherType);
 		}
 	}
 
