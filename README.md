@@ -332,6 +332,11 @@ What a release consists of, in the order it is run:
    after it, so that a break shows the day the release appears; each is merged by RL-065, a runtime
    major in a session of its own.
 
+`./gradlew build` runs `apiCompatibility` as part of `check`: it compares the public API with
+release `apiBaselineVersion` from Maven Central and, within the same major version, fails on a
+binary or source incompatible change unless a documented entry (element, reason, issue) in
+`gradle/api-compatibility-exclusions.gradle` accepts it; a higher major only reports it.
+
 **A security fix on its way to a release.** Until its advisory is published, nothing public says
 that a change is the fix of an advisory, or describes the defect: not the branch name, not the
 commit message, not the title or the body of the pull request, not a test plan and not the
