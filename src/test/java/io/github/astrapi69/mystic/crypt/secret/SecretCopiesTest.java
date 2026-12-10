@@ -178,13 +178,19 @@ class SecretCopiesTest
 	}
 
 	@Test
-	@DisplayName("deriving a key pair from a seed leaves the private key bytes overwritten")
-	void deriningAKeyPairFromASeed_leavesThePrivateKeyBytesOverwritten()
+	@DisplayName("deriving a key pair from a seed leaves every key, chain code, digest and child input of the way overwritten")
+	void derivingAKeyPairFromASeed_leavesEveryCopyOfTheWayOverwritten()
 	{
 		SeedDerivation.keyPairOf(SeedDerivation.Curve.ED25519, new byte[32], 44, 0, 0);
 
 		assertEveryCopyIsOverwritten();
-		assertEquals(1, countOf(byte[].class), "the derived private key bytes: " + shown);
+		assertEquals(4, countOfBytes(64),
+			"the digest of the master node and of each of the three children: " + shown);
+		assertEquals(3, countOfBytes(37),
+			"the input of each of the three children, which holds its parent's key: " + shown);
+		assertEquals(8, countOfBytes(32),
+			"the key and the chain code of the four nodes, the derived key among them: " + shown);
+		assertEquals(15, shown.size(), "and nothing else: " + shown);
 	}
 
 	@Test
@@ -275,5 +281,11 @@ class SecretCopiesTest
 	private long countOf(final Class<?> kind)
 	{
 		return shown.stream().filter(kind::isInstance).count();
+	}
+
+	private long countOfBytes(final int length)
+	{
+		return shown.stream().filter(copy -> copy instanceof byte[] bytes && bytes.length == length)
+			.count();
 	}
 }
