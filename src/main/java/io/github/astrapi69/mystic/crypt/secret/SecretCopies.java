@@ -103,7 +103,9 @@ public final class SecretCopies implements AutoCloseable
 	/**
 	 * Opens a new, empty holder
 	 *
-	 * @return a new, empty holder, to be closed when the method is done with its copies
+	 * @return a new, empty holder, to be closed when the method is done with its copies, or, kept
+	 *         by an object that holds secret material as long as it lives, when that object is
+	 *         closed
 	 */
 	public static SecretCopies open()
 	{
