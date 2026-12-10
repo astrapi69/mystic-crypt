@@ -1,9 +1,9 @@
 name: Test Cases Badge
 
+# Counts the tests and writes the number into the badge. On a push only: a pull request wrote no
+# badge, and ran the tests a second time beside the build to count them.
 on:
   push:
-    branches: [main, develop]
-  pull_request:
     branches: [main, develop]
 
 jobs:
@@ -56,7 +56,6 @@ jobs:
           echo "Test cases found: $TOTAL"
 
       - name: Update badge
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
         uses: schneegans/dynamic-badges-action@28b0fa8bdeb46170ac397105ece0c1fe58f68910 # v1.9.0
         with:
           auth: ${{ secrets.GIST_TOKEN }}
