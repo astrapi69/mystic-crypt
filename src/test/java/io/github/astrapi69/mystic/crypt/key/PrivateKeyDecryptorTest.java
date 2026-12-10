@@ -39,6 +39,7 @@ import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Security;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import javax.crypto.Cipher;
@@ -258,6 +259,65 @@ public class PrivateKeyDecryptorTest
 			testCase.description());
 	}
 
+	/**
+	 * One part of another type: which of the two byte arrays of the envelope the stream replaces,
+	 * what stands in its place, and the constructor variant the decryptor is made with
+	 */
+	record PartOfAnotherType(String description, Function<AesRsaCryptModel, byte[]> part,
+		Object inItsPlace, ConstructorCase constructors) {
+	}
+
+	static Stream<PartOfAnotherType> partsOfAnotherType()
+	{
+		return constructorCases().flatMap(constructors -> Stream.of(
+			new PartOfAnotherType(
+				"a string in the place of the encrypted key, " + constructors.description(),
+				AesRsaCryptModel::getEncryptedKey, "no bytes", constructors),
+			new PartOfAnotherType(
+				"a string in the place of the encrypted content, " + constructors.description(),
+				AesRsaCryptModel::getSymmetricKeyEncryptedObject, "no bytes", constructors),
+			new PartOfAnotherType(
+				"an envelope in the place of the encrypted key, " + constructors.description(),
+				AesRsaCryptModel::getEncryptedKey, anotherEnvelope(), constructors),
+			new PartOfAnotherType(
+				"an envelope in the place of the encrypted content, " + constructors.description(),
+				AesRsaCryptModel::getSymmetricKeyEncryptedObject, anotherEnvelope(),
+				constructors)));
+	}
+
+	/**
+	 * Test method for {@link PrivateKeyDecryptor#decrypt(byte[])} with an envelope whose stream
+	 * holds an object of another type in the place of one of its two byte arrays: a string, or an
+	 * envelope, both of which the allow-list lets through. The read ends in the
+	 * {@link ClassCastException} of the field assignment, over every constructor variant
+	 *
+	 * @param testCase
+	 *            the part, what stands in its place and the constructor variant
+	 * @throws Exception
+	 *             is thrown if an error occurs
+	 */
+	@ParameterizedTest
+	@MethodSource("partsOfAnotherType")
+	public void decrypt_ofAnEnvelopeWithAPartOfAnotherType_endsInAClassCastException(
+		PartOfAnotherType testCase) throws Exception
+	{
+		KeyPair keyPair = newKeyPair();
+		AesRsaCryptModel envelope = legacyEnvelope(keyPair.getPublic(), PAYLOAD);
+		byte[] withAnotherType = serializedWith(envelope, testCase.part().apply(envelope),
+			testCase.inItsPlace());
+		PrivateKeyDecryptor decryptor = testCase.constructors().decryptorFactory()
+			.apply(keyPair.getPrivate());
+
+		assertThrows(ClassCastException.class, () -> decryptor.decrypt(withAnotherType),
+			testCase.description());
+	}
+
+	/** An envelope of its own two byte arrays, to stand where a byte array belongs */
+	private static AesRsaCryptModel anotherEnvelope()
+	{
+		return new AesRsaCryptModel(new byte[] { 1 }, new byte[] { 2 });
+	}
+
 	/** A key pair made for this run */
 	private static KeyPair newKeyPair() throws Exception
 	{
@@ -285,6 +345,16 @@ public class PrivateKeyDecryptorTest
 	private static byte[] serializedWithout(final AesRsaCryptModel envelope, final byte[] part)
 		throws IOException
 	{
+		return serializedWith(envelope, part, null);
+	}
+
+	/**
+	 * The given envelope as a stream that holds the given object in the place of the given part,
+	 * whatever its type: the stream writes what it is handed, and only reading it assigns the field
+	 */
+	private static byte[] serializedWith(final AesRsaCryptModel envelope, final byte[] part,
+		final Object inItsPlace) throws IOException
+	{
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (ObjectOutputStream out = new ObjectOutputStream(bytes)
 		{
@@ -295,7 +365,7 @@ public class PrivateKeyDecryptorTest
 			@Override
 			protected Object replaceObject(final Object object)
 			{
-				return object == part ? null : object;
+				return object == part ? inItsPlace : object;
 			}
 		})
 		{
