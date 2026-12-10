@@ -13,9 +13,14 @@ on:
   pull_request:
     branches: [ master, develop ]
   # a test written before its code runs red on a branch of its own, pushed for that run alone and
-  # deleted after it, without a pull request. Such a run publishes nothing and saves no PIT
-  # history: both steps run on a push only
+  # deleted after it, without a pull request. Such a run publishes nothing, and it runs the
+  # mutation tests only when asked to
   workflow_dispatch:
+    inputs:
+      pitest:
+        description: 'Also run the mutation tests (PIT), as a push to develop or master does'
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -25,10 +30,6 @@ jobs:
     steps:
       - name: Checkout sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # a pull request's merge ref and its first parent, the base branch, which the PIT history
-          # step below compares
-          fetch-depth: 2
       - name: Setup Java
         uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with:
@@ -43,10 +44,6 @@ jobs:
       # with a stub for gradlew and a file for Gradle's version service, so it needs no network
       - name: Test the gradle-update script
         run: python3 scripts/gradle_update_test.py
-      # which changes of a pull request make PIT run without its history; the test builds throwaway
-      # repositories, so it needs no network either
-      - name: Test the PIT history scope script
-        run: python3 scripts/pit_history_scope_test.py
       # the project page is checked by page-check.yml on every build of the page, not here: the
       # page follows the release and names the previous one while a pull request is open
       - name: Execute Gradle build
@@ -63,66 +60,31 @@ jobs:
             build/test-results
             build/reports/tests
           retention-days: 14
-      # PIT's history (gradle/mutation-testing.gradle). A pull request reads the history of the last
-      # full run on its base branch and writes none; a push to develop or master runs in full, writes
-      # the history, and only such a run saves it in the cache. The key carries the PIT configuration,
-      # so that a change of it, or of a dependency version, which PIT's history does not notice, starts
-      # from a full run again; and the commit, so that a pull request takes the history of its base
-      # commit, or else the newest one of the same configuration (a pull request can restore the caches
-      # of its base branch).
-      # What the history does not notice (measured in astrapi69/mutantenjagd and
-      # astrapi69/silly-collection, PIT 1.30.1 and 1.30.2): a changed helper of the tests while the test
-      # classes are unchanged, a changed class the mutated class calls, and an earlier TIMED_OUT kept
-      # after its test is gone. So the run of a pull request can count more mutants as detected than a
-      # full run, and the floor is decided by the full run on develop. The first of the three is closed:
-      # a pull request that changes a file under src/test that is no test class takes no history and
-      # runs in full (scripts/pit_history_scope.py, the maintainer's decision of 2026-12-07).
-      - name: PIT history or a full run
-        if: ${{ github.event_name == 'pull_request' }}
-        id: pit-scope
-        shell: bash
-        run: python3 scripts/pit_history_scope.py HEAD^1 HEAD | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: PIT history of the last full run on the base branch
-        if: ${{ github.event_name == 'pull_request' && steps.pit-scope.outputs.history == 'read' }}
-        id: pit-history
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/pitHistory.txt
-          key: pit-history-${{ hashFiles('build.gradle', 'gradle/mutation-testing.gradle', 'gradle/libs.versions.toml') }}-${{ github.event.pull_request.base.sha }}
-          restore-keys: |
-            pit-history-${{ hashFiles('build.gradle', 'gradle/mutation-testing.gradle', 'gradle/libs.versions.toml') }}-
+      # The mutation tests run in full after every merge, on develop and master, and decide the floor
+      # there; a pull request does not run them (the maintainer's decision of 2026-12-10: a pull request
+      # runs the build and the tests, the heavy suites run on the main line). A red run on develop is
+      # fixed before anything else, or the pull request that caused it is reverted. A branch gets a
+      # run when a change needs one: gh workflow run gradle.yml --ref <branch> -f pitest=true
       - name: Mutation testing (PIT, fails below mutationThreshold in build.gradle)
         id: pitest
-        env:
-          PIT_HISTORY: ${{ github.event_name == 'pull_request' && 'read' || 'write' }}
+        if: ${{ github.event_name == 'push' || inputs.pitest }}
         # the output is kept for the summary below; pipefail, so that tee does not hide a failed PIT
         run: |
           set -o pipefail
-          ./gradlew pitest -PpitHistory="$PIT_HISTORY" 2>&1 | tee "$RUNNER_TEMP/pitest.log"
+          ./gradlew pitest 2>&1 | tee "$RUNNER_TEMP/pitest.log"
           # PIT's forked test runs leave src/test/resources/crypt/test.txt
           # deleted (see gradle/mutation-testing.gradle); put it back for the
           # steps after this one.
           git checkout -- src/test/resources/crypt/test.txt
       - name: PIT run in the job summary
-        # what a pull request's run is compared with the full run on develop by: the history taken,
-        # how many mutants PIT took from it, the tests it ran and its own count. Also when PIT failed
-        # the floor, which it checks after writing its counts
-        if: always()
-        env:
-          PIT_HISTORY: ${{ github.event_name == 'pull_request' && 'read' || 'write' }}
-          RESTORED: ${{ steps.pit-history.outputs.cache-matched-key }}
+        # the mutants PIT generated, the tests it ran and its own count. Also when PIT failed the
+        # floor, which it checks after writing its counts
+        if: ${{ always() && steps.pitest.conclusion != 'skipped' }}
         run: |
           {
-            echo "PIT history: $PIT_HISTORY, restored: ${RESTORED:-none}"
-            grep -h -E 'Incremental analysis reduced number of mutations by|>> Generated [0-9]+ mutations|Test strength|>> Ran [0-9]+ tests' "$RUNNER_TEMP/pitest.log" \
+            grep -h -E '>> Generated [0-9]+ mutations|Test strength|>> Ran [0-9]+ tests' "$RUNNER_TEMP/pitest.log" \
               || echo "no PIT counts in the log"
           } | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Keep the history of this full run
-        if: ${{ github.event_name == 'push' && steps.pitest.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/pitHistory.txt
-          key: pit-history-${{ hashFiles('build.gradle', 'gradle/mutation-testing.gradle', 'gradle/libs.versions.toml') }}-${{ github.sha }}
       - name: Upload the mutation report
         # always, like the test reports: PIT's log names a minion that exited with TIMED_OUT, not
         # the mutant, and which mutants timed out, survived or had no coverage is only in
