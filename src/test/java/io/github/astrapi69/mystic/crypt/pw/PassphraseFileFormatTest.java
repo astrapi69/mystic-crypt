@@ -35,9 +35,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The reader of every format a file sealed with a passphrase comes in across this family (#306,
@@ -143,6 +146,55 @@ class PassphraseFileFormatTest
 
 		assertArrayEquals(PASSPHRASE, passphrase,
 			"the caller owns the array, as with PassphraseEnvelope, also for MCRYPT");
+	}
+
+	/**
+	 * The one format both writers of the family write since mystic-crypt-ui#983: the command line's
+	 * {@code MCFILE}, which opens read as an {@code MCFILE} and nothing else
+	 */
+	@Test
+	void seal_writesAnMcfile() throws Exception
+	{
+		byte[] sealed = PassphraseFileFormat.seal(PLAINTEXT, PASSPHRASE);
+
+		assertArrayEquals(MCFILE_MAGIC, Arrays.copyOf(sealed, MCFILE_MAGIC.length));
+		assertArrayEquals(PLAINTEXT, PassphraseEnvelope.decrypt(MCFILE_MAGIC, sealed, PASSPHRASE));
+	}
+
+	@ParameterizedTest(name = "{0} bytes")
+	@ValueSource(ints = { 0, 1, 1 << 20 })
+	void whatSealWrites_opensThroughOpen(final int length) throws Exception
+	{
+		byte[] plaintext = new byte[length];
+		Arrays.fill(plaintext, (byte)'x');
+
+		assertArrayEquals(plaintext, PassphraseFileFormat
+			.open(PassphraseFileFormat.seal(plaintext, PASSPHRASE), PASSPHRASE));
+	}
+
+	@Test
+	void seal_readsThePassphraseAndLeavesItAsItWas() throws Exception
+	{
+		char[] passphrase = PASSPHRASE.clone();
+
+		PassphraseFileFormat.seal(PLAINTEXT, passphrase);
+
+		assertArrayEquals(PASSPHRASE, passphrase, "the caller owns the array, as with open");
+	}
+
+	static Stream<Arguments> passphrasesThatProtectNothing()
+	{
+		return Stream.of(
+			Arguments.of(Named.of("empty", new char[0]), IllegalArgumentException.class),
+			Arguments.of(Named.of("null", null), NullPointerException.class));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("passphrasesThatProtectNothing")
+	void seal_refusesAPassphraseThatProtectsNothing(final char[] passphrase,
+		final Class<? extends RuntimeException> refusal)
+	{
+		assertThrows(refusal, () -> PassphraseFileFormat.seal(PLAINTEXT, passphrase));
 	}
 
 	static Stream<byte[]> notSealed()
