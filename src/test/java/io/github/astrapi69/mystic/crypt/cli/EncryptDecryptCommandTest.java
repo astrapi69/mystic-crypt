@@ -53,6 +53,11 @@ import io.github.astrapi69.mystic.crypt.pw.WindowFixtures;
 class EncryptDecryptCommandTest extends AbstractCliTest
 {
 
+	/**
+	 * The marker {@code encrypt} writes since #160, through PassphraseFileFormat.seal since 14.0
+	 */
+	private static final byte[] MCFILE = "MCFILE".getBytes(StandardCharsets.US_ASCII);
+
 	@Test
 	void aFileSurvivesTheRoundTripByteForByte(@TempDir File tempDir) throws IOException
 	{
@@ -65,9 +70,7 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 
 		assertEquals(0, run("encrypt", "-i", plain.getPath(), "-o", encrypted.getPath(), "-p",
 			"a good passphrase"));
-		assertTrue(
-			PassphraseEnvelope.hasMagic(Files.readAllBytes(encrypted.toPath()),
-				PassphraseCryptSupport.MAGIC),
+		assertTrue(PassphraseEnvelope.hasMagic(Files.readAllBytes(encrypted.toPath()), MCFILE),
 			"the written file must carry the MCFILE marker (#160)");
 		assertFalse(new String(Files.readAllBytes(encrypted.toPath()), StandardCharsets.UTF_8)
 			.contains("with two lines"), "the plaintext must not survive in the output");
@@ -124,9 +127,7 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 	{
 		assertEquals(0, run("encrypt", "--text", "hello over the wire", "-p", "pass"));
 		String base64 = out.trim();
-		assertTrue(
-			PassphraseEnvelope.hasMagic(Base64.getDecoder().decode(base64),
-				PassphraseCryptSupport.MAGIC),
+		assertTrue(PassphraseEnvelope.hasMagic(Base64.getDecoder().decode(base64), MCFILE),
 			"the printed text must be the base64 of an MCFILE blob, but was: '" + base64 + "'");
 
 		assertEquals(0, run("decrypt", "--text", base64, "-p", "pass"));
@@ -187,9 +188,8 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 	{
 		byte[] salt = new byte[PassphraseEnvelope.SALT_LENGTH];
 		java.util.Arrays.fill(salt, (byte)9);
-		byte[] content = ByteBuffer
-			.allocate(PassphraseCryptSupport.MAGIC.length + salt.length + Integer.BYTES + 32)
-			.put(PassphraseCryptSupport.MAGIC).put(salt).putInt(Integer.MAX_VALUE).array();
+		byte[] content = ByteBuffer.allocate(MCFILE.length + salt.length + Integer.BYTES + 32)
+			.put(MCFILE).put(salt).putInt(Integer.MAX_VALUE).array();
 		String base64 = Base64.getEncoder().encodeToString(content);
 
 		int exitCode = assertTimeoutPreemptively(Duration.ofSeconds(10),
