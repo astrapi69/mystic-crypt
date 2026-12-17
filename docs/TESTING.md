@@ -200,8 +200,10 @@ PIT via `info.solidsoft.pitest`, versions in `gradle/libs.versions.toml` (`./gra
 part of `check`/`build` because a run takes minutes); Spotless as part of `build`; GitHub Actions
 running `./gradlew build` on JDK 25 (Temurin) for pushes and pull requests, and `./gradlew pitest`
 after it for pushes to develop and master only. PIT runs in full after every merge, and the floor in
-`build.gradle` is decided there; since 2026-12-10 a pull request does not run it, and a branch gets a
-run by hand when a change needs one (`gh workflow run gradle.yml --ref <branch> -f pitest=true`,
+`build.gradle` is decided there; a red run on develop opens the issue "develop is red: Java CI with
+Gradle" (`.github/workflows/develop-watch.yml`). Since 2026-12-10 a pull request does not run it,
+and a branch gets a run by hand when a change needs one
+(`gh workflow run gradle.yml --ref <branch> -f pitest=true`,
 `.github/workflows/gradle.yml`). That workflow
 uploads SNAPSHOTS only; a release
 is uploaded by pushing a `RELEASE-*` tag, which `publish.yml` acts on (see

@@ -1,0 +1,60 @@
+# Reports a red develop in an issue, so that it is seen before the next merge lands on it.
+#
+# Every workflow below finishes a run on develop after a merge or on its schedule, and nothing else looks at that
+# result: the required checks guard a pull request, not what develop becomes. The mutation tests, for one, run on a
+# push to develop and never on a pull request.
+#
+# When one of them finishes on develop, the develop watch of astrapi69/astrapi69 (its directory develop-watch/) reads
+# that workflow's newest completed push or scheduled run there: red opens the issue "develop is red: <workflow>"
+# (label develop-red) or adds the run to it, green closes it once no newer run of the workflow there is still running.
+# The issue names the run, the commit and the jobs that did not pass, nothing from a log. A run started by hand is not
+# read, and neither is a run of a pull request or of a fork. Started by hand with a run id, the watch reports that run
+# itself, and what it writes says it was replayed. A watch that cannot ask GitHub or cannot write ends red, never
+# green.
+#
+# A workflow that runs on develop and is missing from the list is not watched: whoever adds or renames one adds it
+# here in the same change. Not watched on purpose: the pull request checks (Closing references, Release freeze),
+# Publish to Maven Central (a tag or by hand), Project page (the page build), and what only reports (Test Cases
+# Badge, Dependency submission).
+#
+# The pinned commit of the action is raised by hand, in a pull request of this repository, when the watch changes.
+name: Develop watch
+
+on:
+  workflow_run:
+    workflows:
+      - Java CI with Gradle
+      - CodeQL
+    types: [ completed ]
+    branches: [ develop ]
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: 'A completed push or scheduled run on develop of this repository, reported as it is (replayed)'
+        required: true
+
+permissions: {}
+
+concurrency:
+  # one report per workflow at a time; a newer pending one replaces an older pending one, which loses nothing,
+  # because every report reads the newest run of the workflow on develop
+  group: develop-watch-${{ github.event.workflow_run.workflow_id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Report the state of the workflow on develop
+        uses: astrapi69/astrapi69/develop-watch@e86e63ab2276dca7e0c2973b406d884014b572c6 # astrapi69/astrapi69#83
+        with:
+          run-id: ${{ github.event.workflow_run.id || inputs.run-id }}
+          replay: ${{ github.event_name == 'workflow_dispatch' }}
