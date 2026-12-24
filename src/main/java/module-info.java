@@ -46,8 +46,8 @@ module io.github.astrapisixtynine.mystic.crypt
 	requires transitive io.github.astrapisixtynine.silly.bean;
 	requires io.github.astrapisixtynine.silly.collection;
 	requires org.bouncycastle.pkix;
-	// OpenPGP: the GnuPG home reader and the check of a detached signature; no bcpg type is part
-	// of this module's API
+	// OpenPGP: the GnuPG home reader, the check of a detached signature and the making of one; no
+	// bcpg type is part of this module's API
 	requires org.bouncycastle.pg;
 	// command-line interface
 	requires transitive info.picocli;
@@ -71,6 +71,7 @@ module io.github.astrapisixtynine.mystic.crypt
 	exports io.github.astrapi69.mystic.crypt.obfuscation.character;
 	exports io.github.astrapi69.mystic.crypt.obfuscation.simple;
 	exports io.github.astrapi69.mystic.crypt.openpgp;
+	exports io.github.astrapi69.mystic.crypt.openpgp.signing;
 	exports io.github.astrapi69.mystic.crypt.processor.bruteforce;
 	exports io.github.astrapi69.mystic.crypt.processor.wordlist;
 	exports io.github.astrapi69.mystic.crypt.pw;

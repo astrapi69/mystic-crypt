@@ -1,0 +1,190 @@
+/*
+ * The MIT License
+ *
+ * Copyright (C) 2015 Asterios Raptis
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+package io.github.astrapi69.mystic.crypt.cli;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Date;
+import java.util.HexFormat;
+import java.util.UUID;
+
+import org.bouncycastle.bcpg.PublicKeyPacket;
+import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
+import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSignatureMade;
+
+/**
+ * The {@code sign-openpgp} subcommand. The exit code is the contract: 0 when the signature was
+ * written, 1 when the named key cannot sign (a wrong passphrase, a key that is expired, revoked or
+ * not marked for signing, a fingerprint the key file does not hold), 2 when something else
+ * prevented signing. The passphrase never comes as an argument.
+ */
+class SignOpenPgpCommandTest extends AbstractCliTest
+{
+
+	private static final String SIGNER = "Plugin Signer <plugins@example.org>";
+
+	private static final String PASSPHRASE = "throwaway-" + UUID.randomUUID();
+
+	private static OpenPGPKey key;
+
+	private static String subkey;
+
+	@TempDir
+	Path directory;
+
+	@BeforeAll
+	static void makeTheKey() throws Exception
+	{
+		key = new BcOpenPGPApi()
+			.generateKey(PublicKeyPacket.VERSION_4,
+				Date.from(Instant.now().minus(30, ChronoUnit.DAYS)))
+			.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair())
+			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
+			.addUserId(SIGNER).build(PASSPHRASE.toCharArray());
+		subkey = key.getKeys().stream().filter(component -> !component.isPrimaryKey())
+			.map(component -> HexFormat.of().withUpperCase()
+				.formatHex(component.getPGPPublicKey().getFingerprint()))
+			.findFirst().orElseThrow();
+	}
+
+	private String plugin() throws IOException
+	{
+		return Files.writeString(directory.resolve("checksum-plugin-1.0.0.zip"),
+			"the bytes of a plugin zip\n").toString();
+	}
+
+	private String secretKeyFile() throws IOException
+	{
+		return Files.writeString(directory.resolve("signer-secret.asc"), key.toAsciiArmoredString(),
+			StandardCharsets.US_ASCII).toString();
+	}
+
+	private String publicKeyFile() throws IOException
+	{
+		return Files.writeString(directory.resolve("signer.asc"),
+			ThrowawayOpenPgpKeys.publicKeyOf(key), StandardCharsets.US_ASCII).toString();
+	}
+
+	@Test
+	void theSignature_isWrittenBesideTheFile_withThePassphraseFromStandardInput() throws Exception
+	{
+		String plugin = plugin();
+
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "sign-openpgp", "--in", plugin,
+			"--secret-key", secretKeyFile(), "--key", subkey, "--passphrase-stdin");
+
+		assertEquals(0, exitCode, err);
+		assertTrue(
+			out.startsWith("signed: " + plugin + ".asc by "
+				+ ThrowawayOpenPgpKeys.fingerprintOf(key) + " (subkey " + subkey + "), created "),
+			out);
+		assertEquals(0, run("verify-openpgp", "--in", plugin, "--signature", plugin + ".asc",
+			"--key", publicKeyFile()), out + err);
+	}
+
+	@Test
+	void theLine_namesNoSubkey_whenThePrimaryKeySigned()
+	{
+		String primary = ThrowawayOpenPgpKeys.fingerprintOf(key);
+
+		String line = SignOpenPgpCommand.signedLine(Path.of("plugin.zip.asc"),
+			new OpenPgpSignatureMade(primary, primary, Instant.parse("2026-12-24T12:00:00Z")));
+
+		assertEquals("signed: plugin.zip.asc by " + primary + ", created 2026-12-24T12:00:00Z",
+			line);
+	}
+
+	@Test
+	void theSignature_isWrittenWhereSignatureSays() throws Exception
+	{
+		String plugin = plugin();
+		String elsewhere = directory.resolve("signatures").resolve("plugin.asc").toString();
+		Files.createDirectories(directory.resolve("signatures"));
+
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "sign-openpgp", "--in", plugin,
+			"--secret-key", secretKeyFile(), "--key", subkey, "--signature", elsewhere,
+			"--passphrase-stdin");
+
+		assertEquals(0, exitCode, err);
+		assertTrue(out.startsWith("signed: " + elsewhere + " by "), out);
+		assertFalse(Files.exists(Path.of(plugin + ".asc")), "nothing was written beside the file");
+		assertEquals(0, run("verify-openpgp", "--in", plugin, "--signature", elsewhere, "--key",
+			publicKeyFile()), out + err);
+	}
+
+	@Test
+	void aWrongPassphrase_exitsWithOne_andWritesNoSignature() throws Exception
+	{
+		String plugin = plugin();
+
+		int exitCode = runWithStdin("another-" + UUID.randomUUID() + "\n", "sign-openpgp", "--in",
+			plugin, "--secret-key", secretKeyFile(), "--key", subkey, "--passphrase-stdin");
+
+		assertEquals(1, exitCode, out);
+		assertTrue(err.contains("the passphrase does not open the secret key of " + subkey), err);
+		assertFalse(Files.exists(Path.of(plugin + ".asc")));
+	}
+
+	@Test
+	void aSecretKeyFileThatIsNotThere_exitsWithTwo() throws Exception
+	{
+		String plugin = plugin();
+
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "sign-openpgp", "--in", plugin,
+			"--secret-key", directory.resolve("no-such-key.asc").toString(), "--key", subkey,
+			"--passphrase-stdin");
+
+		assertEquals(2, exitCode, out);
+		assertTrue(err.contains("no-such-key.asc is not a file"), err);
+	}
+
+	@Test
+	void withoutAPassphrase_andWithoutATerminal_exitsWithTwo_andNamesTheWayToGiveOne()
+		throws Exception
+	{
+		String plugin = plugin();
+
+		int exitCode = run("sign-openpgp", "--in", plugin, "--secret-key", secretKeyFile(), "--key",
+			subkey);
+
+		assertEquals(2, exitCode, out);
+		assertTrue(err.contains("pass --passphrase-stdin"), err);
+		assertFalse(Files.exists(Path.of(plugin + ".asc")));
+	}
+}
