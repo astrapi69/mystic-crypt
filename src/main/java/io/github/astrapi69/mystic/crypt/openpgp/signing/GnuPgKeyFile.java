@@ -45,6 +45,7 @@ import org.bouncycastle.openpgp.PGPSecretKeyRing;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
+import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
 import org.bouncycastle.openpgp.operator.jcajce.JcePBEProtectionRemoverFactory;
 
@@ -108,9 +109,18 @@ final class GnuPgKeyFile
 	}
 
 	/**
-	 * The secret key the file holds, decrypted. Whatever fails here fails on the protection: the
-	 * file was already read and matched by its public part when it was found, so a failure now is
-	 * the passphrase, or a protection this reader cannot open, and the cause says which
+	 * The secret key the file holds, decrypted, and joined to the key of the certificate. Whatever
+	 * fails here fails on the protection: the file was already read and matched by its public part
+	 * when it was found, so a failure now is the passphrase, or a protection this reader cannot
+	 * open, and the cause says which.
+	 * <p>
+	 * The parser is not given the certificate's key to compare the file with, since it refuses
+	 * every Ed25519 key gpg writes that way: the certificate names the curve by its OpenPGP
+	 * identifier 1.3.6.1.4.1.11591.15.1, the parser derives the key from the file with RFC 8410's
+	 * 1.3.101.112 and compares the two identifiers, not only the points (Bouncy Castle 1.87,
+	 * {@code SExprParser.assertEccPublicKeyMath}). The match by the public part is the one the
+	 * lookup already made; the secret part is then taken out of what the parser derived and put
+	 * under the certificate's own key packet.
 	 */
 	private static PGPSecretKey decrypted(final byte[] keyFile, final PGPPublicKey publicKey,
 		final char[] passphrase, final String fingerprint) throws UnrecoverableKeyException
@@ -118,10 +128,15 @@ final class GnuPgKeyFile
 		BcPGPDigestCalculatorProvider digests = new BcPGPDigestCalculatorProvider();
 		try
 		{
-			return new SExprParser(digests).parseSecretKey(new ByteArrayInputStream(keyFile),
-				new JcePBEProtectionRemoverFactory(passphrase, digests)
-					.setProvider(BouncyCastleProvider.PROVIDER_NAME),
-				publicKey);
+			PGPSecretKey asTheFileHoldsIt = new SExprParser(digests).parseSecretKey(
+				new ByteArrayInputStream(keyFile),
+				new JcePBEProtectionRemoverFactory(passphrase, digests).setProvider(
+					BouncyCastleProvider.PROVIDER_NAME),
+				new BcKeyFingerprintCalculator());
+			byte[] secretPart = asTheFileHoldsIt.extractPrivateKey(null).getPrivateKeyDataPacket()
+				.getEncoded();
+			return new PGPSecretKey(new SecretKeyPacket(publicKey.getPublicKeyPacket(),
+				SymmetricKeyAlgorithmTags.NULL, null, null, secretPart), publicKey);
 		}
 		catch (PGPException | IOException | RuntimeException refused)
 		{
