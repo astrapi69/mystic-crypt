@@ -24,9 +24,7 @@
  */
 package io.github.astrapi69.mystic.crypt.gnupg;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.lang.System.Logger.Level;
 import java.math.BigInteger;
 import java.nio.file.DirectoryStream;
@@ -39,7 +37,6 @@ import java.util.Optional;
 import org.bouncycastle.bcpg.BCPGKey;
 import org.bouncycastle.bcpg.ECPublicBCPGKey;
 import org.bouncycastle.bcpg.RSAPublicBCPGKey;
-import org.bouncycastle.gpg.PGPSecretKeyParser;
 import org.bouncycastle.gpg.SExpression;
 
 /**
@@ -53,6 +50,9 @@ import org.bouncycastle.gpg.SExpression;
  * keyring instead. {@code GnuPgHomeTest} measures both halves of the calculator against gpg, and
  * its test of the elliptic curve keys turns red the day a release computes their keygrips, which is
  * when matching by name becomes possible.
+ * <p>
+ * Each file is read in the canonical notation {@link KeyFileExpression} puts it in, since gpg
+ * writes a point whose bytes are printable as a quoted string, which Bouncy Castle keeps as text.
  */
 final class SecretKeyFiles
 {
@@ -186,10 +186,8 @@ final class SecretKeyFiles
 
 	private static SExpression parse(final Path file) throws IOException
 	{
-		try (InputStream in = new BufferedInputStream(Files.newInputStream(file)))
-		{
-			return PGPSecretKeyParser.parse(in, MAXIMUM_DEPTH).getKeyExpression();
-		}
+		return SExpression.parse(KeyFileExpression.canonicalOf(Files.readAllBytes(file)),
+			MAXIMUM_DEPTH);
 	}
 
 	private static boolean isSecretKey(final SExpression key)

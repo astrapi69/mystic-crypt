@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -43,6 +44,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.crypto.AEADBadTagException;
 
@@ -74,6 +77,17 @@ class SignaturesFromGnuPgHomeTest
 	private static final byte[] PLUGIN = "the bytes of a plugin zip, signed from a GnuPG home\n"
 		.getBytes(StandardCharsets.UTF_8);
 
+	/** A value of a key file written in hex, as libgcrypt writes one: upper case, between hashes */
+	private static final Pattern HEX_VALUE = Pattern.compile("#([0-9A-F]+)#");
+
+	/** The bytes libgcrypt escapes by name in a quoted string, and the letters it names them by */
+	private static final String NAMED = "\b\t\u000b\n\f\r\"'\\";
+
+	private static final String NAMES = "btvnfr\"'\\";
+
+	/** How long a line of a key file written here is at most, a little shorter than gpg's */
+	private static final int LINE_LENGTH = 64;
+
 	@TempDir
 	Path directory;
 
@@ -95,6 +109,33 @@ class SignaturesFromGnuPgHomeTest
 
 			assertEquals(primary, made.primaryKeyFingerprint());
 			assertEquals(subkey, made.signingKeyFingerprint());
+			assertValidFor(home.verify(plugin, signature), subkey, primary);
+		}
+	}
+
+	/**
+	 * gpg writes a value of a key file as a quoted string whenever its bytes are printable, which
+	 * for a random salt or nonce happens now and then; here every value is written that way, and
+	 * gpg signs with the file first, so it is a file gpg reads
+	 */
+	@ParameterizedTest(name = "a subkey of algorithm \"{0}\"")
+	@ValueSource(strings = { "ed25519", "rsa3072" })
+	void aKeyFileWhoseValuesAreQuotedStrings_signs_asGpgDoes(final String algorithm)
+		throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, algorithm, "cert", "0");
+			home.addSubkey(primary, algorithm, "sign", "1y");
+			String subkey = subkeyOf(home);
+			quoteEveryValue(GnuPgHome.secretKeyFileOf(home.directory(), subkey).orElseThrow());
+			home.detachSign(subkey, PLUGIN);
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(), subkey,
+				home.passphrase());
+
 			assertValidFor(home.verify(plugin, signature), subkey, primary);
 		}
 	}
@@ -316,6 +357,69 @@ class SignaturesFromGnuPgHomeTest
 		HexFormat hex = HexFormat.of().withUpperCase();
 		return "Key: (private-key (ecc (curve Ed25519)(flags eddsa)(q #" + hex.formatHex(point)
 			+ "#)(d #" + hex.formatHex(anotherSecretPart) + "#)))\n";
+	}
+
+	/**
+	 * Writes every hex value of a key file gpg wrote as the quoted string libgcrypt writes for a
+	 * value whose bytes it finds printable ({@code convert_to_string}): a byte it escapes by name
+	 * is escaped by name, any other byte it would not print as {@code \xHH}, which gpg reads all
+	 * the same. The Key entry is joined first and broken into lines again, so that lines also break
+	 * inside a string
+	 */
+	private static void quoteEveryValue(final Path keyFile) throws IOException
+	{
+		String text = Files.readString(keyFile, StandardCharsets.ISO_8859_1);
+		int key = text.indexOf("Key:");
+		String entry = text.substring(key + "Key:".length()).replace("\n ", "").strip();
+		String quoted = HEX_VALUE.matcher(entry).replaceAll(
+			value -> Matcher.quoteReplacement(quoted(HexFormat.of().parseHex(value.group(1)))));
+		Files.writeString(keyFile, text.substring(0, key) + "Key:" + wrapped(" " + quoted),
+			StandardCharsets.ISO_8859_1);
+	}
+
+	private static String quoted(final byte[] value)
+	{
+		StringBuilder quoted = new StringBuilder("\"");
+		for (byte each : value)
+		{
+			int character = each & 0xff;
+			int named = NAMED.indexOf(character);
+			if (named >= 0)
+			{
+				quoted.append('\\').append(NAMES.charAt(named));
+			}
+			else if (character < 0x20 || character >= 0x7f && character <= 0xa0)
+			{
+				quoted.append(String.format(Locale.ROOT, "\\x%02x", character));
+			}
+			else
+			{
+				quoted.append((char)character);
+			}
+		}
+		return quoted.append('"').toString();
+	}
+
+	/**
+	 * A value broken into lines as gpg's name-value writer breaks a Key entry: each line after the
+	 * first continued by a newline and one space, and none ending in a space, which gpg's reader
+	 * strips
+	 */
+	private static String wrapped(final String value)
+	{
+		StringBuilder lines = new StringBuilder();
+		int start = 0;
+		while (start < value.length())
+		{
+			int end = Math.min(start + LINE_LENGTH, value.length());
+			while (end - start > 1 && value.charAt(end - 1) == ' ')
+			{
+				end--;
+			}
+			lines.append(start == 0 ? "" : "\n ").append(value, start, end);
+			start = end;
+		}
+		return lines.append('\n').toString();
 	}
 
 	private static String subkeyOf(final ThrowawayGnuPgHome home) throws Exception

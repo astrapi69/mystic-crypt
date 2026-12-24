@@ -49,13 +49,16 @@ import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
 import org.bouncycastle.openpgp.operator.jcajce.JcePBEProtectionRemoverFactory;
 
+import io.github.astrapi69.mystic.crypt.gnupg.KeyFileExpression;
 import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
 
 /**
  * Opens the secret part of one key as gpg's agent keeps it in a GnuPG home: one file in
  * {@code private-keys-v1.d}, protected with the key's passphrase. Bouncy Castle's
  * {@link SExprParser} reads both protections gpg writes, {@code openpgp-s2k3-ocb-aes} and the older
- * {@code openpgp-s2k3-sha1-aes-cbc}, and checks the checksum of the latter.
+ * {@code openpgp-s2k3-sha1-aes-cbc}, and checks the checksum of the latter. It is given the file in
+ * the canonical notation {@link KeyFileExpression} puts it in, since gpg writes a salt, a nonce or
+ * a point whose bytes are printable as a quoted string, which the parser cannot read as bytes.
  * <p>
  * The opened key is put into a secret key ring of its certificate's primary key and itself, the
  * primary key as a stub when another key signs, so that the signer treats it as any other secret
@@ -90,7 +93,7 @@ final class GnuPgKeyFile
 	 *            the OpenPGP implementation that signs
 	 * @return the secret key, open
 	 * @throws IOException
-	 *             if the file cannot be read
+	 *             if the file cannot be read, or holds no key as gpg writes one
 	 * @throws UnrecoverableKeyException
 	 *             if the passphrase does not open it
 	 */
@@ -99,8 +102,8 @@ final class GnuPgKeyFile
 		final String fingerprint, final OpenPGPImplementation implementation)
 		throws IOException, UnrecoverableKeyException
 	{
-		PGPSecretKey opened = decrypted(Files.readAllBytes(keyFile), signingKey, passphrase,
-			fingerprint);
+		PGPSecretKey opened = decrypted(KeyFileExpression.canonicalOf(Files.readAllBytes(keyFile)),
+			signingKey, passphrase, fingerprint);
 		List<PGPSecretKey> ring = signingKey.isMasterKey()
 			? List.of(opened)
 			: List.of(stubOf(certificate.getPublicKey()), opened);
@@ -125,14 +128,14 @@ final class GnuPgKeyFile
 	 * checked on what it signs: the signer verifies each signature with the certificate's key
 	 * before it writes it.
 	 */
-	private static PGPSecretKey decrypted(final byte[] keyFile, final PGPPublicKey publicKey,
+	private static PGPSecretKey decrypted(final byte[] canonicalKey, final PGPPublicKey publicKey,
 		final char[] passphrase, final String fingerprint) throws UnrecoverableKeyException
 	{
 		BcPGPDigestCalculatorProvider digests = new BcPGPDigestCalculatorProvider();
 		try
 		{
 			PGPSecretKey asTheFileHoldsIt = new SExprParser(digests).parseSecretKey(
-				new ByteArrayInputStream(keyFile),
+				new ByteArrayInputStream(canonicalKey),
 				new JcePBEProtectionRemoverFactory(passphrase, digests).setProvider(
 					BouncyCastleProvider.PROVIDER_NAME),
 				new BcKeyFingerprintCalculator());

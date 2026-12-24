@@ -100,8 +100,8 @@ class SecretKeyFilesTest
 	}
 
 	@Test
-	@DisplayName("an Ed25519 key whose point the key file carries as a quoted string, as gpg writes a printable one, is unknown: the file is passed over")
-	void of_anEd25519KeyWhosePointIsAQuotedString_isUnknown() throws IOException
+	@DisplayName("an Ed25519 key whose point the key file carries as a quoted string, as gpg writes a printable one, has its secret part here")
+	void of_anEd25519KeyWhosePointIsAQuotedString_isHere() throws IOException
 	{
 		write("ed25519.key", "Key: (private-key (ecc (curve Ed25519)(flags eddsa)(q "
 			+ "\"@a \\\"quoted\\\" \\\\ point\")(d #01#)))\n");
@@ -110,7 +110,7 @@ class SecretKeyFilesTest
 
 		SecretKeyFiles keyFiles = SecretKeyFiles.in(directory);
 
-		assertEquals(SecretPart.UNKNOWN,
+		assertEquals(SecretPart.HERE,
 			keyFiles.of(new EdDSAPublicBCPGKey(ed25519, new BigInteger(1, point))));
 	}
 

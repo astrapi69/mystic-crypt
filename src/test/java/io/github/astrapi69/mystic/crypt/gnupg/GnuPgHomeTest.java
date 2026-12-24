@@ -30,9 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -59,8 +57,6 @@ import org.bouncycastle.bcpg.BCPGKey;
 import org.bouncycastle.bcpg.HashAlgorithmTags;
 import org.bouncycastle.bcpg.RSAPublicBCPGKey;
 import org.bouncycastle.gpg.KeyGripCalculator;
-import org.bouncycastle.gpg.PGPSecretKeyParser;
-import org.bouncycastle.gpg.SExpression;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
@@ -479,7 +475,8 @@ class GnuPgHomeTest
 
 	/**
 	 * Rewrites every key file of the directory in the canonical form of its S-expression, the form
-	 * gpg-agent kept its keys in before the extended key format
+	 * gpg-agent kept its keys in before the extended key format. Bouncy Castle's own canonical form
+	 * of a parsed file is not used: it keeps a quoted string as text, without its escapes decoded
 	 *
 	 * @return how many files were rewritten
 	 */
@@ -490,12 +487,7 @@ class GnuPgHomeTest
 		{
 			for (Path file : files)
 			{
-				SExpression key;
-				try (InputStream in = new BufferedInputStream(Files.newInputStream(file)))
-				{
-					key = PGPSecretKeyParser.parse(in, 10).getKeyExpression();
-				}
-				byte[] canonical = key.toCanonicalForm();
+				byte[] canonical = KeyFileExpression.canonicalOf(Files.readAllBytes(file));
 				String start = new String(canonical, 0, Math.min(canonical.length, 30),
 					StandardCharsets.ISO_8859_1);
 				assertTrue(
