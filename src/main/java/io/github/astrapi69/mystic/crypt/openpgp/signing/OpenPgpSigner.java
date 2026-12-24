@@ -177,9 +177,43 @@ public final class OpenPgpSigner
 		final Path secretKeys, final String signingKeyFingerprint, final char[] passphrase,
 		final Clock clock) throws IOException, GeneralSecurityException
 	{
+		return signDetached(file, signature, secretKeys, signingKeyFingerprint, passphrase, clock,
+			new BcOpenPGPImplementation());
+	}
+
+	/**
+	 * Signs as {@link #signDetached(Path, Path, Path, String, char[], Clock)} does, with the given
+	 * implementation of OpenPGP reading the key, signing and checking the signature
+	 *
+	 * @param file
+	 *            the file to sign
+	 * @param signature
+	 *            where the armored signature is written
+	 * @param secretKeys
+	 *            the file with the secret key
+	 * @param signingKeyFingerprint
+	 *            the full fingerprint of the key that signs
+	 * @param passphrase
+	 *            the passphrase of that key's secret part
+	 * @param clock
+	 *            what tells the time the signature states, and at which the key has to be able to
+	 *            sign
+	 * @param implementation
+	 *            the implementation of OpenPGP, Bouncy Castle's own outside the tests
+	 * @return which key signed and when
+	 * @throws IOException
+	 *             if a file cannot be read or written
+	 * @throws GeneralSecurityException
+	 *             if the named key cannot sign, or the implementation refuses to sign or to check
+	 *             the signature
+	 */
+	static OpenPgpSignatureMade signDetached(final Path file, final Path signature,
+		final Path secretKeys, final String signingKeyFingerprint, final char[] passphrase,
+		final Clock clock, final OpenPGPImplementation implementation)
+		throws IOException, GeneralSecurityException
+	{
 		String fingerprint = fullFingerprint(signingKeyFingerprint);
 		requireFile(file);
-		OpenPGPImplementation implementation = new BcOpenPGPImplementation();
 		OpenPGPSecretKey secretKey = secretKeyNamed(fingerprint,
 			readSecretKeys(secretKeys, implementation), secretKeys);
 		Date now = Date.from(clock.instant());

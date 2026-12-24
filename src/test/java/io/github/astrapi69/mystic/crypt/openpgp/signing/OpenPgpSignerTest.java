@@ -26,6 +26,7 @@ package io.github.astrapi69.mystic.crypt.openpgp.signing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,9 +58,12 @@ import org.bouncycastle.openpgp.PGPSecretKey;
 import org.bouncycastle.openpgp.PGPSecretKeyRing;
 import org.bouncycastle.openpgp.api.OpenPGPApi;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
+import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
+import org.bouncycastle.openpgp.operator.PGPContentSignerBuilder;
+import org.bouncycastle.openpgp.operator.PGPContentVerifierBuilderProvider;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -360,6 +364,93 @@ class OpenPgpSignerTest
 
 		assertTrue(refused.getMessage().contains(refusal.reason()), refused.getMessage());
 		assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
+	}
+
+	/**
+	 * What the implementation of OpenPGP still refuses once every check has passed is handed on as
+	 * a refusal of the key, with the implementation's own words. No key is known that Bouncy
+	 * Castle's own implementation refuses there, so a test implementation does
+	 */
+	@Test
+	void signDetached_passesOnTheImplementationsRefusalToSign_andWritesNoSignature()
+		throws Exception
+	{
+		PGPException noSigner = new PGPException("this implementation signs nothing");
+		OpenPGPImplementation signsNothing = new BcOpenPGPImplementation()
+		{
+			@Override
+			public PGPContentSignerBuilder pgpContentSignerBuilder(final int publicKeyAlgorithm,
+				final int hashAlgorithm)
+			{
+				return (signatureType, privateKey) -> {
+					throw noSigner;
+				};
+			}
+		};
+		Path plugin = plugin();
+		Path secretKeys = secretKeyFile(protectedKey);
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+			() -> OpenPgpSigner.signDetached(plugin, signature, secretKeys, subkey,
+				PASSPHRASE.clone(), now(), signsNothing));
+
+		assertEquals("the key " + subkey + " cannot sign: this implementation signs nothing",
+			refused.getMessage());
+		assertSame(noSigner, refused.getCause());
+		assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
+	}
+
+	/**
+	 * A signature that cannot be checked is not written either: the check before writing is the
+	 * only thing that ties the secret part to the certificate. The test implementation checks the
+	 * key's own binding signatures as Bouncy Castle does and refuses every check once it has signed
+	 */
+	@Test
+	void signDetached_passesOnTheImplementationsRefusalToCheckTheSignature_andWritesNoSignature()
+		throws Exception
+	{
+		PGPException noVerifier = new PGPException("this implementation checks nothing it signed");
+		OpenPGPImplementation checksNothingItSigned = new BcOpenPGPImplementation()
+		{
+			private boolean signerBuilt;
+
+			@Override
+			public PGPContentSignerBuilder pgpContentSignerBuilder(final int publicKeyAlgorithm,
+				final int hashAlgorithm)
+			{
+				signerBuilt = true;
+				return super.pgpContentSignerBuilder(publicKeyAlgorithm, hashAlgorithm);
+			}
+
+			@Override
+			public PGPContentVerifierBuilderProvider pgpContentVerifierBuilderProvider()
+			{
+				PGPContentVerifierBuilderProvider verifiers = super.pgpContentVerifierBuilderProvider();
+				return (keyAlgorithm, hashAlgorithm) -> {
+					if (signerBuilt)
+					{
+						throw noVerifier;
+					}
+					return verifiers.get(keyAlgorithm, hashAlgorithm);
+				};
+			}
+		};
+		Path plugin = plugin();
+		Path secretKeys = secretKeyFile(protectedKey);
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+			() -> OpenPgpSigner.signDetached(plugin, signature, secretKeys, subkey,
+				PASSPHRASE.clone(), now(), checksNothingItSigned));
+
+		assertEquals("the signature of the key " + subkey
+			+ " cannot be checked with its certificate: this implementation checks nothing it signed",
+			refused.getMessage());
+		assertSame(noVerifier, refused.getCause());
+		assertFalse(Files.exists(signature), "a signature that was not checked is not written");
 	}
 
 	@ParameterizedTest(name = "a key named by \"{0}\"")
