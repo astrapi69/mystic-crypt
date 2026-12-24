@@ -1,0 +1,409 @@
+/*
+ * The MIT License
+ *
+ * Copyright (C) 2015 Asterios Raptis
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+package io.github.astrapi69.mystic.crypt.openpgp.signing;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
+import java.security.UnrecoverableKeyException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Date;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Stream;
+
+import org.bouncycastle.bcpg.PublicKeyPacket;
+import org.bouncycastle.bcpg.sig.RevocationReasonTags;
+import org.bouncycastle.openpgp.api.OpenPGPApi;
+import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
+import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import io.github.astrapi69.mystic.crypt.openpgp.OpenPgpSignatureCheck;
+import io.github.astrapi69.mystic.crypt.openpgp.OpenPgpSignatures;
+import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
+
+/**
+ * {@link OpenPgpSigner#signDetached}: what it writes is checked by the library's own verifier,
+ * {@link OpenPgpSignatures#verifyDetached}, against the signer's public key alone. Keys are made at
+ * run time, and their passphrase is made up per run. That gpg accepts the signatures as well is
+ * measured in {@code SignaturesMadeHereAcceptedByGpgTest}.
+ */
+class OpenPgpSignerTest
+{
+
+	private static final OpenPGPApi API = new BcOpenPGPApi();
+
+	private static final String SIGNER = "Plugin Signer <plugins@example.org>";
+
+	private static final byte[] PLUGIN = "the bytes of a plugin zip\n"
+		.getBytes(StandardCharsets.UTF_8);
+
+	private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+	private static final Instant MADE = NOW.minus(30, ChronoUnit.DAYS);
+
+	private static final char[] PASSPHRASE = ("throwaway-" + UUID.randomUUID()).toCharArray();
+
+	/**
+	 * An Ed25519 primary key that only certifies and two Ed25519 subkeys that sign, the secret
+	 * parts protected with {@link #PASSPHRASE}
+	 */
+	private static OpenPGPKey protectedKey;
+
+	@TempDir
+	Path directory;
+
+	@BeforeAll
+	static void makeTheKey() throws Exception
+	{
+		protectedKey = API.generateKey(PublicKeyPacket.VERSION_4, Date.from(MADE))
+			.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair())
+			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
+			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
+			.addUserId(SIGNER).build(PASSPHRASE);
+	}
+
+	private static List<String> subkeyFingerprintsOf(final OpenPGPKey key)
+	{
+		return key.getKeys().stream().filter(component -> !component.isPrimaryKey())
+			.map(OpenPgpSignerTest::fingerprintOf).toList();
+	}
+
+	private static String fingerprintOf(final OpenPGPComponentKey key)
+	{
+		return HexFormat.of().withUpperCase().formatHex(key.getPGPPublicKey().getFingerprint());
+	}
+
+	private static Clock now()
+	{
+		return Clock.fixed(NOW, ZoneOffset.UTC);
+	}
+
+	private Path plugin() throws IOException
+	{
+		return Files.write(directory.resolve("checksum-plugin-1.0.0.zip"), PLUGIN);
+	}
+
+	private Path secretKeyFile(final OpenPGPKey key) throws IOException
+	{
+		return Files.writeString(directory.resolve("signer-secret.asc"), key.toAsciiArmoredString(),
+			StandardCharsets.US_ASCII);
+	}
+
+	private Path publicKeyFile(final OpenPGPKey key) throws IOException
+	{
+		return Files.writeString(directory.resolve("signer.asc"),
+			ThrowawayOpenPgpKeys.publicKeyOf(key), StandardCharsets.US_ASCII);
+	}
+
+	private OpenPgpSignatureCheck verified(final Path plugin, final Path signature,
+		final OpenPGPKey key) throws IOException
+	{
+		return OpenPgpSignatures.verifyDetached(plugin, signature, publicKeyFile(key));
+	}
+
+	@Test
+	void signDetached_writesASignatureByTheNamedSubkey_thatVerifiesAgainstThePublicKey()
+		throws Exception
+	{
+		Path plugin = plugin();
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		OpenPgpSignatureMade made = OpenPgpSigner.signDetached(plugin, signature,
+			secretKeyFile(protectedKey), subkey, PASSPHRASE.clone(), now());
+		OpenPgpSignatureCheck check = verified(plugin, signature, protectedKey);
+
+		assertTrue(check.valid(), check.reason());
+		assertEquals(subkey, check.signingKeyFingerprint());
+		assertEquals(NOW, check.created());
+		assertTrue(Files.readString(signature, StandardCharsets.US_ASCII)
+			.startsWith("-----BEGIN PGP SIGNATURE-----"), "the signature is armored");
+		assertEquals(
+			new OpenPgpSignatureMade(ThrowawayOpenPgpKeys.fingerprintOf(protectedKey), subkey, NOW),
+			made);
+		assertTrue(made.signedBySubkey());
+	}
+
+	@Test
+	void signDetached_signsWithTheSecondSigningSubkey_whenItIsTheOneNamed() throws Exception
+	{
+		Path plugin = plugin();
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		String second = subkeyFingerprintsOf(protectedKey).get(1);
+
+		OpenPgpSigner.signDetached(plugin, signature, secretKeyFile(protectedKey), second,
+			PASSPHRASE.clone(), now());
+		OpenPgpSignatureCheck check = verified(plugin, signature, protectedKey);
+
+		assertTrue(check.valid(), check.reason());
+		assertEquals(second, check.signingKeyFingerprint());
+	}
+
+	@Test
+	void signDetached_signsWithThePrimaryKey_whenThatSignsItselfAndIsNamed() throws Exception
+	{
+		OpenPGPKey rsa = ThrowawayOpenPgpKeys.rsaWithoutSubkey(SIGNER, MADE);
+		Path plugin = plugin();
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		String primary = ThrowawayOpenPgpKeys.fingerprintOf(rsa);
+
+		OpenPgpSignatureMade made = OpenPgpSigner.signDetached(plugin, signature,
+			secretKeyFile(rsa), primary, new char[0], now());
+		OpenPgpSignatureCheck check = verified(plugin, signature, rsa);
+
+		assertTrue(check.valid(), check.reason());
+		assertEquals(primary, check.signingKeyFingerprint());
+		assertFalse(made.signedBySubkey());
+	}
+
+	@ParameterizedTest(name = "the fingerprint written as \"{0}\"")
+	@ValueSource(strings = { "as gpg prints it, in groups of four", "in lower case" })
+	void signDetached_takesTheFingerprint_inTheFormsGpgShowsIt(final String form) throws Exception
+	{
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+		String written = form.startsWith("as gpg")
+			? String.join(" ", subkey.split("(?<=\\G.{4})"))
+			: subkey.toLowerCase(Locale.ROOT);
+		Path plugin = plugin();
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+		OpenPgpSignatureMade made = OpenPgpSigner.signDetached(plugin, signature,
+			secretKeyFile(protectedKey), written, PASSPHRASE.clone(), now());
+
+		assertEquals(subkey, made.signingKeyFingerprint());
+		assertTrue(verified(plugin, signature, protectedKey).valid());
+	}
+
+	@Test
+	void signDetached_replacesASignatureFileThatIsThere() throws Exception
+	{
+		Path plugin = plugin();
+		Path signature = Files.writeString(directory.resolve("checksum-plugin-1.0.0.zip.asc"),
+			"an older signature that no longer matches\n");
+
+		OpenPgpSigner.signDetached(plugin, signature, secretKeyFile(protectedKey),
+			subkeyFingerprintsOf(protectedKey).get(0), PASSPHRASE.clone(), now());
+
+		assertTrue(verified(plugin, signature, protectedKey).valid());
+	}
+
+	/**
+	 * A key that cannot sign as named
+	 *
+	 * @param name
+	 *            the case, as the test report names it
+	 * @param key
+	 *            makes the key whose secret key file is given
+	 * @param named
+	 *            the fingerprint named as the key that signs
+	 * @param wrongPassphrase
+	 *            whether a passphrase other than the key's is given
+	 * @param refusedWith
+	 *            the exception expected
+	 * @param reason
+	 *            a part of the message expected
+	 */
+	record Refusal(String name, KeyMaker key, Function<OpenPGPKey, String> named,
+		boolean wrongPassphrase, Class<? extends GeneralSecurityException> refusedWith,
+		String reason) {
+
+		@Override
+		public String toString()
+		{
+			return name;
+		}
+	}
+
+	/** Makes a key at run time */
+	@FunctionalInterface
+	interface KeyMaker
+	{
+		/**
+		 * @return the key
+		 */
+		OpenPGPKey make() throws Exception;
+	}
+
+	static Stream<Refusal> refusals()
+	{
+		Function<OpenPGPKey, String> firstSubkey = key -> subkeyFingerprintsOf(key).get(0);
+		return Stream.of(
+			new Refusal("a wrong passphrase", () -> protectedKey, firstSubkey, true,
+				UnrecoverableKeyException.class, "the passphrase does not open the secret key of"),
+			new Refusal("a fingerprint of a key the file does not hold", () -> protectedKey,
+				key -> "0123456789ABCDEF0123456789ABCDEF01234567", false, InvalidKeyException.class,
+				"holds no key with the fingerprint"),
+			new Refusal("a subkey that has expired",
+				() -> ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(SIGNER, MADE, MADE,
+					24L * 60 * 60),
+				firstSubkey, false, InvalidKeyException.class, "has expired on"),
+			new Refusal("a revoked subkey",
+				() -> ThrowawayOpenPgpKeys.withRevokedSigningSubkey(
+					ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(SIGNER, MADE),
+					RevocationReasonTags.KEY_RETIRED, NOW.minus(1, ChronoUnit.DAYS)),
+				firstSubkey, false, InvalidKeyException.class, "is revoked"),
+			new Refusal("a subkey of a revoked primary key",
+				() -> ThrowawayOpenPgpKeys.revoked(
+					ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(SIGNER, MADE),
+					RevocationReasonTags.KEY_RETIRED, NOW.minus(1, ChronoUnit.DAYS)),
+				firstSubkey, false, InvalidKeyException.class, "is revoked"),
+			new Refusal("a primary key that only certifies", () -> protectedKey,
+				ThrowawayOpenPgpKeys::fingerprintOf, false, InvalidKeyException.class,
+				"is not marked for signing"),
+			new Refusal("an RSA key of 1024 bits, which the policy does not accept",
+				() -> API.generateKey(PublicKeyPacket.VERSION_4, Date.from(MADE))
+					.singletonRSAKey(1024, SIGNER).build(),
+				ThrowawayOpenPgpKeys::fingerprintOf, false, InvalidKeyException.class,
+				"cannot sign"));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("refusals")
+	void signDetached_refusesAKeyThatCannotSign_andWritesNoSignature(final Refusal refusal)
+		throws Exception
+	{
+		OpenPGPKey key = refusal.key().make();
+		Path secretKeys = secretKeyFile(key);
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		char[] passphrase = refusal.wrongPassphrase()
+			? ("another-" + UUID.randomUUID()).toCharArray()
+			: PASSPHRASE.clone();
+		Path plugin = plugin();
+		String named = refusal.named().apply(key);
+
+		GeneralSecurityException refused = assertThrows(refusal.refusedWith(), () -> OpenPgpSigner
+			.signDetached(plugin, signature, secretKeys, named, passphrase, now()));
+
+		assertTrue(refused.getMessage().contains(refusal.reason()), refused.getMessage());
+		assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
+	}
+
+	@ParameterizedTest(name = "a key named by \"{0}\"")
+	@ValueSource(strings = { "its key ID of sixteen hex digits", "something that is no hex" })
+	void signDetached_refusesAKeyNotNamedByItsFullFingerprint(final String form) throws Exception
+	{
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+		String named = form.startsWith("its key ID") ? subkey.substring(24) : "plugin key";
+		Path plugin = plugin();
+		Path secretKeys = secretKeyFile(protectedKey);
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> OpenPgpSigner.signDetached(plugin, signature, secretKeys, named,
+				PASSPHRASE.clone(), now()));
+
+		assertTrue(refused.getMessage().contains("full fingerprint of 40 hex digits"),
+			refused.getMessage());
+		assertFalse(Files.exists(signature));
+	}
+
+	@Test
+	void signDetached_refusesAKeyFileWithoutASecretKey() throws Exception
+	{
+		Path plugin = plugin();
+		Path publicOnly = publicKeyFile(protectedKey);
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		IOException refused = assertThrows(IOException.class, () -> OpenPgpSigner
+			.signDetached(plugin, signature, publicOnly, subkey, PASSPHRASE.clone(), now()));
+
+		assertTrue(refused.getMessage().contains("holds no OpenPGP secret key"),
+			refused.getMessage());
+		assertFalse(Files.exists(signature));
+	}
+
+	@Test
+	void signDetached_refusesASecretKeyFileThatCannotBeRead() throws Exception
+	{
+		Path plugin = plugin();
+		Path unreadable = Files.writeString(directory.resolve("signer-secret.asc"),
+			"-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nnot a key at all\n"
+				+ "-----END PGP PRIVATE KEY BLOCK-----\n");
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		IOException refused = assertThrows(IOException.class, () -> OpenPgpSigner
+			.signDetached(plugin, signature, unreadable, subkey, PASSPHRASE.clone(), now()));
+
+		assertTrue(refused.getMessage().contains("holds no OpenPGP secret key that can be read"),
+			refused.getMessage());
+		assertFalse(Files.exists(signature));
+	}
+
+	@Test
+	void signDetached_refusesASecretKeyFileLargerThanAKeyFileIs() throws Exception
+	{
+		Path plugin = plugin();
+		Path tooLarge = Files.write(directory.resolve("signer-secret.asc"),
+			new byte[1024 * 1024 + 1]);
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		IOException refused = assertThrows(IOException.class, () -> OpenPgpSigner
+			.signDetached(plugin, signature, tooLarge, subkey, PASSPHRASE.clone(), now()));
+
+		assertTrue(refused.getMessage().contains("more than a secret key file is read with"),
+			refused.getMessage());
+		assertFalse(Files.exists(signature));
+	}
+
+	@Test
+	void signDetached_refusesAFileToSignThatIsNotThere() throws Exception
+	{
+		Path missing = directory.resolve("no-such-plugin.zip");
+		Path secretKeys = secretKeyFile(protectedKey);
+		Path signature = directory.resolve("no-such-plugin.zip.asc");
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		IOException refused = assertThrows(IOException.class, () -> OpenPgpSigner
+			.signDetached(missing, signature, secretKeys, subkey, PASSPHRASE.clone(), now()));
+
+		assertTrue(refused.getMessage().contains("is not a file"), refused.getMessage());
+		assertFalse(Files.exists(signature));
+	}
+}

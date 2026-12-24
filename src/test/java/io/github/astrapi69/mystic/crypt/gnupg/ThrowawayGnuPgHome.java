@@ -183,6 +183,33 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	}
 
 	/**
+	 * Has gpg verify a detached signature over a document against the keys of this home
+	 *
+	 * @return what gpg wrote to its status channel, one line per status, among them
+	 *         {@code [GNUPG:] VALIDSIG} with the fingerprint of the key that signed first and that
+	 *         of its primary key last
+	 * @throws IOException
+	 *             when gpg does not accept the signature, with gpg's reason
+	 */
+	String verify(final Path document, final Path signature) throws IOException
+	{
+		return new String(
+			run(null, "--status-fd", "1", "--verify", signature.toString(), document.toString()),
+			StandardCharsets.UTF_8);
+	}
+
+	/**
+	 * The passphrase that protects the secret keys of this home, for a test that opens them without
+	 * gpg; it was made up for this home and protects nothing else
+	 *
+	 * @return a copy of the passphrase
+	 */
+	char[] passphrase()
+	{
+		return passphrase.toCharArray();
+	}
+
+	/**
 	 * Imports an X.509 certificate with gpgsm, which keeps it in the same {@code pubring.kbx} as
 	 * gpg's OpenPGP certificates
 	 */
