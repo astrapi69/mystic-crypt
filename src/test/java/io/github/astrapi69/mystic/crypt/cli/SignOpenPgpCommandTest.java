@@ -46,6 +46,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
+import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSignatureMade;
 
 /**
  * The {@code sign-openpgp} subcommand. The exit code is the contract: 0 when the signature was
@@ -115,6 +116,18 @@ class SignOpenPgpCommandTest extends AbstractCliTest
 			out);
 		assertEquals(0, run("verify-openpgp", "--in", plugin, "--signature", plugin + ".asc",
 			"--key", publicKeyFile()), out + err);
+	}
+
+	@Test
+	void theLine_namesNoSubkey_whenThePrimaryKeySigned()
+	{
+		String primary = ThrowawayOpenPgpKeys.fingerprintOf(key);
+
+		String line = SignOpenPgpCommand.signedLine(Path.of("plugin.zip.asc"),
+			new OpenPgpSignatureMade(primary, primary, Instant.parse("2026-12-24T12:00:00Z")));
+
+		assertEquals("signed: plugin.zip.asc by " + primary + ", created 2026-12-24T12:00:00Z",
+			line);
 	}
 
 	@Test
