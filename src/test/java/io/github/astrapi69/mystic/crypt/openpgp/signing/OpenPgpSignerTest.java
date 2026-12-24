@@ -48,12 +48,18 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+import org.bouncycastle.bcpg.BCPGKey;
 import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.bcpg.sig.RevocationReasonTags;
+import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPPrivateKey;
+import org.bouncycastle.openpgp.PGPSecretKey;
+import org.bouncycastle.openpgp.PGPSecretKeyRing;
 import org.bouncycastle.openpgp.api.OpenPGPApi;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -301,7 +307,38 @@ class OpenPgpSignerTest
 				() -> API.generateKey(PublicKeyPacket.VERSION_4, Date.from(MADE))
 					.singletonRSAKey(1024, SIGNER).build(),
 				ThrowawayOpenPgpKeys::fingerprintOf, false, InvalidKeyException.class,
-				"is too weak for the OpenPGP policy to accept: 1024 bits"));
+				"is too weak for the OpenPGP policy to accept: 1024 bits"),
+			new Refusal("a secret part that belongs to another key",
+				() -> withTheSecretPartOf(
+					ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(SIGNER, MADE),
+					ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(SIGNER, MADE)),
+				firstSubkey, false, InvalidKeyException.class,
+				"does not belong to its certificate: the signature it made does not verify"
+					+ " with the certificate's key, so it was not written"));
+	}
+
+	/**
+	 * The key with the secret part of its first signing subkey taken from another key, its
+	 * certificate unchanged: a secret key file whose secret part does not belong to its
+	 * certificate. Both keys are unprotected
+	 */
+	private static OpenPGPKey withTheSecretPartOf(final OpenPGPKey key, final OpenPGPKey another)
+		throws PGPException
+	{
+		PGPSecretKey signing = firstSigningSubkeyOf(key);
+		BCPGKey anotherSecretPart = firstSigningSubkeyOf(another).extractPrivateKey(null)
+			.getPrivateKeyDataPacket();
+		PGPSecretKey replaced = new PGPSecretKey(new PGPPrivateKey(signing.getKeyID(),
+			signing.getPublicKey().getPublicKeyPacket(), anotherSecretPart), signing.getPublicKey(),
+			null, false, null);
+		return new OpenPGPKey(PGPSecretKeyRing.insertSecretKey(key.getPGPSecretKeyRing(), replaced),
+			new BcOpenPGPImplementation());
+	}
+
+	private static PGPSecretKey firstSigningSubkeyOf(final OpenPGPKey key)
+	{
+		return key.getPGPSecretKeyRing()
+			.getSecretKey(HexFormat.of().parseHex(subkeyFingerprintsOf(key).get(0)));
 	}
 
 	@ParameterizedTest(name = "{0}")

@@ -35,6 +35,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.InvalidKeyException;
+import java.security.SecureRandom;
 import java.security.UnrecoverableKeyException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -45,10 +46,12 @@ import java.util.UUID;
 
 import javax.crypto.AEADBadTagException;
 
+import org.bouncycastle.bcpg.EdDSAPublicBCPGKey;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
+import org.bouncycastle.util.BigIntegers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -152,6 +155,31 @@ class SignaturesFromGnuPgHomeTest
 			assertInstanceOf(AEADBadTagException.class, opening.getCause(),
 				"the protection gpg writes, openpgp-s2k3-ocb-aes, refused the passphrase, "
 					+ "not a step before it");
+			assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
+		}
+	}
+
+	@Test
+	void aKeyFileWhoseSecretPartIsAnotherKeys_isRefused_andWritesNoSignature() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, "ed25519", "cert", "0");
+			home.addSubkey(primary, "ed25519", "sign", "1y");
+			String subkey = subkeyOf(home);
+			Path keyFile = GnuPgHome.secretKeyFileOf(home.directory(), subkey).orElseThrow();
+			Files.writeString(keyFile, ed25519KeyFileWithAnotherSecretPart(home, subkey),
+				StandardCharsets.US_ASCII);
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+				() -> OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(),
+					subkey, home.passphrase()));
+
+			assertEquals("the secret part of the key " + subkey
+				+ " does not belong to its certificate: the signature it made does not verify"
+				+ " with the certificate's key, so it was not written", refused.getMessage());
 			assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
 		}
 	}
@@ -268,6 +296,26 @@ class SignaturesFromGnuPgHomeTest
 			fingerprints.add(HexFormat.of().withUpperCase().formatHex(key.getFingerprint()));
 		}
 		return fingerprints;
+	}
+
+	/**
+	 * A key file as gpg writes one for an Ed25519 key it keeps unprotected: the public point of the
+	 * named key of the home's certificate, and a secret part made up here, which belongs to no key
+	 * of it. The file is found for the key by that point, as every key file is
+	 */
+	private static String ed25519KeyFileWithAnotherSecretPart(final ThrowawayGnuPgHome home,
+		final String fingerprint) throws Exception
+	{
+		PGPPublicKey key = new PGPPublicKeyRing(
+			GnuPgHome.certificateOf(home.directory(), fingerprint).orElseThrow(),
+			new BcKeyFingerprintCalculator()).getPublicKey(HexFormat.of().parseHex(fingerprint));
+		byte[] point = BigIntegers.asUnsignedByteArray(
+			((EdDSAPublicBCPGKey)key.getPublicKeyPacket().getKey()).getEncodedPoint());
+		byte[] anotherSecretPart = new byte[32];
+		new SecureRandom().nextBytes(anotherSecretPart);
+		HexFormat hex = HexFormat.of().withUpperCase();
+		return "Key: (private-key (ecc (curve Ed25519)(flags eddsa)(q #" + hex.formatHex(point)
+			+ "#)(d #" + hex.formatHex(anotherSecretPart) + "#)))\n";
 	}
 
 	private static String subkeyOf(final ThrowawayGnuPgHome home) throws Exception

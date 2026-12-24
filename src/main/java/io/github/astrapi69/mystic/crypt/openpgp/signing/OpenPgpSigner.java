@@ -48,6 +48,7 @@ import java.util.regex.Pattern;
 import org.bouncycastle.bcpg.KeyIdentifier;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPDetachedSignatureGenerator;
@@ -77,6 +78,10 @@ import io.github.astrapi69.mystic.crypt.gnupg.GnuPgHome;
  * implementation with its default policy, which chooses the hash algorithm; this class names the
  * key and the time, and writes the result.
  * <p>
+ * Every signature is checked with the key of the certificate before it is written: a secret part
+ * that does not belong to the certificate signs all the same, and such a signature is refused with
+ * the reason instead of being written.
+ * <p>
  * The key comes from one of two places. A secret key file is what
  * {@code gpg --armor --export-secret-subkeys} or {@code --export-secret-keys} writes: one or more
  * secret keys, armored or binary. A GnuPG home is read where gpg keeps the key, its certificate in
@@ -98,6 +103,9 @@ public final class OpenPgpSigner
 	private static final Pattern FULL_FINGERPRINT = Pattern.compile("[0-9A-F]{40}");
 
 	private static final HexFormat UPPER_CASE_HEX = HexFormat.of().withUpperCase();
+
+	/** How much of the signed file is read at a time when its signature is checked */
+	private static final int VERIFY_BUFFER_SIZE = 8192;
 
 	private OpenPgpSigner()
 	{
@@ -125,8 +133,8 @@ public final class OpenPgpSigner
 	 *             if a file cannot be read or written, or the secret key file holds no secret key
 	 *             that can be read
 	 * @throws InvalidKeyException
-	 *             if the secret key file holds no key with that fingerprint, or the key cannot
-	 *             sign, with the reason
+	 *             if the secret key file holds no key with that fingerprint, the key cannot sign,
+	 *             or its secret part does not belong to its certificate, with the reason
 	 * @throws UnrecoverableKeyException
 	 *             if the passphrase does not open the key's secret part
 	 * @throws GeneralSecurityException
@@ -203,8 +211,9 @@ public final class OpenPgpSigner
 	 * @throws IOException
 	 *             if a file cannot be read or written, or the GnuPG home cannot be read
 	 * @throws InvalidKeyException
-	 *             if the GnuPG home holds no key with that fingerprint or not its secret part, or
-	 *             the key cannot sign, with the reason
+	 *             if the GnuPG home holds no key with that fingerprint or not its secret part, the
+	 *             key cannot sign, or the secret part does not belong to its certificate, with the
+	 *             reason
 	 * @throws UnrecoverableKeyException
 	 *             if the passphrase does not open the key's secret part
 	 * @throws GeneralSecurityException
@@ -268,7 +277,7 @@ public final class OpenPgpSigner
 			fingerprint);
 	}
 
-	/** Signs, writes the signature and says which key signed */
+	/** Signs, checks the signature, writes it and says which key signed */
 	private static OpenPgpSignatureMade signAndWrite(final Path file, final Path signature,
 		final OpenPGPSecretKey secretKey, final char[] passphrase, final Date now,
 		final OpenPGPImplementation implementation, final String fingerprint)
@@ -276,6 +285,8 @@ public final class OpenPgpSigner
 	{
 		OpenPGPDocumentSignature made = sign(file, secretKey, passphrase, now, implementation,
 			fingerprint);
+		requireVerifiedByTheCertificate(made.getSignature(), file, secretKey.getPublicKey(),
+			implementation, fingerprint);
 		write(signature, made.toAsciiArmoredString());
 		return new OpenPgpSignatureMade(
 			fingerprintOf(secretKey.getPublicKey().getCertificate().getPrimaryKey()), fingerprint,
@@ -446,6 +457,45 @@ public final class OpenPgpSigner
 			// refuses is passed on with its own words
 			throw new InvalidKeyException(
 				"the key " + fingerprint + " cannot sign: " + refused.getMessage(), refused);
+		}
+	}
+
+	/**
+	 * Refuses a signature that the key of the certificate does not verify, before anything is
+	 * written. Nothing else ties the secret part to the certificate: a GnuPG home's key file is
+	 * found by the public part it carries and read without Bouncy Castle's own comparison
+	 * ({@link GnuPgKeyFile}), and the secret part in an exported key file is taken as its key
+	 * packet says. A secret part of another key signs all the same, and only a check of the
+	 * signature tells. It costs a second pass over the file.
+	 */
+	private static void requireVerifiedByTheCertificate(final PGPSignature made, final Path file,
+		final OpenPGPComponentKey signingKey, final OpenPGPImplementation implementation,
+		final String fingerprint) throws IOException, InvalidKeyException
+	{
+		boolean verified;
+		try (InputStream in = Files.newInputStream(file))
+		{
+			made.init(implementation.pgpContentVerifierBuilderProvider(),
+				signingKey.getPGPPublicKey());
+			byte[] buffer = new byte[VERIFY_BUFFER_SIZE];
+			for (int read = in.read(buffer); read != -1; read = in.read(buffer))
+			{
+				made.update(buffer, 0, read);
+			}
+			verified = made.verify();
+		}
+		catch (PGPException unverifiable)
+		{
+			throw new InvalidKeyException(
+				"the signature of the key " + fingerprint
+					+ " cannot be checked with its certificate: " + unverifiable.getMessage(),
+				unverifiable);
+		}
+		if (!verified)
+		{
+			throw new InvalidKeyException("the secret part of the key " + fingerprint
+				+ " does not belong to its certificate: the signature it made does not verify"
+				+ " with the certificate's key, so it was not written");
 		}
 	}
 

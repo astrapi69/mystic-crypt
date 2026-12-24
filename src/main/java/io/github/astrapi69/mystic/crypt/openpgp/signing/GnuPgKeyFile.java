@@ -120,7 +120,9 @@ final class GnuPgKeyFile
 	 * 1.3.101.112 and compares the two identifiers, not only the points (Bouncy Castle 1.87,
 	 * {@code SExprParser.assertEccPublicKeyMath}). The match by the public part is the one the
 	 * lookup already made; the secret part is then taken out of what the parser derived and put
-	 * under the certificate's own key packet.
+	 * under the certificate's own key packet. That the secret part belongs to the certificate is
+	 * checked on what it signs: the signer verifies each signature with the certificate's key
+	 * before it writes it.
 	 */
 	private static PGPSecretKey decrypted(final byte[] keyFile, final PGPPublicKey publicKey,
 		final char[] passphrase, final String fingerprint) throws UnrecoverableKeyException
