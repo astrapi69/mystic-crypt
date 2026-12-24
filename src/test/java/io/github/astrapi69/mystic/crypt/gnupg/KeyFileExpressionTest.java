@@ -78,8 +78,9 @@ class KeyFileExpressionTest
 
 	/**
 	 * Why the key goes to Bouncy Castle in canonical notation, measured on it: its parser keeps a
-	 * quoted string as text, so a point gpg wrote that way cannot be taken as bytes. This test
-	 * turns red the day a release reads the string as the bytes it stands for
+	 * quoted string as text, so a point gpg wrote that way cannot be taken as bytes
+	 * (bcgit/bc-java#2628). This test turns red the day a release reads the string as the bytes it
+	 * stands for
 	 */
 	@Test
 	void bouncyCastle_keepsAQuotedStringAsText_whereItsBytesAreTaken() throws IOException
@@ -91,8 +92,8 @@ class KeyFileExpressionTest
 
 	/**
 	 * Why, too: Bouncy Castle's parser does not decode the escapes gpg writes in a quoted string,
-	 * so a backslash and an n stay two characters. This test turns red the day a release decodes
-	 * them
+	 * so a backslash and an n stay two characters (bcgit/bc-java#2628). This test turns red the day
+	 * a release decodes them
 	 */
 	@Test
 	void bouncyCastle_keepsAnEscapeAsItIsWritten() throws IOException

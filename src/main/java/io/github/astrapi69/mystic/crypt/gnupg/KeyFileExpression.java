@@ -41,8 +41,9 @@ import java.util.regex.Pattern;
  * as a quoted string, whichever libgcrypt finds suitable for its bytes, so a salt, a nonce or an
  * Ed25519 point whose bytes happen to be printable is written as a quoted string, its control
  * characters escaped. Bouncy Castle 1.87 keeps such a value as text, refuses it where it expects
- * bytes, and does not decode the escapes. In the canonical notation every value is its length and
- * its bytes, which Bouncy Castle reads as bytes, so the key is handed to it in that notation.
+ * bytes, and does not decode the escapes, reported as bcgit/bc-java#2628. In the canonical notation
+ * every value is its length and its bytes, which Bouncy Castle reads as bytes, so the key is handed
+ * to it in that notation; once a release fixes that, the key can be handed to it as gpg wrote it.
  * <p>
  * The entry is joined as gpg joins it: a continuation line starts with a space or a tab, which is
  * dropped, and the whitespace before each line break is dropped too; gpg writes no empty line into

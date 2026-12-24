@@ -52,7 +52,8 @@ import org.bouncycastle.gpg.SExpression;
  * when matching by name becomes possible.
  * <p>
  * Each file is read in the canonical notation {@link KeyFileExpression} puts it in, since gpg
- * writes a point whose bytes are printable as a quoted string, which Bouncy Castle keeps as text.
+ * writes a point whose bytes are printable as a quoted string, which Bouncy Castle keeps as text
+ * (bcgit/bc-java#2628).
  */
 final class SecretKeyFiles
 {
