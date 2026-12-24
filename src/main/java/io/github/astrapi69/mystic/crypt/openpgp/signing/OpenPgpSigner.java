@@ -45,7 +45,10 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
+import org.bouncycastle.bcpg.KeyIdentifier;
 import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPDetachedSignatureGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
@@ -56,6 +59,9 @@ import org.bouncycastle.openpgp.api.OpenPGPPolicy;
 import org.bouncycastle.openpgp.api.OpenPGPSignature.OpenPGPDocumentSignature;
 import org.bouncycastle.openpgp.api.SignatureParameters;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
+import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
+
+import io.github.astrapi69.mystic.crypt.gnupg.GnuPgHome;
 
 /**
  * Makes a detached OpenPGP signature over a file, armored, as {@code gpg --armor --detach-sign}
@@ -64,14 +70,18 @@ import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
  * The key is named by its full fingerprint and used as it is, as {@code gpg --local-user
  * '<fingerprint>!'} does: when it cannot sign, the answer is a refusal with the reason, never a
  * signature by another key of the same certificate. It cannot sign when it is expired, revoked, not
- * bound to its primary key or not marked for signing at the time of signing, when its primary key
- * is expired or revoked, when the secret key file holds only a stub of it, as gpg writes for a key
- * whose secret part lies elsewhere, or when the passphrase does not open it. The signature itself
- * is made by Bouncy Castle's OpenPGP implementation with its default policy, which chooses the hash
- * algorithm; this class names the key and the time, and writes the result.
+ * bound to its primary key, weaker than the policy accepts or not marked for signing at the time of
+ * signing, when its primary key is expired or revoked, when its secret part lies elsewhere (the
+ * secret key file holds only the stub gpg writes for it, or the GnuPG home has no file of it), or
+ * when the passphrase does not open it. The signature itself is made by Bouncy Castle's OpenPGP
+ * implementation with its default policy, which chooses the hash algorithm; this class names the
+ * key and the time, and writes the result.
  * <p>
- * The secret key file is what {@code gpg --armor --export-secret-subkeys} or
- * {@code --export-secret-keys} writes: one or more secret keys, armored or binary.
+ * The key comes from one of two places. A secret key file is what
+ * {@code gpg --armor --export-secret-subkeys} or {@code --export-secret-keys} writes: one or more
+ * secret keys, armored or binary. A GnuPG home is read where gpg keeps the key, its certificate in
+ * {@code pubring.kbx} and its secret part in {@code private-keys-v1.d}, without exporting it first
+ * and without gpg; only the named key's file is opened.
  * <p>
  * The passphrase is the caller's: it is read, never kept, and not cleared here, since the caller
  * may need it for the next file. Bouncy Castle turns it into the bytes the key's protection asks
@@ -165,8 +175,105 @@ public final class OpenPgpSigner
 		OpenPGPSecretKey secretKey = secretKeyNamed(fingerprint,
 			readSecretKeys(secretKeys, implementation), secretKeys);
 		Date now = Date.from(clock.instant());
-		requireAbleToSign(secretKey, fingerprint, now, implementation.policy());
+		requireAbleToSign(secretKey.getPublicKey(), fingerprint, now, implementation.policy());
+		requireSecretPartIn(secretKey, fingerprint);
 		requireOpenedBy(passphrase, secretKey, fingerprint);
+		return signAndWrite(file, signature, secretKey, passphrase, now, implementation,
+			fingerprint);
+	}
+
+	/**
+	 * Signs the file with the named key, its secret part read from a GnuPG home, and writes the
+	 * armored detached signature, replacing a file that is already there
+	 *
+	 * @param file
+	 *            the file to sign
+	 * @param signature
+	 *            where the armored signature is written; nothing is written when signing fails
+	 * @param gnupgHome
+	 *            the GnuPG home that holds the key, for example {@code ~/.gnupg}: its certificate
+	 *            in {@code pubring.kbx}, its secret part in {@code private-keys-v1.d}
+	 * @param signingKeyFingerprint
+	 *            the full fingerprint of the key that signs, a primary key or a subkey; upper or
+	 *            lower case, with or without the spaces gpg prints between its groups
+	 * @param passphrase
+	 *            the passphrase gpg protects that key's secret part with; ignored when the secret
+	 *            part is not protected. Not cleared here
+	 * @return which key signed and when
+	 * @throws IOException
+	 *             if a file cannot be read or written, or the GnuPG home cannot be read
+	 * @throws InvalidKeyException
+	 *             if the GnuPG home holds no key with that fingerprint or not its secret part, or
+	 *             the key cannot sign, with the reason
+	 * @throws UnrecoverableKeyException
+	 *             if the passphrase does not open the key's secret part
+	 * @throws GeneralSecurityException
+	 *             of these two kinds only
+	 * @throws IllegalArgumentException
+	 *             if the key is not named by a full fingerprint of 40 hex digits
+	 */
+	public static OpenPgpSignatureMade signDetachedFromGnuPgHome(final Path file,
+		final Path signature, final Path gnupgHome, final String signingKeyFingerprint,
+		final char[] passphrase) throws IOException, GeneralSecurityException
+	{
+		return signDetachedFromGnuPgHome(file, signature, gnupgHome, signingKeyFingerprint,
+			passphrase, Clock.systemUTC());
+	}
+
+	/**
+	 * Signs as {@link #signDetachedFromGnuPgHome(Path, Path, Path, String, char[])} does, with the
+	 * given clock for the time of signing
+	 *
+	 * @param file
+	 *            the file to sign
+	 * @param signature
+	 *            where the armored signature is written
+	 * @param gnupgHome
+	 *            the GnuPG home that holds the key
+	 * @param signingKeyFingerprint
+	 *            the full fingerprint of the key that signs
+	 * @param passphrase
+	 *            the passphrase of that key's secret part
+	 * @param clock
+	 *            what tells the time the signature states, and at which the key has to be able to
+	 *            sign
+	 * @return which key signed and when
+	 * @throws IOException
+	 *             if a file cannot be read or written
+	 * @throws GeneralSecurityException
+	 *             if the named key cannot sign
+	 */
+	static OpenPgpSignatureMade signDetachedFromGnuPgHome(final Path file, final Path signature,
+		final Path gnupgHome, final String signingKeyFingerprint, final char[] passphrase,
+		final Clock clock) throws IOException, GeneralSecurityException
+	{
+		String fingerprint = fullFingerprint(signingKeyFingerprint);
+		requireFile(file);
+		OpenPGPImplementation implementation = new BcOpenPGPImplementation();
+		PGPPublicKeyRing certificate = new PGPPublicKeyRing(
+			GnuPgHome.certificateOf(gnupgHome, fingerprint)
+				.orElseThrow(() -> new InvalidKeyException(
+					gnupgHome + " holds no key with the fingerprint " + fingerprint)),
+			new BcKeyFingerprintCalculator());
+		OpenPGPComponentKey signingKey = new OpenPGPCertificate(certificate, implementation)
+			.getKey(new KeyIdentifier(UPPER_CASE_HEX.parseHex(fingerprint)));
+		Date now = Date.from(clock.instant());
+		requireAbleToSign(signingKey, fingerprint, now, implementation.policy());
+		Path keyFile = GnuPgHome.secretKeyFileOf(gnupgHome, fingerprint)
+			.orElseThrow(() -> new InvalidKeyException(gnupgHome
+				+ " holds no secret part of the key " + fingerprint + ": it lies elsewhere"));
+		OpenPGPSecretKey secretKey = GnuPgKeyFile.opened(certificate, signingKey.getPGPPublicKey(),
+			keyFile, passphrase, fingerprint, implementation);
+		return signAndWrite(file, signature, secretKey, passphrase, now, implementation,
+			fingerprint);
+	}
+
+	/** Signs, writes the signature and says which key signed */
+	private static OpenPgpSignatureMade signAndWrite(final Path file, final Path signature,
+		final OpenPGPSecretKey secretKey, final char[] passphrase, final Date now,
+		final OpenPGPImplementation implementation, final String fingerprint)
+		throws IOException, InvalidKeyException
+	{
 		OpenPGPDocumentSignature made = sign(file, secretKey, passphrase, now, implementation,
 			fingerprint);
 		write(signature, made.toAsciiArmoredString());
@@ -249,11 +356,10 @@ public final class OpenPgpSigner
 	 * Refuses a key that cannot sign now, with the reason. The primary key is asked first: when it
 	 * does not count, no subkey of it does
 	 */
-	private static void requireAbleToSign(final OpenPGPSecretKey secretKey,
+	private static void requireAbleToSign(final OpenPGPComponentKey signingKey,
 		final String fingerprint, final Date now, final OpenPGPPolicy policy)
 		throws InvalidKeyException
 	{
-		OpenPGPComponentKey signingKey = secretKey.getPublicKey();
 		Set<OpenPGPComponentKey> keys = new LinkedHashSet<>(
 			List.of(signingKey.getCertificate().getPrimaryKey(), signingKey));
 		for (OpenPGPComponentKey key : keys)
@@ -267,6 +373,12 @@ public final class OpenPgpSigner
 		{
 			throw new InvalidKeyException("the key " + fingerprint + " is not marked for signing");
 		}
+	}
+
+	/** Refuses a secret key file that holds only the stub gpg writes for a key kept elsewhere */
+	private static void requireSecretPartIn(final OpenPGPSecretKey secretKey,
+		final String fingerprint) throws InvalidKeyException
+	{
 		if (secretKey.getPGPSecretKey().isPrivateKeyEmpty())
 		{
 			throw new InvalidKeyException("the secret key file holds only a stub of the key "

@@ -32,8 +32,9 @@ import java.math.BigInteger;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 
 import org.bouncycastle.bcpg.BCPGKey;
 import org.bouncycastle.bcpg.ECPublicBCPGKey;
@@ -67,13 +68,14 @@ final class SecretKeyFiles
 	/** The two kinds of file that hold a secret part in this home, protected or not */
 	private static final String[] SECRET_KEY_LABELS = { "protected-private-key", "private-key" };
 
-	private final Set<BigInteger> publicParts;
+	/** Each key file by the public part it carries */
+	private final Map<BigInteger, Path> files;
 
 	private final boolean complete;
 
-	private SecretKeyFiles(final Set<BigInteger> publicParts, final boolean complete)
+	private SecretKeyFiles(final Map<BigInteger, Path> files, final boolean complete)
 	{
-		this.publicParts = publicParts;
+		this.files = files;
 		this.complete = complete;
 	}
 
@@ -86,15 +88,15 @@ final class SecretKeyFiles
 	 */
 	static SecretKeyFiles in(final Path directory) throws IOException
 	{
-		Set<BigInteger> publicParts = new HashSet<>();
+		Map<BigInteger, Path> files = new HashMap<>();
 		boolean complete = true;
 		if (!Files.isDirectory(directory))
 		{
-			return new SecretKeyFiles(publicParts, complete);
+			return new SecretKeyFiles(files, complete);
 		}
-		try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*.key"))
+		try (DirectoryStream<Path> keyFiles = Files.newDirectoryStream(directory, "*.key"))
 		{
-			for (Path file : files)
+			for (Path file : keyFiles)
 			{
 				BigInteger publicPart = publicPartOf(file);
 				if (publicPart == null)
@@ -103,11 +105,11 @@ final class SecretKeyFiles
 				}
 				else
 				{
-					publicParts.add(publicPart);
+					files.put(publicPart, file);
 				}
 			}
 		}
-		return new SecretKeyFiles(publicParts, complete);
+		return new SecretKeyFiles(files, complete);
 	}
 
 	/**
@@ -119,12 +121,25 @@ final class SecretKeyFiles
 	 */
 	SecretPart of(final BCPGKey publicKey)
 	{
-		BigInteger publicPart = publicPartOf(publicKey);
-		if (publicPart != null && publicParts.contains(publicPart))
+		if (fileOf(publicKey).isPresent())
 		{
 			return SecretPart.HERE;
 		}
-		return publicPart != null && complete ? SecretPart.OFFLINE : SecretPart.UNKNOWN;
+		return publicPartOf(publicKey) != null && complete
+			? SecretPart.OFFLINE
+			: SecretPart.UNKNOWN;
+	}
+
+	/**
+	 * The file that holds the secret part of the key with the given public key, as gpg keeps it
+	 *
+	 * @param publicKey
+	 *            the key's public part as the keyring holds it
+	 * @return the file, empty when no file of the directory carries that public part
+	 */
+	Optional<Path> fileOf(final BCPGKey publicKey)
+	{
+		return Optional.ofNullable(publicPartOf(publicKey)).map(files::get);
 	}
 
 	private static BigInteger publicPartOf(final BCPGKey publicKey)

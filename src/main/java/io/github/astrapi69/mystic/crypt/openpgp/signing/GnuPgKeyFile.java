@@ -1,0 +1,145 @@
+/*
+ * The MIT License
+ *
+ * Copyright (C) 2015 Asterios Raptis
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+package io.github.astrapi69.mystic.crypt.openpgp.signing;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.UnrecoverableKeyException;
+import java.util.List;
+
+import org.bouncycastle.bcpg.KeyIdentifier;
+import org.bouncycastle.bcpg.S2K;
+import org.bouncycastle.bcpg.SecretKeyPacket;
+import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
+import org.bouncycastle.gpg.SExprParser;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPPublicKey;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.PGPSecretKey;
+import org.bouncycastle.openpgp.PGPSecretKeyRing;
+import org.bouncycastle.openpgp.api.OpenPGPImplementation;
+import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
+import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
+import org.bouncycastle.openpgp.operator.jcajce.JcePBEProtectionRemoverFactory;
+
+import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
+
+/**
+ * Opens the secret part of one key as gpg's agent keeps it in a GnuPG home: one file in
+ * {@code private-keys-v1.d}, protected with the key's passphrase. Bouncy Castle's
+ * {@link SExprParser} reads both protections gpg writes, {@code openpgp-s2k3-ocb-aes} and the older
+ * {@code openpgp-s2k3-sha1-aes-cbc}, and checks the checksum of the latter.
+ * <p>
+ * The opened key is put into a secret key ring of its certificate's primary key and itself, the
+ * primary key as a stub when another key signs, so that the signer treats it as any other secret
+ * key. Only the named key is opened; the other keys of the certificate are left out.
+ */
+final class GnuPgKeyFile
+{
+
+	static
+	{
+		SecurityProviderSupport.ensureBouncyCastle();
+	}
+
+	private GnuPgKeyFile()
+	{
+	}
+
+	/**
+	 * Opens the key file with the passphrase
+	 *
+	 * @param certificate
+	 *            the certificate that holds the key
+	 * @param signingKey
+	 *            the key whose secret part the file holds
+	 * @param keyFile
+	 *            the file, as {@code GnuPgHome.secretKeyFileOf} found it
+	 * @param passphrase
+	 *            the passphrase gpg protects the key with; ignored when the file is not protected
+	 * @param fingerprint
+	 *            the key's fingerprint, for the message of a refusal
+	 * @param implementation
+	 *            the OpenPGP implementation that signs
+	 * @return the secret key, open
+	 * @throws IOException
+	 *             if the file cannot be read
+	 * @throws UnrecoverableKeyException
+	 *             if the passphrase does not open it
+	 */
+	static OpenPGPSecretKey opened(final PGPPublicKeyRing certificate,
+		final PGPPublicKey signingKey, final Path keyFile, final char[] passphrase,
+		final String fingerprint, final OpenPGPImplementation implementation)
+		throws IOException, UnrecoverableKeyException
+	{
+		PGPSecretKey opened = decrypted(Files.readAllBytes(keyFile), signingKey, passphrase,
+			fingerprint);
+		List<PGPSecretKey> ring = signingKey.isMasterKey()
+			? List.of(opened)
+			: List.of(stubOf(certificate.getPublicKey()), opened);
+		return new OpenPGPKey(new PGPSecretKeyRing(ring), implementation)
+			.getSecretKey(new KeyIdentifier(signingKey.getFingerprint()));
+	}
+
+	/**
+	 * The secret key the file holds, decrypted. Whatever fails here fails on the protection: the
+	 * file was already read and matched by its public part when it was found, so a failure now is
+	 * the passphrase, or a protection this reader cannot open, and the cause says which
+	 */
+	private static PGPSecretKey decrypted(final byte[] keyFile, final PGPPublicKey publicKey,
+		final char[] passphrase, final String fingerprint) throws UnrecoverableKeyException
+	{
+		BcPGPDigestCalculatorProvider digests = new BcPGPDigestCalculatorProvider();
+		try
+		{
+			return new SExprParser(digests).parseSecretKey(new ByteArrayInputStream(keyFile),
+				new JcePBEProtectionRemoverFactory(passphrase, digests)
+					.setProvider(BouncyCastleProvider.PROVIDER_NAME),
+				publicKey);
+		}
+		catch (PGPException | IOException | RuntimeException refused)
+		{
+			UnrecoverableKeyException unopened = new UnrecoverableKeyException(
+				"the passphrase does not open the secret key of " + fingerprint);
+			unopened.initCause(refused);
+			throw unopened;
+		}
+	}
+
+	/**
+	 * A secret key without its secret part, as gpg writes it for a primary key taken offline (GNU
+	 * extension 1001 of the S2K specifier)
+	 */
+	private static PGPSecretKey stubOf(final PGPPublicKey publicKey)
+	{
+		return new PGPSecretKey(new SecretKeyPacket(publicKey.getPublicKeyPacket(),
+			SymmetricKeyAlgorithmTags.NULL, SecretKeyPacket.USAGE_CHECKSUM,
+			S2K.gnuDummyS2K(S2K.GNUDummyParams.noPrivateKey()), null, new byte[0]), publicKey);
+	}
+}

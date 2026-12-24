@@ -1,0 +1,282 @@
+/*
+ * The MIT License
+ *
+ * Copyright (C) 2015 Asterios Raptis
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+package io.github.astrapi69.mystic.crypt.gnupg;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.security.InvalidKeyException;
+import java.security.UnrecoverableKeyException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+import org.bouncycastle.openpgp.PGPPublicKey;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSignatureMade;
+import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSigner;
+
+/**
+ * {@link OpenPgpSigner#signDetachedFromGnuPgHome} on a GnuPG home gpg itself wrote, the signature
+ * checked by gpg. The secret part is read where gpg's agent keeps it, in {@code private-keys-v1.d},
+ * and the certificate from {@code pubring.kbx}; nothing is exported first. Every home and
+ * passphrase is made for the one test.
+ */
+class SignaturesFromGnuPgHomeTest
+{
+
+	private static final String SIGNER = "Plugin Signer <plugins@example.org>";
+
+	private static final byte[] PLUGIN = "the bytes of a plugin zip, signed from a GnuPG home\n"
+		.getBytes(StandardCharsets.UTF_8);
+
+	@TempDir
+	Path directory;
+
+	@ParameterizedTest(name = "a subkey of algorithm {0}")
+	@ValueSource(strings = { "ed25519", "rsa3072" })
+	void aSubkeyInTheHome_signs_andGpgAcceptsTheSignature(final String algorithm) throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, algorithm, "cert", "0");
+			home.addSubkey(primary, algorithm, "sign", "1y");
+			String subkey = subkeyOf(home);
+			home.takePrimaryOffline(primary);
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			OpenPgpSignatureMade made = OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature,
+				home.directory(), subkey, home.passphrase());
+
+			assertEquals(primary, made.primaryKeyFingerprint());
+			assertEquals(subkey, made.signingKeyFingerprint());
+			assertValidFor(home.verify(plugin, signature), subkey, primary);
+		}
+	}
+
+	@Test
+	void aPrimaryKeyInTheHome_signsItself() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, "ed25519", "sign,cert", "0");
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			OpenPgpSignatureMade made = OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature,
+				home.directory(), primary.toLowerCase(Locale.ROOT), home.passphrase());
+
+			assertFalse(made.signedBySubkey());
+			assertValidFor(home.verify(plugin, signature), primary, primary);
+		}
+	}
+
+	@Test
+	void aKeyGpgKeepsUnprotected_signs_whateverPassphraseIsGiven() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generateUnprotected(SIGNER, "ed25519", "sign,cert");
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(), primary,
+				new char[0]);
+
+			assertValidFor(home.verify(plugin, signature), primary, primary);
+		}
+	}
+
+	@Test
+	void aWrongPassphrase_isRefused_andWritesNoSignature() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, "ed25519", "cert", "0");
+			home.addSubkey(primary, "ed25519", "sign", "1y");
+			String subkey = subkeyOf(home);
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+			char[] wrong = ("another-" + UUID.randomUUID()).toCharArray();
+
+			UnrecoverableKeyException refused = assertThrows(UnrecoverableKeyException.class,
+				() -> OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(),
+					subkey, wrong));
+
+			assertEquals("the passphrase does not open the secret key of " + subkey,
+				refused.getMessage());
+			assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
+		}
+	}
+
+	@Test
+	void aKeyWhoseSecretPartIsOffline_isRefused_withWhereItIs() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, "ed25519", "sign,cert", "0");
+			home.addSubkey(primary, "ed25519", "sign", "1y");
+			home.takePrimaryOffline(primary);
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+				() -> OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(),
+					primary, home.passphrase()));
+
+			assertEquals(home.directory() + " holds no secret part of the key " + primary
+				+ ": it lies elsewhere", refused.getMessage());
+			assertFalse(Files.exists(signature));
+		}
+	}
+
+	@Test
+	void aKeyTheHomeDoesNotHold_isRefused() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			home.generate(SIGNER, "ed25519", "sign,cert", "0");
+			String unknown = "0123456789ABCDEF0123456789ABCDEF01234567";
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+				() -> OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(),
+					unknown, home.passphrase()));
+
+			assertEquals(home.directory() + " holds no key with the fingerprint " + unknown,
+				refused.getMessage());
+		}
+	}
+
+	@Test
+	void aSubkeyThatOnlyEncrypts_isRefused_beforeThePassphraseIsTried() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, "ed25519", "cert", "0");
+			home.addSubkey(primary, "cv25519", "encr", "1y");
+			String subkey = subkeyOf(home);
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+			char[] wrong = ("another-" + UUID.randomUUID()).toCharArray();
+
+			InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+				() -> OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(),
+					subkey, wrong));
+
+			assertEquals("the key " + subkey + " is not marked for signing", refused.getMessage());
+		}
+	}
+
+	@Test
+	void aHomeThatIsNotThere_isRefused() throws Exception
+	{
+		Path plugin = plugin();
+		Path missing = directory.resolve("no-home");
+
+		assertThrows(NoSuchFileException.class,
+			() -> OpenPgpSigner.signDetachedFromGnuPgHome(plugin,
+				directory.resolve("checksum-plugin-1.0.0.zip.asc"), missing,
+				"0123456789ABCDEF0123456789ABCDEF01234567", new char[0]));
+	}
+
+	@Test
+	void theLookups_findTheKeyBySubkeyOrPrimary_andTheSecretFileOnlyWhereItIs() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, "ed25519", "cert", "0");
+			home.addSubkey(primary, "ed25519", "sign", "1y");
+			String subkey = subkeyOf(home);
+			home.takePrimaryOffline(primary);
+			String spaced = subkey.replaceAll("(.{4})", "$1 ").trim().toLowerCase(Locale.ROOT);
+			String unknown = "0123456789ABCDEF0123456789ABCDEF01234567";
+
+			byte[] bySubkey = GnuPgHome.certificateOf(home.directory(), spaced).orElseThrow();
+			byte[] byPrimary = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
+
+			assertEquals(List.of(primary, subkey), fingerprintsOf(bySubkey));
+			assertTrue(Arrays.equals(bySubkey, byPrimary));
+			assertTrue(GnuPgHome.certificateOf(home.directory(), unknown).isEmpty());
+			Path secretFile = GnuPgHome.secretKeyFileOf(home.directory(), spaced).orElseThrow();
+			assertEquals(home.directory().resolve(GnuPgHome.PRIVATE_KEYS), secretFile.getParent());
+			assertTrue(GnuPgHome.secretKeyFileOf(home.directory(), primary).isEmpty(),
+				"the primary key's secret part was taken offline");
+			assertTrue(GnuPgHome.secretKeyFileOf(home.directory(), unknown).isEmpty());
+		}
+	}
+
+	private Path plugin() throws Exception
+	{
+		return Files.write(directory.resolve("checksum-plugin-1.0.0.zip"), PLUGIN);
+	}
+
+	/** The fingerprints of the keys of an encoded certificate, the primary key first */
+	private static List<String> fingerprintsOf(final byte[] certificate) throws Exception
+	{
+		List<String> fingerprints = new ArrayList<>();
+		for (PGPPublicKey key : new PGPPublicKeyRing(certificate, new BcKeyFingerprintCalculator()))
+		{
+			fingerprints.add(HexFormat.of().withUpperCase().formatHex(key.getFingerprint()));
+		}
+		return fingerprints;
+	}
+
+	private static String subkeyOf(final ThrowawayGnuPgHome home) throws Exception
+	{
+		return home.listKeys().stream().filter(listed -> !listed.primary())
+			.map(ThrowawayGnuPgHome.ListedKey::fingerprint).findFirst().orElseThrow();
+	}
+
+	/** gpg's status says the signature is good and was made by the key named, of that primary */
+	private static void assertValidFor(final String status, final String signingKey,
+		final String primary)
+	{
+		String validSignature = Arrays.stream(status.split("\n"))
+			.filter(line -> line.startsWith("[GNUPG:] VALIDSIG ")).findFirst()
+			.orElseThrow(() -> new AssertionError("gpg did not accept it: " + status));
+		String[] fields = validSignature.split(" ");
+		assertEquals(signingKey, fields[2], validSignature);
+		assertEquals(primary, fields[fields.length - 1], validSignature);
+		assertTrue(status.contains("[GNUPG:] GOODSIG "), status);
+	}
+}
