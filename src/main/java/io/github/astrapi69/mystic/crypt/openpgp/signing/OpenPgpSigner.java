@@ -52,6 +52,7 @@ import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
 import org.bouncycastle.openpgp.api.OpenPGPKeyReader;
+import org.bouncycastle.openpgp.api.OpenPGPPolicy;
 import org.bouncycastle.openpgp.api.OpenPGPSignature.OpenPGPDocumentSignature;
 import org.bouncycastle.openpgp.api.SignatureParameters;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
@@ -164,7 +165,7 @@ public final class OpenPgpSigner
 		OpenPGPSecretKey secretKey = secretKeyNamed(fingerprint,
 			readSecretKeys(secretKeys, implementation), secretKeys);
 		Date now = Date.from(clock.instant());
-		requireAbleToSign(secretKey, fingerprint, now);
+		requireAbleToSign(secretKey, fingerprint, now, implementation.policy());
 		requireOpenedBy(passphrase, secretKey, fingerprint);
 		OpenPGPDocumentSignature made = sign(file, secretKey, passphrase, now, implementation,
 			fingerprint);
@@ -249,7 +250,8 @@ public final class OpenPgpSigner
 	 * does not count, no subkey of it does
 	 */
 	private static void requireAbleToSign(final OpenPGPSecretKey secretKey,
-		final String fingerprint, final Date now) throws InvalidKeyException
+		final String fingerprint, final Date now, final OpenPGPPolicy policy)
+		throws InvalidKeyException
 	{
 		OpenPGPComponentKey signingKey = secretKey.getPublicKey();
 		Set<OpenPGPComponentKey> keys = new LinkedHashSet<>(
@@ -258,7 +260,7 @@ public final class OpenPgpSigner
 		{
 			if (!key.isBoundAt(now))
 			{
-				throw new InvalidKeyException(whyNotBound(key, now));
+				throw new InvalidKeyException(whyNotBound(key, now, policy));
 			}
 		}
 		if (!signingKey.isSigningKey(now))
@@ -272,10 +274,21 @@ public final class OpenPgpSigner
 		}
 	}
 
-	private static String whyNotBound(final OpenPGPComponentKey key, final Date now)
+	/**
+	 * Why a key does not count now. A key weaker than the policy accepts comes first: Bouncy Castle
+	 * then rejects its self-signature as well, and the self-signature is not what the user has to
+	 * change
+	 */
+	private static String whyNotBound(final OpenPGPComponentKey key, final Date now,
+		final OpenPGPPolicy policy)
 	{
 		String name = (key.isPrimaryKey() ? "the primary key " : "the subkey ")
 			+ fingerprintOf(key);
+		if (!policy.isAcceptablePublicKey(key.getPGPPublicKey()))
+		{
+			return name + " is too weak for the OpenPGP policy to accept: "
+				+ key.getPGPPublicKey().getBitStrength() + " bits";
+		}
 		if (key.getRevocation(now) != null)
 		{
 			return name + " is revoked";
@@ -283,7 +296,7 @@ public final class OpenPgpSigner
 		return Optional.ofNullable(key.getKeyExpirationDateAt(now))
 			.filter(Predicate.not(now::before))
 			.map(expiration -> name + " has expired on " + expiration.toInstant())
-			.orElse(name + " is not validly bound to its primary key");
+			.orElse(name + " is not validly bound now");
 	}
 
 	private static void requireOpenedBy(final char[] passphrase, final OpenPGPSecretKey secretKey,

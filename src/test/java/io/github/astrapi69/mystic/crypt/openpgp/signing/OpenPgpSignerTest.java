@@ -85,6 +85,9 @@ class OpenPgpSignerTest
 
 	private static final Instant MADE = NOW.minus(30, ChronoUnit.DAYS);
 
+	/**
+	 * Handed on only as a copy: Bouncy Castle 1.87 zero-fills the array a key is built with
+	 */
 	private static final char[] PASSPHRASE = ("throwaway-" + UUID.randomUUID()).toCharArray();
 
 	/**
@@ -103,7 +106,7 @@ class OpenPgpSignerTest
 			.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair())
 			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
 			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
-			.addUserId(SIGNER).build(PASSPHRASE);
+			.addUserId(SIGNER).build(PASSPHRASE.clone());
 	}
 
 	private static List<String> subkeyFingerprintsOf(final OpenPGPKey key)
@@ -298,7 +301,7 @@ class OpenPgpSignerTest
 				() -> API.generateKey(PublicKeyPacket.VERSION_4, Date.from(MADE))
 					.singletonRSAKey(1024, SIGNER).build(),
 				ThrowawayOpenPgpKeys::fingerprintOf, false, InvalidKeyException.class,
-				"cannot sign"));
+				"is too weak for the OpenPGP policy to accept: 1024 bits"));
 	}
 
 	@ParameterizedTest(name = "{0}")
