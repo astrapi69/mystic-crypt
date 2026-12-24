@@ -26,6 +26,7 @@ package io.github.astrapi69.mystic.crypt.gnupg;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,6 +43,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import javax.crypto.AEADBadTagException;
+
+import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
@@ -143,6 +147,11 @@ class SignaturesFromGnuPgHomeTest
 
 			assertEquals("the passphrase does not open the secret key of " + subkey,
 				refused.getMessage());
+			PGPException opening = assertInstanceOf(PGPException.class, refused.getCause(),
+				"the refusal comes from opening the key file");
+			assertInstanceOf(AEADBadTagException.class, opening.getCause(),
+				"the protection gpg writes, openpgp-s2k3-ocb-aes, refused the passphrase, "
+					+ "not a step before it");
 			assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
 		}
 	}
