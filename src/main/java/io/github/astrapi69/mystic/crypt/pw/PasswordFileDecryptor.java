@@ -103,11 +103,7 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 			try (FileOutputStream decryptedOut = new FileOutputStream(decryptedFile);
 				CryptoCipherOutputStream cos = new CryptoCipherOutputStream(decryptedOut, cipher))
 			{
-				int c;
-				while ((c = fis.read()) != -1)
-				{
-					cos.write(c);
-				}
+				fis.transferTo(cos);
 			}
 		}
 		return decryptedFile;
