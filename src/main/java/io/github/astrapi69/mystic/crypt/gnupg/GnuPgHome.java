@@ -49,7 +49,8 @@ import org.bouncycastle.util.encoders.Hex;
 /**
  * Reads a GnuPG home with Bouncy Castle's OpenPGP readers, for display: the certificates of its
  * keybox, for every key where its secret part is, and whether gpg keeps a revocation certificate
- * for each primary key.
+ * for each primary key. For a signer it finds one key: the certificate that holds it, and the file
+ * that holds its secret part as gpg keeps it, which the signer opens itself.
  * <p>
  * Nothing is written and nothing is decrypted: the keybox holds public keys only, the key files are
  * matched by the public part they carry in the clear, and gpg is never run. That is the line the
@@ -93,10 +94,7 @@ public final class GnuPgHome
 	 */
 	public static List<KeyRingState> read(final Path home) throws IOException
 	{
-		if (!Files.isDirectory(home))
-		{
-			throw new NoSuchFileException(home.toString(), null, "no GnuPG home there");
-		}
+		requireHome(home);
 		SecretKeyFiles secretKeyFiles = SecretKeyFiles.in(home.resolve(PRIVATE_KEYS));
 		List<KeyRingState> rings = new ArrayList<>();
 		for (PGPPublicKeyRing ring : keyRingsOf(home))
@@ -125,6 +123,93 @@ public final class GnuPgHome
 			return Optional.empty();
 		}
 		return rings.stream().filter(ring -> ring.fingerprint().endsWith(key)).findFirst();
+	}
+
+	/**
+	 * The certificate that holds the key with the given fingerprint, a primary key or a subkey,
+	 * encoded as {@code gpg --export} writes it. Nothing secret is read
+	 *
+	 * @param home
+	 *            the GnuPG home, for example {@code ~/.gnupg}
+	 * @param fingerprint
+	 *            the full fingerprint of the key, upper or lower case, with or without the spaces
+	 *            gpg prints between its groups
+	 * @return the encoded certificate, empty when no certificate of the home holds that key
+	 * @throws IOException
+	 *             when the home does not exist, holds a keyring of the format before GnuPG 2.1, or
+	 *             its keybox cannot be read
+	 */
+	public static Optional<byte[]> certificateOf(final Path home, final String fingerprint)
+		throws IOException
+	{
+		Optional<PGPPublicKeyRing> ring = ringHolding(home, fullFingerprint(fingerprint));
+		if (ring.isEmpty())
+		{
+			return Optional.empty();
+		}
+		return Optional.of(ring.get().getEncoded());
+	}
+
+	/**
+	 * The file of the home's {@code private-keys-v1.d} that holds the secret part of the key with
+	 * the given fingerprint, as gpg keeps it, protected or not. The file is found by the public
+	 * part it carries in the clear; nothing is decrypted
+	 *
+	 * @param home
+	 *            the GnuPG home, for example {@code ~/.gnupg}
+	 * @param fingerprint
+	 *            the full fingerprint of the key, upper or lower case, with or without the spaces
+	 *            gpg prints between its groups
+	 * @return the file, empty when the home holds no such key, or its public part only: the secret
+	 *         part taken offline or kept on a smartcard
+	 * @throws IOException
+	 *             when the home does not exist, holds a keyring of the format before GnuPG 2.1, or
+	 *             its keybox cannot be read
+	 */
+	public static Optional<Path> secretKeyFileOf(final Path home, final String fingerprint)
+		throws IOException
+	{
+		String wanted = fullFingerprint(fingerprint);
+		Optional<PGPPublicKeyRing> ring = ringHolding(home, wanted);
+		if (ring.isEmpty())
+		{
+			return Optional.empty();
+		}
+		PGPPublicKey key = ring.get().getPublicKey(Hex.decode(wanted));
+		return SecretKeyFiles.in(home.resolve(PRIVATE_KEYS))
+			.fileOf(key.getPublicKeyPacket().getKey());
+	}
+
+	/** A full fingerprint as gpg prints it, in the form {@link #fingerprintOf} writes */
+	private static String fullFingerprint(final String fingerprint)
+	{
+		return fingerprint.replaceAll("\\s", "").toUpperCase(Locale.ROOT);
+	}
+
+	/** The certificate of the home that holds the key with the given fingerprint */
+	private static Optional<PGPPublicKeyRing> ringHolding(final Path home, final String wanted)
+		throws IOException
+	{
+		requireHome(home);
+		for (PGPPublicKeyRing ring : keyRingsOf(home))
+		{
+			for (PGPPublicKey key : ring)
+			{
+				if (wanted.equals(fingerprintOf(key)))
+				{
+					return Optional.of(ring);
+				}
+			}
+		}
+		return Optional.empty();
+	}
+
+	private static void requireHome(final Path home) throws NoSuchFileException
+	{
+		if (!Files.isDirectory(home))
+		{
+			throw new NoSuchFileException(home.toString(), null, "no GnuPG home there");
+		}
 	}
 
 	/**
