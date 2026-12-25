@@ -1,6 +1,45 @@
 ## Change log
 ----------------------
 
+Version 13.16
+---------------
+
+A minor release, cut from 13.15: `sign-openpgp` and `OpenPgpSigner` make a detached OpenPGP signature over a file with
+exactly the key named by its fingerprint, read from an exported secret key file or straight from a GnuPG home, and check
+every signature with the certificate's key before it is written; a key file of a GnuPG home whose values gpg wrote as
+quoted strings is now read. Nothing of the 14.0 development line is in it.
+
+ADDED:
+
+- `sign-openpgp` and `OpenPgpSigner.signDetached(...)` in the new package `io.github.astrapi69.mystic.crypt.openpgp.signing`:
+  make an armored detached OpenPGP signature (`<file>.asc`, or `--signature`) over a file with exactly the key named by
+  its full fingerprint (`--key`), as `gpg --local-user '<fingerprint>!'` does, read from a secret key file as
+  `gpg --armor --export-secret-subkeys` writes it (`--secret-key`). The passphrase comes from standard input
+  (`--passphrase-stdin`) or a terminal, never from an argument. A key that cannot sign is refused with the reason,
+  never replaced by another key of the same certificate: expired, revoked, not bound, not marked for signing, weaker
+  than Bouncy Castle's OpenPGP policy accepts (for example RSA below 2000 bits), a primary key that is expired or
+  revoked, a stub whose secret part lies elsewhere, a wrong passphrase. Exit code 0 = written, 1 = the key cannot sign,
+  2 = error. The answer `OpenPgpSignatureMade` names the certificate, the signing key and the creation time (#426,
+  PR #427).
+- `sign-openpgp --gnupg-home` and `OpenPgpSigner.signDetachedFromGnuPgHome(...)`: take the key straight from a GnuPG
+  home, the certificate from `pubring.kbx` and the secret part from `private-keys-v1.d`, with both protections gpg
+  writes (`openpgp-s2k3-ocb-aes` and `openpgp-s2k3-sha1-aes-cbc`) and an unprotected key; nothing is exported and gpg is
+  not run. `--secret-key` and `--gnupg-home` exclude each other, one of them is required. Ed25519 keys as gpg writes
+  them open too: Bouncy Castle 1.87 compares the curve identifiers, not only the points, reported upstream as
+  bcgit/bc-java#2627. Every signature, from either source, is checked with the certificate's key before it is written:
+  a secret part that does not belong to the certificate is refused and no `.asc` is written. New lookups
+  `GnuPgHome.certificateOf(Path, String)` and `GnuPgHome.secretKeyFileOf(Path, String)` (#426, PR #428).
+- `KeyFileExpression.canonicalOf(byte[])` in `io.github.astrapi69.mystic.crypt.gnupg`: the key of a key file of
+  `private-keys-v1.d` as a canonical S-expression, read as gpg writes it, its quoted strings decoded (#426, PR #428).
+
+FIXED:
+
+- `release-key status` (`GnuPgHome.read`) and signing from a GnuPG home read a key file whose values gpg wrote as
+  quoted strings, as it does for a salt, a nonce or an Ed25519 point whose bytes happen to be printable. Before, such
+  an Ed25519 key was reported as `UNKNOWN` by `release-key status`, and opening such a key for signing failed: Bouncy
+  Castle 1.87 keeps a quoted string as text and does not decode its escapes, reported upstream as bcgit/bc-java#2628
+  (#426, PR #428).
+
 Version 13.15
 ---------------
 
