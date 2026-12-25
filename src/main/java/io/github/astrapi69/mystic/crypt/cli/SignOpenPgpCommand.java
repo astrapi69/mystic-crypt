@@ -33,6 +33,7 @@ import java.util.concurrent.Callable;
 
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSignatureMade;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSigner;
+import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -40,8 +41,12 @@ import picocli.CommandLine.Option;
  * Makes a detached OpenPGP signature over a file ({@code <file>.asc}) with the key named by its
  * fingerprint, the counterpart of {@code verify-openpgp}. The exit code carries the result: 0 when
  * the signature was written, 1 when the named key cannot sign (the passphrase does not open it, it
- * is expired, revoked or not marked for signing, or the key file does not hold it), with the reason
- * on one line, and 2 when something else prevented signing, a file that cannot be read for one.
+ * is expired, revoked or not marked for signing, or the key file or GnuPG home does not hold it or
+ * its secret part), with the reason on one line, and 2 when something else prevented signing, a
+ * file that cannot be read for one.
+ * <p>
+ * The key comes from a secret key file ({@code --secret-key}) or straight from a GnuPG home
+ * ({@code --gnupg-home}), exactly one of the two.
  * <p>
  * The passphrase is read from standard input with {@code --passphrase-stdin}, or asked for in a
  * terminal without echoing it; there is no option that takes it as an argument.
@@ -71,9 +76,31 @@ public class SignOpenPgpCommand implements Callable<Integer>
 	@Option(names = "--in", required = true, description = "The file to sign.")
 	File in;
 
-	@Option(names = "--secret-key", required = true, //
-		description = "A file with the secret key, as gpg --armor --export-secret-subkeys writes it.")
-	File secretKey;
+	@ArgGroup(exclusive = true, multiplicity = "1")
+	KeySource keySource;
+
+	/** Where the secret key is read from: exactly one of the two */
+	public static class KeySource
+	{
+
+		/**
+		 * Instantiates a new {@link KeySource}; picocli builds it reflectively, as it builds the
+		 * command
+		 */
+		public KeySource()
+		{
+		}
+
+		@Option(names = "--secret-key", required = true, //
+			description = "A file with the secret key, as gpg --armor --export-secret-subkeys "
+				+ "writes it.")
+		File secretKey;
+
+		@Option(names = "--gnupg-home", required = true, //
+			description = "A GnuPG home that holds the key, ~/.gnupg for one: its certificate in "
+				+ "pubring.kbx, its secret part in private-keys-v1.d. Nothing is exported.")
+		File gnupgHome;
+	}
 
 	@Option(names = "--key", required = true, //
 		description = "The full fingerprint of the key that signs, a primary key or a subkey.")
@@ -96,8 +123,11 @@ public class SignOpenPgpCommand implements Callable<Integer>
 		try
 		{
 			passphrase = KEY_PASSPHRASE.resolve(null, passphraseFromStandardInput);
-			OpenPgpSignatureMade made = OpenPgpSigner.signDetached(in.toPath(), target,
-				secretKey.toPath(), key, passphrase);
+			OpenPgpSignatureMade made = keySource.secretKey != null
+				? OpenPgpSigner.signDetached(in.toPath(), target, keySource.secretKey.toPath(), key,
+					passphrase)
+				: OpenPgpSigner.signDetachedFromGnuPgHome(in.toPath(), target,
+					keySource.gnupgHome.toPath(), key, passphrase);
 			System.out.println(signedLine(target, made));
 			return 0;
 		}

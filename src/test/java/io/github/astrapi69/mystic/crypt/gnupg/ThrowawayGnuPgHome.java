@@ -191,7 +191,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	 * @throws IOException
 	 *             when gpg does not accept the signature, with gpg's reason
 	 */
-	String verify(final Path document, final Path signature) throws IOException
+	public String verify(final Path document, final Path signature) throws IOException
 	{
 		return new String(
 			run(null, "--status-fd", "1", "--verify", signature.toString(), document.toString()),
@@ -204,7 +204,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	 *
 	 * @return a copy of the passphrase
 	 */
-	char[] passphrase()
+	public char[] passphrase()
 	{
 		return passphrase.toCharArray();
 	}
@@ -255,7 +255,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	 *
 	 * @return one entry per primary key and subkey that gpg lists
 	 */
-	List<ListedKey> listKeys() throws IOException
+	public List<ListedKey> listKeys() throws IOException
 	{
 		List<String> withSecret = new ArrayList<>();
 		for (ListedKey listed : listed("--list-secret-keys"))
@@ -449,7 +449,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	 * @param secretHere
 	 *            whether gpg has its secret part in this home
 	 */
-	record ListedKey(String fingerprint, boolean primary, int algorithm, int bits, String curve,
-		String capabilities, Instant created, Instant expires, boolean secretHere) {
+	public record ListedKey(String fingerprint, boolean primary, int algorithm, int bits,
+		String curve, String capabilities, Instant created, Instant expires, boolean secretHere) {
 	}
 }

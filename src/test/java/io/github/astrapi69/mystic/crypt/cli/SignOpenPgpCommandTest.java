@@ -45,6 +45,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome;
 import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSignatureMade;
 
@@ -185,6 +186,56 @@ class SignOpenPgpCommandTest extends AbstractCliTest
 
 		assertEquals(2, exitCode, out);
 		assertTrue(err.contains("pass --passphrase-stdin"), err);
+		assertFalse(Files.exists(Path.of(plugin + ".asc")));
+	}
+
+	@Test
+	void theKeyIsTakenFromAGnuPgHome_whenGnupgHomeNamesOne() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, "ed25519", "cert", "0");
+			home.addSubkey(primary, "ed25519", "sign", "1y");
+			String homeSubkey = home.listKeys().stream().filter(listed -> !listed.primary())
+				.map(ThrowawayGnuPgHome.ListedKey::fingerprint).findFirst().orElseThrow();
+			String plugin = plugin();
+
+			int exitCode = runWithStdin(new String(home.passphrase()) + "\n", "sign-openpgp",
+				"--in", plugin, "--gnupg-home", home.directory().toString(), "--key", homeSubkey,
+				"--passphrase-stdin");
+
+			assertEquals(0, exitCode, err);
+			assertTrue(out.startsWith("signed: " + plugin + ".asc by " + primary + " (subkey "
+				+ homeSubkey + "), created "), out);
+			assertTrue(home.verify(Path.of(plugin), Path.of(plugin + ".asc"))
+				.contains("[GNUPG:] VALIDSIG " + homeSubkey + " "));
+		}
+	}
+
+	@Test
+	void bothKeySources_exitWithTwo_andNothingIsSigned() throws Exception
+	{
+		String plugin = plugin();
+
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "sign-openpgp", "--in", plugin,
+			"--secret-key", secretKeyFile(), "--gnupg-home", directory.toString(), "--key", subkey,
+			"--passphrase-stdin");
+
+		assertEquals(2, exitCode, out);
+		assertTrue(err.contains("mutually exclusive"), err);
+		assertFalse(Files.exists(Path.of(plugin + ".asc")));
+	}
+
+	@Test
+	void noKeySource_exitsWithTwo_andNamesBoth() throws Exception
+	{
+		String plugin = plugin();
+
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "sign-openpgp", "--in", plugin, "--key",
+			subkey, "--passphrase-stdin");
+
+		assertEquals(2, exitCode, out);
+		assertTrue(err.contains("--secret-key") && err.contains("--gnupg-home"), err);
 		assertFalse(Files.exists(Path.of(plugin + ".asc")));
 	}
 }

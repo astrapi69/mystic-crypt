@@ -35,6 +35,7 @@ import java.util.List;
 
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.bcpg.ECDSAPublicBCPGKey;
+import org.bouncycastle.bcpg.EdDSAPublicBCPGKey;
 import org.bouncycastle.bcpg.RSAPublicBCPGKey;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -96,6 +97,21 @@ class SecretKeyFilesTest
 			keyFiles.of(new ECDSAPublicBCPGKey(nistP256, new BigInteger("04C0FFEE", 16))));
 		assertEquals(SecretPart.OFFLINE,
 			keyFiles.of(new ECDSAPublicBCPGKey(nistP256, new BigInteger("04C0FFEF", 16))));
+	}
+
+	@Test
+	@DisplayName("an Ed25519 key whose point the key file carries as a quoted string, as gpg writes a printable one, has its secret part here")
+	void of_anEd25519KeyWhosePointIsAQuotedString_isHere() throws IOException
+	{
+		write("ed25519.key", "Key: (private-key (ecc (curve Ed25519)(flags eddsa)(q "
+			+ "\"@a \\\"quoted\\\" \\\\ point\")(d #01#)))\n");
+		byte[] point = "@a \"quoted\" \\ point".getBytes(StandardCharsets.US_ASCII);
+		ASN1ObjectIdentifier ed25519 = new ASN1ObjectIdentifier("1.3.6.1.4.1.11591.15.1");
+
+		SecretKeyFiles keyFiles = SecretKeyFiles.in(directory);
+
+		assertEquals(SecretPart.HERE,
+			keyFiles.of(new EdDSAPublicBCPGKey(ed25519, new BigInteger(1, point))));
 	}
 
 	@Test
