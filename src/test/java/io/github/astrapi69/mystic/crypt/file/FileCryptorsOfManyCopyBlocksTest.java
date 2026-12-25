@@ -58,8 +58,9 @@ class FileCryptorsOfManyCopyBlocksTest
 	private static final int CONTENT_LENGTH = 1024 * 1024 + 17;
 
 	/**
-	 * The PBE file format does not carry the salt, so encryptor and decryptor agree on it through
-	 * their models
+	 * Neither file format carries the salt, so encryptor and decryptor agree on it through their
+	 * models: a model without a salt gets a random one of its own when its cryptor is made
+	 * ({@code AbstractCryptor.newSalt}), and two such models derive two different keys
 	 */
 	private static final byte[] SALT = { 1, 2, 3, 4, 5, 6, 7, 8 };
 
@@ -91,24 +92,19 @@ class FileCryptorsOfManyCopyBlocksTest
 	{
 		return Stream.of(new CryptorPair("FileEncryptor and FileDecryptor",
 			(key, source, encrypted, decrypted) -> {
-				new FileEncryptor(model(key, null), encrypted).encrypt(source);
-				new FileDecryptor(model(key, null), decrypted).decrypt(encrypted);
+				new FileEncryptor(model(key), encrypted).encrypt(source);
+				new FileDecryptor(model(key), decrypted).decrypt(encrypted);
 			}), new CryptorPair("PBEFileEncryptor and PBEFileDecryptor",
 				(key, source, encrypted, decrypted) -> {
-					new PBEFileEncryptor(model(key, SALT), encrypted).encrypt(source);
-					new PBEFileDecryptor(model(key, SALT), decrypted).decrypt(encrypted);
+					new PBEFileEncryptor(model(key), encrypted).encrypt(source);
+					new PBEFileDecryptor(model(key), decrypted).decrypt(encrypted);
 				}));
 	}
 
-	private static CryptModel<Cipher, String, String> model(final String key, final byte[] salt)
+	private static CryptModel<Cipher, String, String> model(final String key)
 	{
-		var builder = CryptModel.<Cipher, String, String> builder().key(key)
-			.algorithm(SunJCEAlgorithm.PBEWithMD5AndDES);
-		if (salt != null)
-		{
-			builder.salt(salt);
-		}
-		return builder.build();
+		return CryptModel.<Cipher, String, String> builder().key(key)
+			.algorithm(SunJCEAlgorithm.PBEWithMD5AndDES).salt(SALT).build();
 	}
 
 	@ParameterizedTest(name = "{0}")
