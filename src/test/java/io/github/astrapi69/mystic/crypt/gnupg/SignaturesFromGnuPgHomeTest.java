@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -50,10 +51,15 @@ import java.util.regex.Pattern;
 import javax.crypto.AEADBadTagException;
 
 import org.bouncycastle.bcpg.EdDSAPublicBCPGKey;
+import org.bouncycastle.gpg.SExprParser;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.operator.PBEProtectionRemoverFactory;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
+import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
+import org.bouncycastle.openpgp.operator.jcajce.JcePBEProtectionRemoverFactory;
 import org.bouncycastle.util.BigIntegers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -222,6 +228,48 @@ class SignaturesFromGnuPgHomeTest
 				+ " does not belong to its certificate: the signature it made does not verify"
 				+ " with the certificate's key, so it was not written", refused.getMessage());
 			assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
+		}
+	}
+
+	/**
+	 * Why the signer does not give Bouncy Castle's parser the certificate's key to compare the key
+	 * file with, measured on it: given that key, the parser refuses the Ed25519 key file gpg wrote
+	 * for it. The point in the file is the certificate's, but the parser names the curve by RFC
+	 * 8410's identifier 1.3.101.112, the certificate by OpenPGP's 1.3.6.1.4.1.11591.15.1, and it
+	 * compares the identifiers too (bcgit/bc-java#2627). The same passphrase opens the same file
+	 * when no key is given, so the refusal is the comparison's alone. This test turns red the day a
+	 * release takes the key
+	 */
+	@Test
+	void bouncyCastle_givenTheCertificatesKey_refusesTheEd25519KeyFileGpgWroteForIt()
+		throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(SIGNER, "ed25519", "sign,cert", "0");
+			PGPPublicKey certificateKey = new PGPPublicKeyRing(
+				GnuPgHome.certificateOf(home.directory(), primary).orElseThrow(),
+				new BcKeyFingerprintCalculator()).getPublicKey(HexFormat.of().parseHex(primary));
+			byte[] keyFile = KeyFileExpression.canonicalOf(Files
+				.readAllBytes(GnuPgHome.secretKeyFileOf(home.directory(), primary).orElseThrow()));
+			BcPGPDigestCalculatorProvider digests = new BcPGPDigestCalculatorProvider();
+			PBEProtectionRemoverFactory opener = new JcePBEProtectionRemoverFactory(
+				home.passphrase(), digests).setProvider(new BouncyCastleProvider());
+
+			EdDSAPublicBCPGKey ofTheFile = (EdDSAPublicBCPGKey)new SExprParser(digests)
+				.parseSecretKey(new ByteArrayInputStream(keyFile), opener,
+					new BcKeyFingerprintCalculator())
+				.getPublicKey().getPublicKeyPacket().getKey();
+			EdDSAPublicBCPGKey ofTheCertificate = (EdDSAPublicBCPGKey)certificateKey
+				.getPublicKeyPacket().getKey();
+			PGPException refused = assertThrows(PGPException.class, () -> new SExprParser(digests)
+				.parseSecretKey(new ByteArrayInputStream(keyFile), opener, certificateKey));
+
+			assertEquals(ofTheCertificate.getEncodedPoint(), ofTheFile.getEncodedPoint(),
+				"the file holds the certificate's point");
+			assertEquals("1.3.101.112", ofTheFile.getCurveOID().getId());
+			assertEquals("1.3.6.1.4.1.11591.15.1", ofTheCertificate.getCurveOID().getId());
+			assertEquals("passed in public key does not match secret key", refused.getMessage());
 		}
 	}
 
