@@ -25,6 +25,7 @@
 package io.github.astrapi69.mystic.crypt.io;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -36,6 +37,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -50,6 +52,8 @@ import javax.crypto.spec.IvParameterSpec;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -57,7 +61,8 @@ import org.junit.jupiter.api.io.TempDir;
  * and a wrong key do through the file decryptors is measured in
  * {@code FileDecryptorsWhenTheCipherRefusesTest}; here the cases around them: a decryption the
  * cipher accepts, a ciphertext the cipher cannot even take as whole blocks, a ciphertext that
- * cannot be read, and a target that cannot be opened
+ * cannot be read, a target that cannot be opened, and a target that cannot be deleted after the
+ * decryption failed
  */
 class DecryptedFilesTest
 {
@@ -189,5 +194,40 @@ class DecryptedFilesTest
 				directory.resolve("plain.enc").toFile()));
 
 		assertTrue(directoryAsTarget.isDirectory());
+	}
+
+	/**
+	 * A failed decryption whose file cannot be deleted afterwards reports its own exception, with
+	 * the failed deletion attached as suppressed. Here the ciphertext stream replaces the file
+	 * being written by a directory that is not empty before it fails, which an open file allows
+	 * outside Windows only
+	 */
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows does not let an open file be replaced")
+	void write_whoseFileCannotBeDeletedAfterItFailed_reportsItsException_withTheDeletionSuppressed()
+		throws Exception
+	{
+		IOException unreadable = new IOException("the disk went away");
+		Path decrypted = directory.resolve("plain.decrypted");
+		InputStream replacesTheFile = new InputStream()
+		{
+			@Override
+			public int read() throws IOException
+			{
+				Files.delete(decrypted);
+				Files.createDirectory(decrypted);
+				Files.createFile(decrypted.resolve("in-the-way"));
+				throw unreadable;
+			}
+		};
+
+		IOException reported = assertThrows(IOException.class,
+			() -> DecryptedFiles.write(replacesTheFile, cipher(Cipher.DECRYPT_MODE),
+				decrypted.toFile(), directory.resolve("plain.enc").toFile()));
+
+		assertSame(unreadable, reported);
+		assertEquals(1, reported.getSuppressed().length);
+		assertInstanceOf(DirectoryNotEmptyException.class, reported.getSuppressed()[0]);
+		assertTrue(Files.isDirectory(decrypted));
 	}
 }
