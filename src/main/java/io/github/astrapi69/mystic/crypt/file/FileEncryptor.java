@@ -176,11 +176,7 @@ public class FileEncryptor extends AbstractFileEncryptor
 				getModel().getCipher());
 			OutputStream out = new FileOutputStream(encryptedFile))
 		{
-			int c;
-			while ((c = cis.read()) != -1)
-			{
-				out.write(c);
-			}
+			cis.transferTo(out);
 		}
 		return encryptedFile;
 	}
