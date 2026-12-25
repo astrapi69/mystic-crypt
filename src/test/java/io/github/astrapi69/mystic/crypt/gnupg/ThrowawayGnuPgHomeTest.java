@@ -29,7 +29,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,12 +48,96 @@ import org.junit.jupiter.api.io.TempDir;
  * the home does not have.
  * <p>
  * Now the message carries what gpg wrote to standard error for that one call.
+ * <p>
+ * And a key generation that gpg answers with a key file it cannot read again is made once more,
+ * while any other failure is reported as it is: a stand-in for gpg, written for the test, answers
+ * the first call either way and runs gpg from then on.
  */
 class ThrowawayGnuPgHomeTest
 {
 
 	/** A fingerprint no key in a fresh home has */
 	private static final String NO_SUCH_KEY = "0000000000000000000000000000000000000000";
+
+	private static final String SIGNER = "Plugin Signer <plugins@example.org>";
+
+	/** The file a failed key generation leaves in the home, as gpg's agent writes one */
+	private static final String LEFT_BEHIND = "0123456789ABCDEF0123456789ABCDEF01234567.key";
+
+	/**
+	 * gpg answers a key generation now and then with a key file it cannot read again (GnuPG's
+	 * {@code nvc_set_private_key}); this stand-in for gpg answers so once, leaving such a file
+	 * behind, and is gpg itself from then on
+	 */
+	@Test
+	@DisplayName("a key generation gpg answers with corrupted protection is made once more, without the file it left")
+	void aKeyFileGpgCannotReadAgain_isGeneratedOnceMore(@TempDir final Path directory)
+		throws IOException
+	{
+		Path gpg = gpgThatFailsOnce(directory,
+			"gpg: make_keysig_packet failed for backsig: Corrupted protection");
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home"),
+			gpg.toString()))
+		{
+			String primary = home.generate(SIGNER, "ed25519", "sign,cert", "0");
+
+			assertTrue(Files.exists(failedOnce(gpg)), "the first generation was answered so");
+			assertFalse(
+				Files.exists(home.directory().resolve(GnuPgHome.PRIVATE_KEYS).resolve(LEFT_BEHIND)),
+				"the file the failed generation left is gone");
+			assertTrue(GnuPgHome.secretKeyFileOf(home.directory(), primary).isPresent(),
+				"the second generation made the key");
+		}
+	}
+
+	@Test
+	@DisplayName("a key generation that fails for another reason is not made again")
+	void aKeyGenerationThatFailsForAnotherReason_isNotMadeAgain(@TempDir final Path directory)
+		throws IOException
+	{
+		Path gpg = gpgThatFailsOnce(directory, "gpg: agent_genkey failed: No pinentry");
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home"),
+			gpg.toString()))
+		{
+			IOException failure = assertThrows(IOException.class,
+				() -> home.generate(SIGNER, "ed25519", "sign,cert", "0"));
+
+			assertTrue(failure.getMessage().contains("No pinentry"), failure.getMessage());
+		}
+	}
+
+	/**
+	 * A stand-in for gpg: its first call writes the given answer to standard error, leaves a key
+	 * file in the home it is given, exits with code 2 and marks that it did; every later call runs
+	 * gpg
+	 */
+	private static Path gpgThatFailsOnce(final Path directory, final String answer)
+		throws IOException
+	{
+		Path gpg = directory.resolve("gpg-that-fails-once");
+		Files.writeString(gpg, "#!/bin/sh\n" //
+			+ "if [ ! -e \"$0.failed\" ]; then\n" //
+			+ "  : > \"$0.failed\"\n" //
+			+ "  cat > /dev/null\n" //
+			+ "  previous=\n" //
+			+ "  for argument in \"$@\"; do\n" //
+			+ "    if [ \"$previous\" = --homedir ]; then home=$argument; fi\n" //
+			+ "    previous=$argument\n" //
+			+ "  done\n" //
+			+ "  mkdir -p \"$home/" + GnuPgHome.PRIVATE_KEYS + "\"\n" //
+			+ "  : > \"$home/" + GnuPgHome.PRIVATE_KEYS + "/" + LEFT_BEHIND + "\"\n" //
+			+ "  echo '" + answer + "' >&2\n" //
+			+ "  exit 2\n" //
+			+ "fi\n" //
+			+ "exec gpg \"$@\"\n", StandardCharsets.US_ASCII);
+		Files.setPosixFilePermissions(gpg, PosixFilePermissions.fromString("rwx------"));
+		return gpg;
+	}
+
+	private static Path failedOnce(final Path gpg)
+	{
+		return gpg.resolveSibling(gpg.getFileName() + ".failed");
+	}
 
 	@Test
 	@DisplayName("a failed gpg call carries what gpg answered into its message")
