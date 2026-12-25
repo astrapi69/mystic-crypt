@@ -1,0 +1,193 @@
+/*
+ * The MIT License
+ *
+ * Copyright (C) 2015 Asterios Raptis
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+package io.github.astrapi69.mystic.crypt.io;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.SecureRandom;
+import java.util.Arrays;
+
+import javax.crypto.Cipher;
+import javax.crypto.IllegalBlockSizeException;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.IvParameterSpec;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * {@link DecryptedFiles} with a padded AES cipher and a key made per run. What a damaged last block
+ * and a wrong key do through the file decryptors is measured in
+ * {@code FileDecryptorsWhenTheCipherRefusesTest}; here the cases around them: a decryption the
+ * cipher accepts, a ciphertext the cipher cannot even take as whole blocks, a ciphertext that
+ * cannot be read, and a target that cannot be opened
+ */
+class DecryptedFilesTest
+{
+
+	private static final String TRANSFORMATION = "AES/CBC/PKCS5Padding";
+
+	/** More than one copy buffer of {@link InputStream#transferTo}, and not a whole AES block */
+	private static final int PLAINTEXT_LENGTH = 3 * 16384 + 5;
+
+	@TempDir
+	Path directory;
+
+	private SecretKey key;
+
+	private IvParameterSpec iv;
+
+	private byte[] plaintext;
+
+	@BeforeEach
+	void setUp() throws GeneralSecurityException
+	{
+		KeyGenerator generator = KeyGenerator.getInstance("AES");
+		generator.init(128);
+		key = generator.generateKey();
+		byte[] ivBytes = new byte[16];
+		new SecureRandom().nextBytes(ivBytes);
+		iv = new IvParameterSpec(ivBytes);
+		plaintext = new byte[PLAINTEXT_LENGTH];
+		new SecureRandom().nextBytes(plaintext);
+	}
+
+	private Cipher cipher(final int mode) throws GeneralSecurityException
+	{
+		Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+		cipher.init(mode, key, iv);
+		return cipher;
+	}
+
+	private byte[] ciphertext() throws GeneralSecurityException
+	{
+		return cipher(Cipher.ENCRYPT_MODE).doFinal(plaintext);
+	}
+
+	@Test
+	void write_ofACiphertextTheCipherAccepts_writesThePlaintext() throws Exception
+	{
+		File decrypted = directory.resolve("plain.decrypted").toFile();
+
+		DecryptedFiles.write(new ByteArrayInputStream(ciphertext()), cipher(Cipher.DECRYPT_MODE),
+			decrypted, directory.resolve("plain.enc").toFile());
+
+		assertArrayEquals(plaintext, Files.readAllBytes(decrypted.toPath()));
+	}
+
+	/**
+	 * A ciphertext cut short is no whole number of blocks: the cipher refuses it with an
+	 * {@link IllegalBlockSizeException}, which is reported as a refusal too
+	 */
+	@Test
+	void write_ofACiphertextCutShort_isRefused_andLeavesNoFileBehind() throws Exception
+	{
+		byte[] ciphertext = ciphertext();
+		byte[] cutShort = Arrays.copyOf(ciphertext, ciphertext.length - 1);
+		File encrypted = directory.resolve("plain.enc").toFile();
+		File decrypted = directory.resolve("plain.decrypted").toFile();
+
+		IOException refusal = assertThrows(IOException.class,
+			() -> DecryptedFiles.write(new ByteArrayInputStream(cutShort),
+				cipher(Cipher.DECRYPT_MODE), decrypted, encrypted));
+
+		assertInstanceOf(IllegalBlockSizeException.class, refusal.getCause());
+		assertTrue(refusal.getMessage().startsWith(encrypted + " does not decrypt"),
+			refusal.getMessage());
+		assertFalse(decrypted.exists());
+	}
+
+	/**
+	 * A ciphertext that cannot be read to its end is no refusal of the cipher: its exception is
+	 * reported as it is, and the part already written is deleted
+	 */
+	@Test
+	void write_ofACiphertextThatCannotBeRead_reportsItsException_andLeavesNoFileBehind()
+		throws Exception
+	{
+		IOException unreadable = new IOException("the disk went away");
+		InputStream ciphertext = new ByteArrayInputStream(ciphertext());
+		InputStream breaksOff = new InputStream()
+		{
+			@Override
+			public int read() throws IOException
+			{
+				throw unreadable;
+			}
+
+			@Override
+			public int read(final byte[] buffer, final int offset, final int length)
+				throws IOException
+			{
+				if (ciphertext.available() < PLAINTEXT_LENGTH / 2)
+				{
+					throw unreadable;
+				}
+				return ciphertext.read(buffer, offset, Math.min(length, 4096));
+			}
+		};
+		File decrypted = directory.resolve("plain.decrypted").toFile();
+
+		IOException reported = assertThrows(IOException.class, () -> DecryptedFiles.write(breaksOff,
+			cipher(Cipher.DECRYPT_MODE), decrypted, directory.resolve("plain.enc").toFile()));
+
+		assertSame(unreadable, reported);
+		assertFalse(decrypted.exists());
+	}
+
+	/**
+	 * A target that cannot be opened was never written: its exception is reported as it is, and
+	 * whatever is there, here a directory, stays
+	 */
+	@Test
+	void write_toATargetThatCannotBeOpened_reportsItsException_andLeavesTheTargetAlone()
+		throws Exception
+	{
+		File directoryAsTarget = Files.createDirectory(directory.resolve("plain.decrypted"))
+			.toFile();
+
+		assertThrows(FileNotFoundException.class,
+			() -> DecryptedFiles.write(new ByteArrayInputStream(ciphertext()),
+				cipher(Cipher.DECRYPT_MODE), directoryAsTarget,
+				directory.resolve("plain.enc").toFile()));
+
+		assertTrue(directoryAsTarget.isDirectory());
+	}
+}

@@ -24,17 +24,20 @@
  */
 package io.github.astrapi69.mystic.crypt.file;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.Random;
 import java.util.stream.Stream;
 
+import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
 
 import org.junit.jupiter.api.Test;
@@ -157,41 +160,50 @@ class FileDecryptorsWhenTheCipherRefusesTest
 	}
 
 	/**
-	 * The cipher holds the last block back until it has checked its padding, and the refusal of
-	 * that check is lost: the decryption ends without an error, with every block but the last
+	 * The cipher holds the last block back until it has checked its padding, and its refusal is the
+	 * decryption's: an {@link IOException} that names the file and carries the cipher's reason, and
+	 * no decrypted file, not even the blocks before the last
 	 */
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("refusedFiles")
-	void decrypt_ofAFileTheCipherRefuses_endsWithoutAnError_andWritesAllButTheLastBlock(
-		final Refused refused) throws Exception
+	void decrypt_ofAFileTheCipherRefuses_isRefused_andLeavesNoFileBehind(final Refused refused)
+		throws Exception
 	{
-		byte[] plaintext = plaintext();
+		File source = source(plaintext());
+		File encrypted = directory.resolve("plain.enc").toFile();
 		File target = directory.resolve("plain.decrypted").toFile();
 
-		File decrypted = refused.decryption().decrypt(source(plaintext),
-			directory.resolve("plain.enc").toFile(), target);
+		IOException refusal = assertThrows(IOException.class,
+			() -> refused.decryption().decrypt(source, encrypted, target));
 
-		byte[] written = Files.readAllBytes(decrypted.toPath());
-		assertEquals(PLAINTEXT_LENGTH, written.length,
-			"the ciphertext is one block longer than the plaintext, the padding block");
-		assertFalse(Arrays.equals(plaintext, written));
+		assertInstanceOf(BadPaddingException.class, refusal.getCause());
+		assertEquals(encrypted + " does not decrypt: the cipher refuses its last block, so the key"
+			+ " or the password is wrong, or the file is damaged", refusal.getMessage());
+		assertFalse(target.exists(), "no part of the refused decryption is left");
 	}
 
 	/**
-	 * Told to delete the encrypted file after decrypting it, the decryptor deletes it after a
-	 * decryption with another key too, so that only what the wrong key made of it is left
+	 * Told to delete the encrypted file after decrypting it, the decryptor keeps it when the
+	 * decryption is refused, as it was, so that the right key can still decrypt it
 	 */
 	@Test
-	void decrypt_withAnotherKey_andTheEncryptedFileToBeDeleted_deletesIt() throws Exception
+	void decrypt_withAnotherKey_andTheEncryptedFileToBeDeleted_keepsIt() throws Exception
 	{
 		byte[] plaintext = plaintext();
 		File encrypted = directory.resolve("plain.enc").toFile();
 		new PBEFileEncryptor(model(KEY), encrypted).encrypt(source(plaintext));
+		byte[] encryptedBytes = Files.readAllBytes(encrypted.toPath());
 		File target = directory.resolve("plain.decrypted").toFile();
+		PBEFileDecryptor decryptor = new PBEFileDecryptor(model(ANOTHER_KEY), target, ".decrypted",
+			true);
 
-		new PBEFileDecryptor(model(ANOTHER_KEY), target, ".decrypted", true).decrypt(encrypted);
+		assertThrows(IOException.class, () -> decryptor.decrypt(encrypted));
 
-		assertFalse(encrypted.exists());
-		assertFalse(Arrays.equals(plaintext, Files.readAllBytes(target.toPath())));
+		assertArrayEquals(encryptedBytes, Files.readAllBytes(encrypted.toPath()));
+		assertFalse(target.exists());
+		File decrypted = new PBEFileDecryptor(model(KEY), target, ".decrypted", true)
+			.decrypt(encrypted);
+		assertArrayEquals(plaintext, Files.readAllBytes(decrypted.toPath()));
+		assertFalse(encrypted.exists(), "the decryption the cipher accepts deletes it as told");
 	}
 }
