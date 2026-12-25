@@ -35,8 +35,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * A GnuPG home in a temporary directory, written by gpg itself: the keys the reader is tested on
@@ -52,16 +55,33 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	/** How long one gpg call may take; generating an RSA key is the slowest, a few seconds */
 	private static final long TIMEOUT_SECONDS = 120;
 
+	/**
+	 * What gpg answers when it cannot read the key file it has just written itself. GnuPG writes a
+	 * key file through {@code nvc_set_private_key} ({@code common/name-value.c}, unchanged from
+	 * 2.4.4 to 2.4.8 and in 2.5.25): it prints the key as an advanced S-expression, in which a salt
+	 * or a nonce whose bytes are all printable becomes a quoted string, and then drops every space
+	 * that follows another space or a parenthesis, inside such a string too. The value is then a
+	 * byte short, and the agent refuses it ({@code agent/protect.c}: a salt that is not 8 bytes, a
+	 * nonce that is not 12). Reckoned from libgcrypt's rule for a quoted string, about one
+	 * protected key in 20,000 is written so; symfony/symfony#69799 found the same cause and about
+	 * one in 18,000. Here it failed the backsig of a new subkey (run 51773923838, attempt 1)
+	 */
+	private static final String CORRUPTED_PROTECTION = "Corrupted protection";
+
 	private final Path directory;
 
 	private final Path log;
 
 	private final String passphrase;
 
-	private ThrowawayGnuPgHome(final Path directory, final String passphrase)
+	/** The gpg that is run, {@code gpg} from the path unless a test of this class names another */
+	private final String gpg;
+
+	private ThrowawayGnuPgHome(final Path directory, final String passphrase, final String gpg)
 	{
 		this.directory = directory;
 		this.passphrase = passphrase;
+		this.gpg = gpg;
 		this.log = directory.resolveSibling(directory.getFileName() + "-gpg.log");
 	}
 
@@ -74,9 +94,23 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	 */
 	public static ThrowawayGnuPgHome create(final Path directory) throws IOException
 	{
+		return create(directory, "gpg");
+	}
+
+	/**
+	 * Creates an empty GnuPG home that runs the given gpg
+	 *
+	 * @param directory
+	 *            the directory, created when it does not exist
+	 * @param gpg
+	 *            the gpg to run
+	 * @return the home
+	 */
+	static ThrowawayGnuPgHome create(final Path directory, final String gpg) throws IOException
+	{
 		Files.createDirectories(directory);
 		Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
-		return new ThrowawayGnuPgHome(directory, "throwaway-" + UUID.randomUUID());
+		return new ThrowawayGnuPgHome(directory, "throwaway-" + UUID.randomUUID(), gpg);
 	}
 
 	/**
@@ -91,7 +125,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	ThrowawayGnuPgHome at(final Path copy) throws IOException
 	{
 		Files.setPosixFilePermissions(copy, PosixFilePermissions.fromString("rwx------"));
-		return new ThrowawayGnuPgHome(copy, passphrase);
+		return new ThrowawayGnuPgHome(copy, passphrase, gpg);
 	}
 
 	public Path directory()
@@ -107,7 +141,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	public String generate(final String userId, final String algorithm, final String usage,
 		final String expiry) throws IOException
 	{
-		gpg(passphrase, "--quick-gen-key", userId, algorithm, usage, expiry);
+		generating(passphrase, "--quick-gen-key", userId, algorithm, usage, expiry);
 		return primaryFingerprintOf(userId);
 	}
 
@@ -128,7 +162,50 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	public void addSubkey(final String fingerprint, final String algorithm, final String usage,
 		final String expiry) throws IOException
 	{
-		gpg(passphrase, "--quick-add-key", fingerprint, algorithm, usage, expiry);
+		generating(passphrase, "--quick-add-key", fingerprint, algorithm, usage, expiry);
+	}
+
+	/**
+	 * Generates a protected key as gpg does, and once more when gpg could not read the key file it
+	 * had just written ({@link #CORRUPTED_PROTECTION}). gpg then saved nothing of the key but that
+	 * file, which is removed first, so the home holds what one generation leaves
+	 */
+	private void generating(final String passphraseToUse, final String... command)
+		throws IOException
+	{
+		Path privateKeys = directory.resolve(GnuPgHome.PRIVATE_KEYS);
+		Set<Path> before = filesIn(privateKeys);
+		try
+		{
+			gpg(passphraseToUse, command);
+		}
+		catch (IOException refused)
+		{
+			if (!refused.getMessage().contains(CORRUPTED_PROTECTION))
+			{
+				throw refused;
+			}
+			for (Path leftBehind : filesIn(privateKeys))
+			{
+				if (!before.contains(leftBehind))
+				{
+					Files.delete(leftBehind);
+				}
+			}
+			gpg(passphraseToUse, command);
+		}
+	}
+
+	private static Set<Path> filesIn(final Path directory) throws IOException
+	{
+		if (!Files.isDirectory(directory))
+		{
+			return Set.of();
+		}
+		try (Stream<Path> files = Files.list(directory))
+		{
+			return files.collect(Collectors.toSet());
+		}
 	}
 
 	/**
@@ -344,7 +421,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	private byte[] run(final byte[] input, final String... command) throws IOException
 	{
 		List<String> arguments = new ArrayList<>(
-			List.of("gpg", "--homedir", directory.toString(), "--batch", "--no-tty", "--yes"));
+			List.of(gpg, "--homedir", directory.toString(), "--batch", "--no-tty", "--yes"));
 		arguments.addAll(List.of(command));
 		return execute(input, arguments);
 	}
