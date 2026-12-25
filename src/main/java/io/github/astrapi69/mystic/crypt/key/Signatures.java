@@ -24,10 +24,13 @@
  */
 package io.github.astrapi69.mystic.crypt.key;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.security.SignatureException;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -62,6 +65,9 @@ public final class Signatures
 
 	/** the name under which the Ed25519 signature family is offered */
 	static final String ED25519 = "Ed25519";
+
+	/** how many bytes of a stream the classical families take at once */
+	private static final int BLOCK_SIZE = 8192;
 
 	/**
 	 * The classical families, mapped from the name a user gives to the JCA signature algorithm and
@@ -230,6 +236,103 @@ public final class Signatures
 		return parsed.name().startsWith("ML_DSA")
 			? new MlDsaVerifier(publicKey, parsed).verify(data, signature)
 			: new SlhDsaVerifier(publicKey, parsed).verify(data, signature);
+	}
+
+	/**
+	 * Signs the bytes a stream delivers. The classical families RSA, EC and DSA take the stream in
+	 * blocks and hold one block at a time, so the input can be larger than the heap. Ed25519,
+	 * ML-DSA and SLH-DSA need the whole message at once - the provider collects it before it signs,
+	 * and the algorithms read it twice - so the stream is read to its end into one array and signed
+	 * as {@link #sign(String, PrivateKey, byte[])} signs it; the only gain there is one copy less
+	 * than a caller who reads it whole first. The stream is read to its end and not closed.
+	 *
+	 * @param algorithm
+	 *            the signature algorithm name
+	 * @param privateKey
+	 *            the signing key
+	 * @param data
+	 *            the stream to sign
+	 * @return the signature
+	 * @throws IllegalArgumentException
+	 *             if the name is not a supported signature algorithm
+	 * @throws GeneralSecurityException
+	 *             if signing fails, e.g. because the key does not belong to the suite
+	 * @throws IOException
+	 *             if the stream cannot be read
+	 */
+	public static byte[] sign(String algorithm, PrivateKey privateKey, InputStream data)
+		throws GeneralSecurityException, IOException
+	{
+		Objects.requireNonNull(data, "data");
+		Classical classical = isEd25519(algorithm) ? null : classicalOf(algorithm);
+		if (classical == null)
+		{
+			return sign(algorithm, privateKey, readWhole(algorithm, data));
+		}
+		Signature signer = newClassicalSignature(classical);
+		signer.initSign(privateKey);
+		updateInBlocks(signer, data);
+		return signer.sign();
+	}
+
+	/**
+	 * Verifies a signature over the bytes a stream delivers. The classical families RSA, EC and DSA
+	 * take the stream in blocks and hold one block at a time; Ed25519, ML-DSA and SLH-DSA read it
+	 * to its end into one array first, as {@link #sign(String, PrivateKey, InputStream)} says. The
+	 * stream is read to its end and not closed.
+	 *
+	 * @param algorithm
+	 *            the signature algorithm name
+	 * @param publicKey
+	 *            the verification key
+	 * @param data
+	 *            the stream of the signed bytes
+	 * @param signature
+	 *            the signature to check
+	 * @return true if the signature belongs to the data and the key
+	 * @throws IllegalArgumentException
+	 *             if the name is not a supported signature algorithm - never answered with false
+	 * @throws GeneralSecurityException
+	 *             if verifying fails, e.g. because the key does not belong to the suite
+	 * @throws IOException
+	 *             if the stream cannot be read
+	 */
+	public static boolean verify(String algorithm, PublicKey publicKey, InputStream data,
+		byte[] signature) throws GeneralSecurityException, IOException
+	{
+		Objects.requireNonNull(data, "data");
+		Classical classical = isEd25519(algorithm) ? null : classicalOf(algorithm);
+		if (classical == null)
+		{
+			return verify(algorithm, publicKey, readWhole(algorithm, data), signature);
+		}
+		Signature verifier = newClassicalSignature(classical);
+		verifier.initVerify(publicKey);
+		updateInBlocks(verifier, data);
+		return verifier.verify(signature);
+	}
+
+	/**
+	 * Reads the stream whole for a suite that needs it, after the suite's name is known to be valid
+	 */
+	private static byte[] readWhole(String algorithm, InputStream data) throws IOException
+	{
+		if (!isEd25519(algorithm))
+		{
+			parse(algorithm);
+		}
+		return data.readAllBytes();
+	}
+
+	/** Feeds a stream to a signature object block by block, to the end of the stream */
+	private static void updateInBlocks(Signature signature, InputStream data)
+		throws SignatureException, IOException
+	{
+		byte[] block = new byte[BLOCK_SIZE];
+		for (int length = data.read(block); length != -1; length = data.read(block))
+		{
+			signature.update(block, 0, length);
+		}
 	}
 
 	/**

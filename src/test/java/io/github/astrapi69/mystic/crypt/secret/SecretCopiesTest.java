@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.EdECPrivateKey;
 import java.util.ArrayList;
@@ -46,7 +47,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
+import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.mystic.crypt.key.Ed25519ExpandedPrivateKey;
+import io.github.astrapi69.mystic.crypt.key.LegacyEnvelopes;
+import io.github.astrapi69.mystic.crypt.key.PrivateKeyDecryptor;
+import io.github.astrapi69.mystic.crypt.key.PublicKeyEncryptor;
 import io.github.astrapi69.mystic.crypt.key.SeedDerivation;
 import io.github.astrapi69.mystic.crypt.pw.PassphraseCryptor;
 import io.github.astrapi69.mystic.crypt.pw.PassphraseEnvelope;
@@ -63,16 +69,18 @@ class SecretCopiesTest
 
 	private final List<Object> shown = new ArrayList<>();
 
+	private SecretCopies.Watch watching;
+
 	@BeforeEach
 	void watch()
 	{
-		SecretCopies.WATCHER.set(shown::add);
+		watching = SecretCopies.watch(shown::add);
 	}
 
 	@AfterEach
 	void stopWatching()
 	{
-		SecretCopies.WATCHER.remove();
+		watching.close();
 	}
 
 	@Test
@@ -170,13 +178,19 @@ class SecretCopiesTest
 	}
 
 	@Test
-	@DisplayName("deriving a key pair from a seed leaves the private key bytes overwritten")
-	void deriningAKeyPairFromASeed_leavesThePrivateKeyBytesOverwritten()
+	@DisplayName("deriving a key pair from a seed leaves every key, chain code, digest and child input of the way overwritten")
+	void derivingAKeyPairFromASeed_leavesEveryCopyOfTheWayOverwritten()
 	{
 		SeedDerivation.keyPairOf(SeedDerivation.Curve.ED25519, new byte[32], 44, 0, 0);
 
 		assertEveryCopyIsOverwritten();
-		assertEquals(1, countOf(byte[].class), "the derived private key bytes: " + shown);
+		assertEquals(4, countOfBytes(64),
+			"the digest of the master node and of each of the three children: " + shown);
+		assertEquals(3, countOfBytes(37),
+			"the input of each of the three children, which holds its parent's key: " + shown);
+		assertEquals(8, countOfBytes(32),
+			"the key and the chain code of the four nodes, the derived key among them: " + shown);
+		assertEquals(15, shown.size(), "and nothing else: " + shown);
 	}
 
 	@Test
@@ -189,6 +203,60 @@ class SecretCopiesTest
 		assertTrue(
 			shown.stream().anyMatch(copy -> copy instanceof byte[] bytes && bytes.length == 32),
 			"the derived key bytes: " + shown);
+	}
+
+	@Test
+	@DisplayName("encrypting with PublicKeyEncryptor leaves the encoded content key overwritten")
+	void publicKeyEncryptor_leavesTheEncodedContentKeyOverwritten() throws Exception
+	{
+		new PublicKeyEncryptor(rsaKeyPair().getPublic())
+			.encrypt("plain".getBytes(StandardCharsets.UTF_8));
+
+		assertEveryCopyIsOverwritten();
+		assertTrue(
+			shown.stream().anyMatch(copy -> copy instanceof byte[] bytes && bytes.length == 16),
+			"the encoded content key of 128 bits: " + shown);
+	}
+
+	@Test
+	@DisplayName("opening the binary envelope with PrivateKeyDecryptor leaves the content key overwritten")
+	void privateKeyDecryptor_leavesTheContentKeyOfTheEnvelopeOverwritten() throws Exception
+	{
+		KeyPair keyPair = rsaKeyPair();
+		byte[] envelope = new PublicKeyEncryptor(keyPair.getPublic())
+			.encrypt("plain".getBytes(StandardCharsets.UTF_8));
+		shown.clear();
+
+		new PrivateKeyDecryptor(keyPair.getPrivate()).decrypt(envelope);
+
+		assertEveryCopyIsOverwritten();
+		assertTrue(
+			shown.stream().anyMatch(copy -> copy instanceof byte[] bytes && bytes.length == 16),
+			"the content key of 128 bits: " + shown);
+	}
+
+	@Test
+	@DisplayName("opening a legacy envelope with PrivateKeyDecryptor leaves the content key overwritten")
+	void privateKeyDecryptor_leavesTheContentKeyOfALegacyEnvelopeOverwritten() throws Exception
+	{
+		KeyPair keyPair = rsaKeyPair();
+		byte[] envelope = LegacyEnvelopes.sealed(keyPair.getPublic(), "AES/GCM/NoPadding",
+			SecretKeyFactoryExtensions.newSecretKey(AesAlgorithm.AES.getAlgorithm(), 128),
+			"plain".getBytes(StandardCharsets.UTF_8));
+
+		new PrivateKeyDecryptor(keyPair.getPrivate()).decrypt(envelope);
+
+		assertEveryCopyIsOverwritten();
+		assertTrue(
+			shown.stream().anyMatch(copy -> copy instanceof byte[] bytes && bytes.length == 16),
+			"the content key of 128 bits: " + shown);
+	}
+
+	private static KeyPair rsaKeyPair() throws Exception
+	{
+		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+		generator.initialize(2048);
+		return generator.generateKeyPair();
 	}
 
 	private void assertEveryCopyIsOverwritten()
@@ -213,5 +281,11 @@ class SecretCopiesTest
 	private long countOf(final Class<?> kind)
 	{
 		return shown.stream().filter(kind::isInstance).count();
+	}
+
+	private long countOfBytes(final int length)
+	{
+		return shown.stream().filter(copy -> copy instanceof byte[] bytes && bytes.length == length)
+			.count();
 	}
 }

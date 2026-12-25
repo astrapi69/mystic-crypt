@@ -25,6 +25,8 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.security.PublicKey;
 import java.util.concurrent.Callable;
@@ -43,9 +45,9 @@ import picocli.CommandLine.Option;
  * algorithm - exits with 2, so it can never be mistaken for an invalid signature.
  */
 @Command(name = "verify-signature", mixinStandardHelpOptions = true, //
-	footer = InputLimit.HELP, //
-	description = "Verify an Ed25519, ML-DSA or SLH-DSA signature; exit code 0 means valid, "
-		+ "1 invalid, 2 an error before verification.")
+	footer = InputLimit.HELP_SIGNATURE, //
+	description = "Verify an RSA, ECDSA, DSA, Ed25519, ML-DSA or SLH-DSA signature; exit code 0 "
+		+ "means valid, 1 invalid, 2 an error before verification.")
 public class VerifySignatureCommand implements Callable<Integer>
 {
 
@@ -85,11 +87,9 @@ public class VerifySignatureCommand implements Callable<Integer>
 		try
 		{
 			String keyFactoryAlgorithm = Signatures.keyFactoryAlgorithm(algorithm);
-			byte[] data = CliSupport.readData(in);
-			InputLimit.ofThisJvm().requireFits(signature);
-			byte[] signatureBytes = Files.readAllBytes(signature.toPath());
-			PublicKey publicKey = readPublicKey(keyFactoryAlgorithm);
-			valid = Signatures.verify(algorithm, publicKey, data, signatureBytes);
+			valid = Signatures.isClassical(algorithm)
+				? verifyStreamed(keyFactoryAlgorithm)
+				: verifyHeld(keyFactoryAlgorithm);
 		}
 		catch (Exception exception)
 		{
@@ -100,6 +100,32 @@ public class VerifySignatureCommand implements Callable<Integer>
 		}
 		System.out.println(valid ? "signature is valid" : "signature is invalid");
 		return valid ? 0 : 1;
+	}
+
+	/** The classical families read the input in blocks, so it has no limit */
+	private boolean verifyStreamed(String keyFactoryAlgorithm) throws Exception
+	{
+		byte[] signatureBytes = readSignature();
+		PublicKey publicKey = readPublicKey(keyFactoryAlgorithm);
+		try (InputStream data = CliSupport.openData(in))
+		{
+			return Signatures.verify(algorithm, publicKey, data, signatureBytes);
+		}
+	}
+
+	/** The other families need the whole input at once, so it is read under the limit */
+	private boolean verifyHeld(String keyFactoryAlgorithm) throws Exception
+	{
+		byte[] data = CliSupport.readData(in);
+		byte[] signatureBytes = readSignature();
+		PublicKey publicKey = readPublicKey(keyFactoryAlgorithm);
+		return Signatures.verify(algorithm, publicKey, data, signatureBytes);
+	}
+
+	private byte[] readSignature() throws IOException
+	{
+		InputLimit.ofThisJvm().requireFits(signature);
+		return Files.readAllBytes(signature.toPath());
 	}
 
 	/**

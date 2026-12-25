@@ -107,11 +107,7 @@ public class PasswordFileEncryptor implements FileEncryptor, Cryptor
 			try (CryptoCipherInputStream cis = new CryptoCipherInputStream(
 				new FileInputStream(toEncrypt), cipher))
 			{
-				int c;
-				while ((c = cis.read()) != -1)
-				{
-					out.write(c);
-				}
+				cis.transferTo(out);
 			}
 		}
 		return encryptedFile;

@@ -197,7 +197,10 @@ and SRP-6a password-authenticated key exchange, AES key wrap, PKCS#11/HSM provid
 `ObjectInputFilter`: `PrivateKeyGenericDecryptor` and `GenericObjectDecryptor` admit only the classes
 their caller names, `String` by default, and every stream is bounded in depth, references and size.
 Callers that decrypt other types pass them to the constructors that take a class collection. Since
-13.8; see the changelog for what that means when upgrading.
+13.8; see the changelog for what that means when upgrading. A class outside the list is refused by
+its name before a class loader is asked for it, since the stream binds each name to the listed class
+itself; the releases before that change, which the changelog names, let the JDK load such a class
+first and refused it afterwards.
 
 **Utilities** - text obfuscation with rule maps, `PrintableText` to show a text from outside (a user
 ID, a reason of a signature check) safely on one line, brute-force and wordlist processors for
@@ -332,6 +335,11 @@ What a release consists of, in the order it is run:
    mystic-crypt, a draft pull request that raises it to the release and shows the build before and
    after it, so that a break shows the day the release appears; each is merged by RL-065, a runtime
    major in a session of its own.
+
+`./gradlew build` runs `apiCompatibility` as part of `check`: it compares the public API with
+release `apiBaselineVersion` from Maven Central and, within the same major version, fails on a
+binary or source incompatible change unless a documented entry (element, reason, issue) in
+`gradle/api-compatibility-exclusions.gradle` accepts it; a higher major only reports it.
 
 **A security fix on its way to a release.** Until its advisory is published, nothing public says
 that a change is the fix of an advisory, or describes the defect: not the branch name, not the

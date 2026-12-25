@@ -30,11 +30,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.Signature;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -44,6 +47,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * Hierarchical derivation after SLIP-0010 (#163): test vector 1 of the specification for ed25519
@@ -154,6 +158,29 @@ class SeedDerivationTest
 			Arrays.copyOfRange(encoded, encoded.length - 32, encoded.length));
 	}
 
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("slip10TestVector1")
+	void derive_leavesOnlyTheNodeItReturns_andOverwritesWhatItComputedOnTheWay(final Vector vector)
+	{
+		List<byte[]> shown = new ArrayList<>();
+		try (SecretCopies.Watch watching = SecretCopies.watch(copy -> shown.add((byte[])copy)))
+		{
+			SeedDerivation.Node node = SeedDerivation.derive(vector.curve(), SEED, vector.path());
+
+			int children = vector.path().length;
+			assertEquals(children + 1, countOfLength(shown, 64),
+				"the digest of the master node and of each child");
+			assertEquals(children, countOfLength(shown, 37),
+				"the input of each child, which holds its parent's key");
+			assertEquals(2 * children, countOfLength(shown, 32),
+				"the key and the chain code of each node above the one returned");
+			assertEquals(4 * children + 1, shown.size(), "and nothing else");
+			shown.forEach(copy -> assertArrayEquals(new byte[copy.length], copy));
+			assertArrayEquals(HEX.parseHex(vector.privateKey()), node.privateKey(),
+				"the node that is returned keeps its key");
+		}
+	}
+
 	@Test
 	void anEd25519KeyPairOfASeedSigns_andTheJdkVerifiesWithItsPublicHalf() throws Exception
 	{
@@ -223,5 +250,131 @@ class SeedDerivationTest
 			() -> SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED, 0, -1));
 
 		assertTrue(refused.getMessage().contains("-1"), refused.getMessage());
+	}
+
+	@Test
+	void derive_refusesANegativeIndex_beforeItComputesAnything()
+	{
+		List<Object> shown = new ArrayList<>();
+		try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+		{
+			assertThrows(IllegalArgumentException.class,
+				() -> SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED, 0, 1, -1));
+		}
+
+		// everything derive computes goes through SecretCopies, so nothing shown is nothing
+		// computed
+		assertTrue(shown.isEmpty(), "computed before the path was refused: " + shown);
+	}
+
+	@Test
+	void derive_readsItsPathOnce_soAPathChangedMeanwhileChangesNothing()
+	{
+		int[] path = { 0, 1 };
+		// the watcher runs inside derive, first when the digest of the master node is overwritten;
+		// a path read again behind that would take -1 for the child 2147483647
+		try (SecretCopies.Watch watching = SecretCopies.watch(copy -> path[1] = -1))
+		{
+			SeedDerivation.Node node = SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED,
+				path);
+
+			assertEquals(-1, path[1], "the watcher ran inside derive");
+			assertArrayEquals(
+				HEX.parseHex("b1d0bad404bf35da785a64ca1ac54b2617211d2777696fbffaf208f746ae84f2"),
+				node.privateKey(), "m/0H/1H, the path as it was when derive was called");
+		}
+	}
+
+	@Test
+	void closingANode_overwritesTheVeryArraysTheNodeKept() throws Exception
+	{
+		SeedDerivation.Node node = SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED, 0);
+		byte[] privateKey = partOf(node, "privateKey");
+		byte[] chainCode = partOf(node, "chainCode");
+		assertArrayEquals(
+			HEX.parseHex("68e0fe46dfb67e368c75379acec591dad19df3cde26e63b93a8e704f1dade7a3"),
+			privateKey, "the node's own key while it is open");
+		assertArrayEquals(
+			HEX.parseHex("8b59aa11380b624e81507a27fedda59fea6d0b779a778918a2fd3590e16e9c69"),
+			chainCode, "the node's own chain code while it is open");
+
+		node.close();
+
+		assertArrayEquals(new byte[32], privateKey);
+		assertArrayEquals(new byte[32], chainCode);
+	}
+
+	@Test
+	void closingANode_overwritesItsKeyAndItsChainCode()
+	{
+		List<byte[]> shown = new ArrayList<>();
+		try (SecretCopies.Watch watching = SecretCopies.watch(copy -> shown.add((byte[])copy)))
+		{
+			SeedDerivation.Node node = SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED, 0);
+			shown.clear();
+
+			node.close();
+
+			assertEquals(2, shown.size(), "the key and the chain code of the node");
+			shown.forEach(copy -> assertArrayEquals(new byte[32], copy));
+		}
+	}
+
+	@Test
+	void aClosedNode_handsOutNeitherItsKeyNorItsChainCode()
+	{
+		SeedDerivation.Node node = SeedDerivation.derive(SeedDerivation.Curve.CURVE25519, SEED, 0);
+		node.close();
+
+		IllegalStateException noKey = assertThrows(IllegalStateException.class, node::privateKey);
+		IllegalStateException noChainCode = assertThrows(IllegalStateException.class,
+			node::chainCode);
+
+		assertTrue(noKey.getMessage().contains("closed"), noKey.getMessage());
+		assertTrue(noChainCode.getMessage().contains("closed"), noChainCode.getMessage());
+	}
+
+	@Test
+	void closingANodeTwice_overwritesAndShowsItsCopiesOnce()
+	{
+		List<Object> shown = new ArrayList<>();
+		try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+		{
+			SeedDerivation.Node node = SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED);
+			shown.clear();
+
+			node.close();
+			node.close();
+
+			assertEquals(2, shown.size(), "the second close has nothing left to overwrite");
+		}
+	}
+
+	@Test
+	void aNodeInATryWithResources_givesItsKeyInsideAndIsClosedBehindTheBlock()
+	{
+		SeedDerivation.Node kept;
+		try (SeedDerivation.Node node = SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED))
+		{
+			kept = node;
+			assertArrayEquals(
+				HEX.parseHex("2b4be7f19ee27bbf30c667b642d5f4aa69fd169872f8fc3059c08ebae2eb19e7"),
+				node.privateKey());
+		}
+
+		assertThrows(IllegalStateException.class, kept::privateKey);
+	}
+
+	private static long countOfLength(final List<byte[]> copies, final int length)
+	{
+		return copies.stream().filter(copy -> copy.length == length).count();
+	}
+
+	/** The array a node itself keeps, which no method hands out: only a copy leaves the node */
+	private static byte[] partOf(final SeedDerivation.Node node, final String name) throws Exception
+	{
+		Field part = SeedDerivation.Node.class.getDeclaredField(name);
+		part.setAccessible(true);
+		return (byte[])part.get(node);
 	}
 }

@@ -24,17 +24,18 @@
  */
 package io.github.astrapi69.mystic.crypt.pw;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.Random;
 
 import javax.crypto.Cipher;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -46,7 +47,6 @@ import io.github.astrapi69.file.delete.DeleteFileExtensions;
 import io.github.astrapi69.file.read.ReadFileExtensions;
 import io.github.astrapi69.file.search.PathFinder;
 import io.github.astrapi69.file.write.StoreFileExtensions;
-import io.github.astrapi69.random.object.RandomStringFactory;
 
 /**
  * The unit test class for the class {@link PasswordFileEncryptor}
@@ -58,8 +58,6 @@ public class PasswordFileEncryptorTest
 {
 
 	File cryptDir;
-	File encrypted;
-	PasswordFileEncryptor encryptor;
 	String password;
 	File toEncrypt;
 
@@ -108,31 +106,30 @@ public class PasswordFileEncryptorTest
 	}
 
 	/**
-	 * Test method for test the method {@link PasswordFileEncryptor#encrypt(File)}
+	 * Test method for {@link PasswordFileEncryptor#encrypt(File)} and
+	 * {@link PasswordFileDecryptor#decrypt(File)}, a binary file of many copy blocks, whose last
+	 * block is not full, comes back byte for byte
 	 *
+	 * @param temporaryDirectory
+	 *            the directory of the files of the test
 	 * @throws Exception
 	 *             is thrown if any error occurs on the execution
 	 */
 	@Test
-	@Disabled
-	public void testEncryptBigFile() throws Exception
+	public void encryptThenDecrypt_ofAFileOfManyCopyBlocks_givesBackEveryByte(
+		@TempDir File temporaryDirectory) throws Exception
 	{
-		byte[] actual;
-		byte[] expected;
-		File encryptedCnstr;
-		String encryptedFilename;
-		String longString;
-		// new scenario...
-		encryptedFilename = "bigEncryptedFile.txt";
-		longString = RandomStringFactory.newRandomLongString(10000000);
-		encryptedCnstr = new File(cryptDir, encryptedFilename);
-		StoreFileExtensions.toFile(encryptedCnstr, longString);
-		encryptor = new PasswordFileEncryptor(password);
-		encrypted = encryptor.encrypt(encryptedCnstr);
-		// actual = Files.toByteArray(encryptedCnstr);
-		// // clean up...
-		DeleteFileExtensions.delete(encrypted);
-		DeleteFileExtensions.delete(encryptedCnstr);
+		byte[] content = new byte[1024 * 1024 + 17];
+		new Random(1).nextBytes(content);
+		File source = new File(temporaryDirectory, "large.bin");
+		Files.write(content, source);
+		File encryptedFile = new File(temporaryDirectory, "large.enc");
+		File decryptedFile = new File(temporaryDirectory, "large.decrypted");
+
+		new PasswordFileEncryptor(password, encryptedFile).encrypt(source);
+		new PasswordFileDecryptor(password, decryptedFile).decrypt(encryptedFile);
+
+		assertArrayEquals(content, Files.toByteArray(decryptedFile));
 	}
 
 	/**

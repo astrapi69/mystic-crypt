@@ -26,7 +26,6 @@ package io.github.astrapi69.mystic.crypt.obfuscation.character;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
@@ -38,7 +37,6 @@ import com.google.common.collect.HashBiMap;
 
 import io.github.astrapi69.clone.CloneObjectExtensions;
 import io.github.astrapi69.collection.map.MapFactory;
-import io.github.astrapi69.collection.pair.KeyValuePair;
 import io.github.astrapi69.crypt.api.obfuscation.rule.Operation;
 import io.github.astrapi69.crypt.data.obfuscation.rule.ObfuscationOperationRule;
 
@@ -121,8 +119,7 @@ public final class ObfuscatorExtensions
 	}
 
 	/**
-	 * Disentangle the given obfuscated text using the specified {@link Map} rules. This is the
-	 * replacement for the deprecated {@link #disentangle(List, String)} overload (#278)
+	 * Disentangle the given obfuscated text using the specified {@link Map} rules
 	 *
 	 * @param rules
 	 *            the rules
@@ -137,139 +134,6 @@ public final class ObfuscatorExtensions
 		Objects.requireNonNull(rules);
 		Objects.requireNonNull(obfuscated);
 		return disentangle(HashBiMap.create(rules), obfuscated);
-	}
-
-	/**
-	 * Disentangle the given obfuscated text using the specified {@link List} rules
-	 *
-	 * @param rules
-	 *            the rules
-	 * @param obfuscated
-	 *            the obfuscated text
-	 * @return the disentangled string
-	 * @deprecated the silly-bean library that carries {@link KeyValuePair} is archived; use
-	 *             {@link #disentangle(Map, String)}, with {@code KeyValuePair.toMap(rules)} where a
-	 *             list of pairs is at hand. Scheduled for removal in 14.0 (#278)
-	 */
-	@Deprecated(since = "13.10", forRemoval = true)
-	public static String disentangle(
-		final List<KeyValuePair<Character, ObfuscationOperationRule<Character, Character>>> rules,
-		final String obfuscated)
-	{
-		char currentChar;
-		Character currentCharacter;
-		final StringBuilder sb = new StringBuilder();
-		Map<Character, Character> swapped = swapMapWithReplaceWithAsKey(
-			HashBiMap.create(KeyValuePair.toMap(rules)));
-		for (int i = 0; i < obfuscated.length(); i++)
-		{
-			currentChar = obfuscated.charAt(i);
-			currentCharacter = currentChar;
-			if (swapped.containsKey(currentCharacter))
-			{
-				sb.append(swapped.get(currentCharacter));
-			}
-			else
-			{
-				sb.append(currentChar);
-			}
-		}
-		return sb.toString();
-	}
-
-	/**
-	 * Disentangle the given obfuscated text using the specified {@link BiMap} rules
-	 *
-	 * @param rules
-	 *            the rules
-	 * @param obfuscated
-	 *            the obfuscated text
-	 * @return the disentangled string
-	 * @deprecated it inverts the rules through {@link #inverse(BiMap)}, which cannot invert a chain
-	 *             of rules (#295); use {@link #disentangle(BiMap, String)}, which handles chains.
-	 *             Scheduled for removal in 14.0
-	 */
-	@Deprecated(since = "13.15", forRemoval = true)
-	public static String disentangleImproved(
-		final BiMap<Character, ObfuscationOperationRule<Character, Character>> rules,
-		final String obfuscated)
-	{
-		char currentChar;
-		Character currentCharacter;
-		ObfuscationOperationRule<Character, Character> currentOperationRule;
-		final StringBuilder sb = new StringBuilder();
-		Map<Character, ObfuscationOperationRule<Character, Character>> swapped = swapOperatedMapWithReplaceWithAsKey(
-			rules);
-		BiMap<ObfuscationOperationRule<Character, Character>, Character> inverted = inverse(rules);
-		BiMap<Character, ObfuscationOperationRule<Character, Character>> inverseInverted = inverted
-			.inverse();
-		for (int i = 0; i < obfuscated.length(); i++)
-		{
-			currentChar = obfuscated.charAt(i);
-			currentCharacter = currentChar;
-			if (inverseInverted.containsKey(currentCharacter))
-			{
-				currentOperationRule = inverseInverted.get(currentCharacter);
-				sb.append(currentOperationRule.getReplaceWith());
-			}
-			else if (swapped.containsKey(currentCharacter))
-			{
-				currentOperationRule = swapped.get(currentCharacter);
-				Set<Integer> indexes = currentOperationRule.getIndexes();
-				// A character only reaches this branch as an operated character, whose rule
-				// always carries a non-empty index set, and contains() already answers false for
-				// an empty set, so an extra isEmpty() guard would be redundant dead code.
-				if (indexes.contains(i))
-				{
-					sb.append(currentOperationRule.getCharacter());
-				}
-			}
-			else
-			{
-				sb.append(currentChar);
-			}
-		}
-		return sb.toString();
-	}
-
-	/**
-	 * Inverse the given BiMap rules
-	 *
-	 * @param rules
-	 *            the rules
-	 * @return the inversed BiMap
-	 * @throws IllegalArgumentException
-	 *             if the rules form a chain, a rule whose replacement is another rule's character:
-	 *             the inverted rules then collide on the value side (#295)
-	 * @deprecated it cannot invert a chain of rules (#295), and its only use was
-	 *             {@link #disentangleImproved(BiMap, String)}; use
-	 *             {@link #disentangle(BiMap, String)}, which inverts nothing and handles chains.
-	 *             Scheduled for removal in 14.0
-	 */
-	@Deprecated(since = "13.15", forRemoval = true)
-	public static BiMap<ObfuscationOperationRule<Character, Character>, Character> inverse(
-		final BiMap<Character, ObfuscationOperationRule<Character, Character>> rules)
-	{
-		Objects.requireNonNull(rules);
-		BiMap<Character, ObfuscationOperationRule<Character, Character>> cloned;
-		Optional<BiMap<Character, ObfuscationOperationRule<Character, Character>>> optional = tryToClone(
-			rules);
-		if (optional.isPresent())
-		{
-			cloned = optional.get();
-		}
-		else
-		{
-			cloned = rules;
-		}
-		BiMap<ObfuscationOperationRule<Character, Character>, Character> invertedBiMap = cloned
-			.inverse();
-		invertedBiMap.entrySet().forEach(entry -> {
-			ObfuscationOperationRule<Character, Character> key = entry.getKey();
-			inverse(key);
-			entry.setValue(key.getCharacter());
-		});
-		return invertedBiMap;
 	}
 
 	/**

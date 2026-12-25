@@ -120,7 +120,7 @@ simplified three call sites at once (PR #76). See ["Why not literal 100%"](#why-
 
 **Hierarchical derivation and the HMAC helper (#163, measured separately):**
 
-- Uncovered lines `SeedDerivation.java` 195 and 198 and `HmacExtensions.java` 92 and 95: the
+- Uncovered lines `SeedDerivation.java` 263 and 266 and `HmacExtensions.java` 92 and 95: the
   `catch (GeneralSecurityException)` blocks that turn a missing algorithm into an
   `IllegalStateException`. `keyPairOf` asks for Ed25519 or X25519, both in every JDK since 15, with
   a 32 byte key that the spec accepts by construction. `HmacExtensions.hmac` refuses every
@@ -252,7 +252,7 @@ by why it stays.
 
 - `PassphraseCryptor.deriveKey` used to stand here: the wipe of the derived key bytes, argued as
   killable only by exposing the array to a test. #227 found the way that costs nothing: the copy goes
-  through `SecretCopies`, which a test in the `secret` package can watch, and the mutant is killed.
+  through `SecretCopies`, which a test can watch with `SecretCopies.watch`, and the mutant is killed.
   The same holds for the `Ed25519ExpandedPrivateKey.of` and `SeedDerivation.keyPairOf` wipes that
   were listed above as unobservable.
 

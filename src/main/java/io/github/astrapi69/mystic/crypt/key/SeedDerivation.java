@@ -100,38 +100,88 @@ public final class SeedDerivation
 	/**
 	 * A point in the tree: a private key and the chain code that derives its children. Both are
 	 * handed out as copies, so no caller can change what another one reads.
+	 * <p>
+	 * A node keeps its own copy of both until it is closed, which overwrites them (#422):
+	 *
+	 * <pre>
+	 * try (SecretCopies copies = SecretCopies.open();
+	 * 	SeedDerivation.Node node = SeedDerivation.derive(curve, seed, 44, 0, 0))
+	 * {
+	 * 	byte[] key = copies.hold(node.privateKey());
+	 * 	// use the key
+	 * }
+	 * </pre>
+	 *
+	 * A closed node hands out nothing, because zeros in the place of a key would be taken for a
+	 * key. A node that is never closed behaves as before 14.0: its copies stay until the garbage
+	 * collector takes them. A key is handed out whole or refused, also when another thread closes
+	 * the node meanwhile. A test that watches with {@link SecretCopies#watch} is shown a node's
+	 * copies on the thread that closes it.
 	 */
-	public static final class Node
+	public static final class Node implements AutoCloseable
 	{
+
+		private final SecretCopies copies = SecretCopies.open();
 
 		private final byte[] privateKey;
 
 		private final byte[] chainCode;
 
+		private boolean closed;
+
 		private Node(final byte[] privateKey, final byte[] chainCode)
 		{
-			this.privateKey = privateKey;
-			this.chainCode = chainCode;
+			this.privateKey = copies.hold(privateKey);
+			this.chainCode = copies.hold(chainCode);
 		}
 
 		/**
 		 * The 32 bytes of the private key at this point
 		 *
-		 * @return a copy
+		 * @return a copy, which is the caller's to overwrite
+		 * @throws IllegalStateException
+		 *             if the node is closed
 		 */
-		public byte[] privateKey()
+		public synchronized byte[] privateKey()
 		{
-			return privateKey.clone();
+			return unlessClosed(privateKey).clone();
 		}
 
 		/**
 		 * The 32 bytes that, with the key, derive the children
 		 *
-		 * @return a copy
+		 * @return a copy, which is the caller's to overwrite
+		 * @throws IllegalStateException
+		 *             if the node is closed
 		 */
-		public byte[] chainCode()
+		public synchronized byte[] chainCode()
 		{
-			return chainCode.clone();
+			return unlessClosed(chainCode).clone();
+		}
+
+		/**
+		 * Overwrites the private key and the chain code this node holds. Closing a closed node does
+		 * nothing
+		 */
+		@Override
+		public synchronized void close()
+		{
+			if (closed)
+			{
+				return;
+			}
+			closed = true;
+			copies.close();
+		}
+
+		private byte[] unlessClosed(final byte[] part)
+		{
+			if (closed)
+			{
+				throw new IllegalStateException(
+					"this node is closed: its private key and its chain code are overwritten");
+			}
+			return part;
 		}
 	}
 
@@ -140,7 +190,14 @@ public final class SeedDerivation
 	}
 
 	/**
-	 * The node at a path below the master node of a seed
+	 * The node at a path below the master node of a seed.
+	 * <p>
+	 * Of what the derivation computes, only the returned node is left when this returns: each
+	 * digest, each child's input, which holds its parent's key, and every node above the returned
+	 * one are overwritten (#422). A seed or a path that is refused is refused before anything is
+	 * computed, and the path is read once, so a caller that changes its array meanwhile changes
+	 * nothing here. Out of reach are the copies the JDK makes inside {@code Mac} and
+	 * {@code SecretKeySpec}.
 	 *
 	 * @param curve
 	 *            the tree
@@ -148,7 +205,7 @@ public final class SeedDerivation
 	 *            16 to 64 bytes
 	 * @param path
 	 *            the child indices, each one hardened; none means the master node
-	 * @return the node
+	 * @return the node, to be closed once its key is taken
 	 * @throws IllegalArgumentException
 	 *             for a seed of the wrong length or a negative index
 	 */
@@ -159,17 +216,28 @@ public final class SeedDerivation
 			throw new IllegalArgumentException("a seed is " + SEED_MINIMUM + " to " + SEED_MAXIMUM
 				+ " bytes, and this one is " + seed.length + " bytes");
 		}
-		Node node = split(HmacExtensions.hmac(MacAlgorithm.HmacSHA512, curve.masterKey, seed));
-		for (int index : path)
+		final int[] indices = path.clone();
+		for (int index : indices)
 		{
-			node = child(node, index);
+			requireChildIndex(index);
+		}
+		Node node = split(HmacExtensions.hmac(MacAlgorithm.HmacSHA512, curve.masterKey, seed));
+		for (int index : indices)
+		{
+			try (Node parent = node)
+			{
+				node = child(parent, index);
+			}
 		}
 		return node;
 	}
 
 	/**
 	 * The key pair at a path below the master node of a seed: Ed25519 on the ed25519 tree, X25519
-	 * on the curve25519 tree
+	 * on the curve25519 tree. The node the key is taken from is closed, so nothing this class holds
+	 * is left of the derivation. Out of reach, besides the copies {@link #derive} names, are the
+	 * copy of the 32 bytes the JDK's key spec makes and the encoding of the private key the public
+	 * key is computed from.
 	 *
 	 * @param curve
 	 *            the tree
@@ -183,12 +251,11 @@ public final class SeedDerivation
 	 */
 	public static KeyPair keyPairOf(final Curve curve, final byte[] seed, final int... path)
 	{
-		try (SecretCopies copies = SecretCopies.open())
+		try (Node node = derive(curve, seed, path))
 		{
-			byte[] privateKeyBytes = copies.hold(derive(curve, seed, path).privateKey);
 			KeySpec spec = curve == Curve.ED25519
-				? new EdECPrivateKeySpec(curve.parameters, privateKeyBytes)
-				: new XECPrivateKeySpec(curve.parameters, privateKeyBytes);
+				? new EdECPrivateKeySpec(curve.parameters, node.privateKey)
+				: new XECPrivateKeySpec(curve.parameters, node.privateKey);
 			PrivateKey privateKey = KeyFactory.getInstance(curve.algorithm.getAlgorithm())
 				.generatePrivate(spec);
 			return new KeyPair(PrivateKeyExtensions.generatePublicKey(privateKey), privateKey);
@@ -201,21 +268,34 @@ public final class SeedDerivation
 		}
 	}
 
-	private static Node child(final Node parent, final int index)
+	private static void requireChildIndex(final int index)
 	{
 		if (index < 0)
 		{
 			throw new IllegalArgumentException("a child index counts from 0 to " + Integer.MAX_VALUE
 				+ " and is hardened by the derivation itself, unlike " + index);
 		}
-		byte[] material = ByteBuffer.allocate(1 + HALF + Integer.BYTES).put((byte)0)
-			.put(parent.privateKey).putInt(index | HARDENED).array();
-		return split(HmacExtensions.hmac(MacAlgorithm.HmacSHA512, parent.chainCode, material));
 	}
 
+	/** The child of a node; its input, which holds the parent's key, is overwritten once hashed */
+	private static Node child(final Node parent, final int index)
+	{
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			byte[] material = copies.hold(ByteBuffer.allocate(1 + HALF + Integer.BYTES).put((byte)0)
+				.put(parent.privateKey).putInt(index | HARDENED).array());
+			return split(HmacExtensions.hmac(MacAlgorithm.HmacSHA512, parent.chainCode, material));
+		}
+	}
+
+	/** The node of a digest: its halves are copied into the node, and the digest is overwritten */
 	private static Node split(final byte[] digest)
 	{
-		return new Node(Arrays.copyOfRange(digest, 0, HALF),
-			Arrays.copyOfRange(digest, HALF, 2 * HALF));
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			copies.hold(digest);
+			return new Node(Arrays.copyOfRange(digest, 0, HALF),
+				Arrays.copyOfRange(digest, HALF, 2 * HALF));
+		}
 	}
 }

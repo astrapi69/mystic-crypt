@@ -25,7 +25,9 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import java.io.File;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.PrivateKey;
@@ -234,6 +236,33 @@ final class CliSupport
 	static byte[] readData(File in) throws IOException
 	{
 		return InputLimit.ofThisJvm().readAll(in);
+	}
+
+	/**
+	 * Opens the given file as a stream, or standard input when the file is the conventional
+	 * {@code -}; closing the stream of standard input leaves standard input open. No input limit
+	 * applies: the caller reads in blocks.
+	 *
+	 * @param in
+	 *            the input file, or {@code -} for standard input
+	 * @return the stream to read
+	 * @throws IOException
+	 *             if the file cannot be opened
+	 */
+	static InputStream openData(File in) throws IOException
+	{
+		if ("-".equals(in.getPath()))
+		{
+			return new FilterInputStream(System.in)
+			{
+				@Override
+				public void close()
+				{
+					// standard input is the caller's to close, not the command's
+				}
+			};
+		}
+		return Files.newInputStream(in.toPath());
 	}
 
 	/**

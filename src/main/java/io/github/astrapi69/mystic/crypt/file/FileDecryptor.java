@@ -210,11 +210,7 @@ public class FileDecryptor extends AbstractFileDecryptor
 				getModel().getCipher());
 			InputStream fileInputStream = new FileInputStream(encrypted))
 		{
-			int c;
-			while ((c = fileInputStream.read()) != -1)
-			{
-				cos.write(c);
-			}
+			fileInputStream.transferTo(cos);
 		}
 	}
 

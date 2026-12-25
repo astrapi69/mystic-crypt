@@ -36,7 +36,8 @@ import java.nio.file.Files;
  * before it is read.
  * <p>
  * The library calls behind {@code encrypt}, {@code decrypt}, {@code sign}, {@code verify-signature}
- * and {@code convert} take one array. An input the heap cannot hold ended in an
+ * and {@code convert} take one array; {@code sign} and {@code verify-signature} read the input in
+ * blocks, without this limit, for RSA, EC and DSA (#384). An input the heap cannot hold ended in an
  * {@code OutOfMemoryError} that no handler of the command line answers, with a stack trace and exit
  * code 1. Now it is refused with a line that names its size and the limit, which the commands
  * answer with exit code 2. The limit is the smaller of the largest array the JDK allocates and a
@@ -60,6 +61,16 @@ final class InputLimit
 	static final String HELP = "The input is held in memory: at most an eighth of the JVM's "
 		+ "maximum heap, which -Xmx raises, and never more than 2 GiB. A larger input is refused "
 		+ "with exit code 2 before it is read.";
+
+	/**
+	 * What the help of {@code sign} and {@code verify-signature} says: RSA, EC (ECDSA) and DSA read
+	 * the input in blocks and have no input limit, the others hold it in memory
+	 */
+	static final String HELP_SIGNATURE = "With RSA, EC (ECDSA) and DSA the input is read in "
+		+ "blocks and has no size limit. With Ed25519, ML-DSA and SLH-DSA the algorithm needs "
+		+ "the whole input at once: at most an eighth of the JVM's maximum heap, which -Xmx "
+		+ "raises, and never more than 2 GiB; a larger input is refused with exit code 2 before "
+		+ "it is read.";
 
 	private static final long MIB = 1 << 20;
 

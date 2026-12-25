@@ -34,11 +34,11 @@ import java.util.List;
  * The formats a file sealed with a passphrase comes in across this library family, told apart by
  * their header, and one reader for all of them (#306, astrapi69/mystic-crypt-ui#877).
  * <p>
- * Two writers use {@link PassphraseEnvelope} under markers of their own: {@code encrypt} of this
- * library's command line writes {@code MCFILE}, the file encryption window of mystic-crypt-ui
- * writes {@code MCFILE1}. {@code decrypt} still reads the released layout of
- * {@link PassphraseCryptor}, {@code MCRYPT}. This type writes nothing; which format both sides
- * write is a decision of its own (mystic-crypt-ui#877, stage 2).
+ * One format is written: {@code MCFILE}, by {@link #seal}, which {@code encrypt} of this library's
+ * command line calls, and the file encryption window of mystic-crypt-ui once it takes the release
+ * that brings {@link #seal} (mystic-crypt-ui#983). {@code MCFILE1}, which that window wrote before,
+ * and {@code MCRYPT}, the released layout of {@link PassphraseCryptor}, are read and never written
+ * again: a format that was written once stays readable.
  * <p>
  * <b>A header cannot always tell {@code MCFILE1} from {@code MCFILE}.</b> {@code MCFILE1} starts
  * with {@code MCFILE}, and the byte after the {@code MCFILE} marker is the first byte of a random
@@ -53,9 +53,9 @@ import java.util.List;
  * to {@link PassphraseEnvelope#MAXIMUM_ITERATIONS} with an {@link IllegalArgumentException} before
  * any key is derived, whichever format the content is in.
  * <p>
- * <b>The caller owns the passphrase array</b>, as with {@link PassphraseEnvelope}: {@link #open}
- * reads it and never modifies it, also for {@code MCRYPT}, whose own reader overwrites the array it
- * is given and is therefore handed a copy, which it zero-fills itself.
+ * <b>The caller owns the passphrase array</b>, as with {@link PassphraseEnvelope}: {@link #seal}
+ * and {@link #open} read it and never modify it, also for {@code MCRYPT}, whose own reader
+ * overwrites the array it is given and is therefore handed a copy, which it zero-fills itself.
  * <p>
  * Which format a header shows is not offered as a method of its own: no caller needs it, and for a
  * header that fits both {@code MCFILE1} and {@code MCFILE} it could not always answer.
@@ -66,10 +66,13 @@ import java.util.List;
 public enum PassphraseFileFormat
 {
 
-	/** What {@code encrypt} of this library's command line writes since #160 */
+	/** What {@link #seal} writes, and {@code encrypt} of this library's command line since #160 */
 	MCFILE("MCFILE"),
 
-	/** What the file encryption window of mystic-crypt-ui writes, file and text alike */
+	/**
+	 * What the file encryption window of mystic-crypt-ui wrote, file and text alike, before it
+	 * sealed through {@link #seal} (mystic-crypt-ui#983); read, never written by this library
+	 */
 	MCFILE1("MCFILE1"),
 
 	/**
@@ -87,6 +90,31 @@ public enum PassphraseFileFormat
 	PassphraseFileFormat(final String marker)
 	{
 		this.magic = marker.getBytes(StandardCharsets.US_ASCII);
+	}
+
+	/**
+	 * Seals content with a passphrase in the one format written, {@link #MCFILE}, under a fresh
+	 * random salt and {@link PassphraseEnvelope#ITERATIONS}; {@link #open} reads it, and so does
+	 * {@code decrypt} of every release since {@code MCFILE} (#160)
+	 *
+	 * @param plaintext
+	 *            what to seal
+	 * @param passphrase
+	 *            the passphrase, not empty; read and not modified, the caller overwrites it
+	 *            afterwards
+	 * @return the sealed bytes, header included
+	 * @throws IllegalArgumentException
+	 *             if the passphrase is empty: what is sealed under it opens for anybody (#314)
+	 * @throws NullPointerException
+	 *             if the passphrase is null
+	 * @throws GeneralSecurityException
+	 *             if sealing fails
+	 * @since 14.0
+	 */
+	public static byte[] seal(final byte[] plaintext, final char[] passphrase)
+		throws GeneralSecurityException
+	{
+		return PassphraseEnvelope.encrypt(MCFILE.magic, plaintext, passphrase);
 	}
 
 	/**

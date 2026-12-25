@@ -33,7 +33,6 @@ import java.nio.file.Files;
 import java.util.Base64;
 
 import io.github.astrapi69.mystic.crypt.pw.PassphraseCryptor;
-import io.github.astrapi69.mystic.crypt.pw.PassphraseEnvelope;
 import io.github.astrapi69.mystic.crypt.pw.PassphraseFileFormat;
 import io.github.astrapi69.mystic.crypt.secret.SecretBuffers;
 
@@ -45,22 +44,17 @@ import io.github.astrapi69.mystic.crypt.secret.SecretBuffers;
 final class PassphraseCryptSupport
 {
 
-	/**
-	 * The marker {@code encrypt} writes since #160: the general envelope under this command's own
-	 * name. Files in the released layout, {@link PassphraseCryptor#MAGIC}, stay readable and are
-	 * never written again - a migration is an action of the user, not a side effect of reading
-	 */
-	static final byte[] MAGIC = { 'M', 'C', 'F', 'I', 'L', 'E' };
-
 	private PassphraseCryptSupport()
 	{
 	}
 
 	/**
-	 * Seals the given bytes in the general envelope under {@link #MAGIC}, and overwrites the
-	 * passphrase afterwards.
+	 * Seals the given bytes in the one format the family writes, {@code MCFILE}, through
+	 * {@link PassphraseFileFormat#seal}, and overwrites the passphrase afterwards. Files in the
+	 * released layout, {@link PassphraseCryptor#MAGIC}, stay readable and are never written again -
+	 * a migration is an action of the user, not a side effect of reading.
 	 * <p>
-	 * {@link PassphraseEnvelope} reads the array and leaves it alone, where
+	 * {@link PassphraseFileFormat#seal} reads the array and leaves it alone, where
 	 * {@link PassphraseCryptor} used to overwrite it; the overwriting is therefore done here, on
 	 * success and on failure alike
 	 *
@@ -76,7 +70,7 @@ final class PassphraseCryptSupport
 	{
 		try
 		{
-			return PassphraseEnvelope.encrypt(MAGIC, plain, passphrase);
+			return PassphraseFileFormat.seal(plain, passphrase);
 		}
 		finally
 		{

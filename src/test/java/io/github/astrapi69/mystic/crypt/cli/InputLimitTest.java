@@ -274,14 +274,25 @@ class InputLimitTest extends AbstractCliTest
 	}
 
 	@ParameterizedTest(name = "{0}")
-	@CsvSource({ "encrypt", "decrypt", "sign", "verify-signature", "convert", "obfuscate",
-			"disentangle", "keyx send", "keyx receive", "share combine" })
+	@CsvSource({ "encrypt", "decrypt", "convert", "obfuscate", "disentangle", "keyx send",
+			"keyx receive", "share combine" })
 	@DisplayName("the help of every command that holds its input in memory states the limit")
 	void theHelp_statesTheLimit(String command)
 	{
 		assertEquals(0, run((command + " --help").split(" ")));
 
 		assertTrue(out.replaceAll("\\s+", " ").contains(InputLimit.HELP), out);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({ "sign", "verify-signature" })
+	@DisplayName("the help of sign and verify-signature names the algorithms without a limit")
+	void theHelpOfTheSignatureCommands_namesTheAlgorithmsWithoutALimit(String command)
+	{
+		assertEquals(0, run((command + " --help").split(" ")));
+
+		assertTrue(out.replaceAll("\\s+", " ").contains(InputLimit.HELP_SIGNATURE), out);
+		assertTrue(InputLimit.HELP_SIGNATURE.startsWith("With RSA, EC (ECDSA) and DSA"));
 	}
 
 	@Test
