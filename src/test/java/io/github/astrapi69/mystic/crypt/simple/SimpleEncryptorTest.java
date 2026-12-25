@@ -29,9 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import javax.crypto.Cipher;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.meanbean.test.BeanTester;
 
 import io.github.astrapi69.crypt.api.algorithm.compound.CompoundAlgorithm;
 
@@ -40,17 +38,6 @@ import io.github.astrapi69.crypt.api.algorithm.compound.CompoundAlgorithm;
  */
 public class SimpleEncryptorTest
 {
-
-	/**
-	 * Test method for {@link SimpleEncryptor} with {@link BeanTester}
-	 */
-	@Test
-	@Disabled
-	public void testWithBeanTester()
-	{
-		final BeanTester beanTester = new BeanTester();
-		beanTester.testBean(SimpleEncryptor.class);
-	}
 
 	/**
 	 * Test method for {@link SimpleEncryptor#getPrivateKey()}, the private key given to the
