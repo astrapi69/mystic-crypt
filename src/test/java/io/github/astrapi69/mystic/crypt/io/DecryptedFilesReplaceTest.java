@@ -31,13 +31,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -72,6 +76,20 @@ class DecryptedFilesReplaceTest
 		DecryptedFiles.replace(decrypted.toFile(), CONTENT);
 
 		assertArrayEquals(CONTENT, Files.readAllBytes(decrypted));
+		assertEquals(List.of(), partialFiles());
+	}
+
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
+	void replace_ofAReadOnlyFile_isRefused_andLeavesItAsItWas() throws Exception
+	{
+		Path decrypted = Files.write(directory.resolve("plain.decrypted"), BEFORE);
+		Files.setPosixFilePermissions(decrypted, PosixFilePermissions.fromString("r--------"));
+
+		assertThrows(AccessDeniedException.class,
+			() -> DecryptedFiles.replace(decrypted.toFile(), CONTENT));
+
+		assertArrayEquals(BEFORE, Files.readAllBytes(decrypted));
 		assertEquals(List.of(), partialFiles());
 	}
 

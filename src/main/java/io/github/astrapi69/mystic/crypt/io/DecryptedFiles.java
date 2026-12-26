@@ -28,18 +28,14 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
-import java.util.HexFormat;
 import java.util.Objects;
 
 import javax.crypto.Cipher;
 import javax.crypto.CipherInputStream;
 import javax.crypto.CipherOutputStream;
-
-import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 
 /**
  * Writes the decryption of a file to another file, and fails when the cipher refuses it; replaces a
@@ -55,9 +51,6 @@ import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 public final class DecryptedFiles
 {
 
-	/** The number of random bytes in the name of the file the plaintext is written into first */
-	private static final int RANDOM_PART_BYTES = 8;
-
 	private DecryptedFiles()
 	{
 	}
@@ -70,12 +63,13 @@ public final class DecryptedFiles
 	 * the file system takes them, which the umask can narrow, and with the access control list the
 	 * directory passes on where it knows none, as on Windows. Once the decryption succeeded that
 	 * file is moved onto the target in one step, which replaces a file of that name, so the result
-	 * has the permissions of the new file and not those of the one it replaced. Where the target
-	 * cannot be replaced, as a directory cannot, the move fails, and the decryption with it. This
-	 * assumes that no other process renames or removes entries of the directory, or of a directory
-	 * above it, while the file is written. When the decryption fails, only the new file is deleted:
-	 * a file that was at the target before stays as it was, and where there was none there is none.
-	 * A process that ends while it decrypts leaves the new file behind, with what was decrypted so
+	 * has the permissions of the new file and not those of the one it replaced. A file at the
+	 * target that is read-only is refused, a link is replaced itself. Where the target cannot be
+	 * replaced, as a directory cannot, the move fails, and the decryption with it. This assumes
+	 * that no other process renames or removes entries of the directory, or of a directory above
+	 * it, while the file is written. When the decryption fails, only the new file is deleted: a
+	 * file that was at the target before stays as it was, and where there was none there is none. A
+	 * process that ends while it decrypts leaves the new file behind, with what was decrypted so
 	 * far
 	 *
 	 * @param ciphertext
@@ -100,7 +94,8 @@ public final class DecryptedFiles
 		Objects.requireNonNull(decrypted);
 		Objects.requireNonNull(encrypted);
 		Path target = decrypted.toPath();
-		Path partial = partialBeside(target);
+		OwnersFile.refuseReadOnly(target, LinkOption.NOFOLLOW_LINKS);
+		Path partial = OwnersFile.partialBeside(target);
 		OutputStream plaintextOut = OwnersFile.createNew(partial);
 		try
 		{
@@ -109,17 +104,17 @@ public final class DecryptedFiles
 			{
 				plaintext.transferTo(plaintextOut);
 			}
-			moveOnto(partial, target);
+			OwnersFile.moveOnto(partial, target);
 		}
 		catch (IOException failed)
 		{
 			IOException reported = refusalOf(failed, encrypted);
-			deleteAfter(reported, partial);
+			OwnersFile.deleteAfter(reported, partial);
 			throw reported;
 		}
 		catch (RuntimeException | Error failed)
 		{
-			deleteAfter(failed, partial);
+			OwnersFile.deleteAfter(failed, partial);
 			throw failed;
 		}
 	}
@@ -142,33 +137,8 @@ public final class DecryptedFiles
 		Objects.requireNonNull(decrypted);
 		Objects.requireNonNull(content);
 		Path target = decrypted.toPath();
-		Path partial = partialBeside(target);
-		OutputStream contentOut = OwnersFile.createNew(partial);
-		try
-		{
-			try (contentOut)
-			{
-				contentOut.write(content);
-			}
-			moveOnto(partial, target);
-		}
-		catch (IOException | RuntimeException | Error failed)
-		{
-			deleteAfter(failed, partial);
-			throw failed;
-		}
-	}
-
-	private static Path partialBeside(final Path target)
-	{
-		return target.resolveSibling(
-			"." + HexFormat.of().formatHex(SecretRandom.bytes(RANDOM_PART_BYTES)) + ".partial");
-	}
-
-	private static void moveOnto(final Path partial, final Path target) throws IOException
-	{
-		Files.move(partial, target, StandardCopyOption.ATOMIC_MOVE,
-			StandardCopyOption.REPLACE_EXISTING);
+		OwnersFile.refuseReadOnly(target, LinkOption.NOFOLLOW_LINKS);
+		OwnersFile.newFileInPlaceOf(target, content, false);
 	}
 
 	private static IOException refusalOf(final IOException failed, final File encrypted)
@@ -181,17 +151,5 @@ public final class DecryptedFiles
 				refusal);
 		}
 		return failed;
-	}
-
-	private static void deleteAfter(final Throwable reported, final Path partial)
-	{
-		try
-		{
-			Files.deleteIfExists(partial);
-		}
-		catch (IOException notDeleted)
-		{
-			reported.addSuppressed(notDeleted);
-		}
 	}
 }

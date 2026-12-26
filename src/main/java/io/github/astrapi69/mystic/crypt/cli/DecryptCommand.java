@@ -28,6 +28,7 @@ import java.io.File;
 import java.util.Base64;
 import java.util.concurrent.Callable;
 
+import io.github.astrapi69.mystic.crypt.io.OwnersFile;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -87,7 +88,7 @@ public class DecryptCommand implements Callable<Integer>
 			char[] resolvedPassphrase = PassphraseCryptSupport.resolvePassphrase(passphraseStdin,
 				passphraseFile);
 			byte[] decrypted = PassphraseCryptSupport.open(resolvedPassphrase, encrypted);
-			String printed = PassphraseCryptSupport.writeOutput(out, decrypted,
+			String printed = PassphraseCryptSupport.writeOutput(out, decrypted, OwnersFile::write,
 				PassphraseCryptSupport::asText);
 			if (printed == null)
 			{

@@ -31,9 +31,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.nio.file.Files;
 import java.security.KeyPair;
+import java.security.PrivateKey;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
 import io.github.astrapi69.crypt.data.factory.KeyPairFactory;
@@ -69,6 +72,24 @@ class DerToPemCommandTest extends AbstractCliTest
 		assertEquals(0,
 			run("der2pem", "--in", derFile.getAbsolutePath(), "--out", pemFile.getAbsolutePath()));
 		assertTrue(Files.readString(pemFile.toPath()).contains("PRIVATE KEY"));
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = KeyPairGeneratorAlgorithm.class, names = { "RSA", "RSASSA_PSS", "DSA", "EC",
+			"Ed25519", "ML_DSA_65" })
+	void writesThePemOfCryptData(KeyPairGeneratorAlgorithm algorithm, @TempDir File tempDir)
+		throws Exception
+	{
+		PrivateKey privateKey = (CliSupport.isSizeBased(algorithm)
+			? KeyPairFactory.newKeyPair(algorithm, 2048)
+			: KeyPairFactory.newKeyPair(algorithm)).getPrivate();
+		File expected = new File(tempDir, "expected.pem");
+		File written = new File(tempDir, "written.pem");
+		PrivateKeyWriter.writeInPemFormat(privateKey, expected);
+
+		CliSupport.writePrivateKeyPem(privateKey, written);
+
+		assertEquals(Files.readString(expected.toPath()), Files.readString(written.toPath()));
 	}
 
 	@Test

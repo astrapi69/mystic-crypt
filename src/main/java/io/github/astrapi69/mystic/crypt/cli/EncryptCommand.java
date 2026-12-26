@@ -25,6 +25,7 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import java.io.File;
+import java.nio.file.Files;
 import java.util.concurrent.Callable;
 
 import picocli.CommandLine.Command;
@@ -82,7 +83,7 @@ public class EncryptCommand implements Callable<Integer>
 			char[] resolvedPassphrase = PassphraseCryptSupport.resolvePassphrase(passphraseStdin,
 				passphraseFile);
 			byte[] encrypted = PassphraseCryptSupport.seal(resolvedPassphrase, plain);
-			String printed = PassphraseCryptSupport.writeOutput(out, encrypted,
+			String printed = PassphraseCryptSupport.writeOutput(out, encrypted, Files::write,
 				PassphraseCryptSupport::asBase64);
 			if (printed == null)
 			{

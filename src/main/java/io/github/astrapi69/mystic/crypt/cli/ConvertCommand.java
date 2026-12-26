@@ -31,6 +31,7 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.concurrent.Callable;
 
+import io.github.astrapi69.mystic.crypt.io.OwnersFile;
 import io.github.astrapi69.mystic.crypt.key.KeyFileDescription;
 import io.github.astrapi69.mystic.crypt.key.KeyFileReader;
 import io.github.astrapi69.mystic.crypt.key.KeyFileWriter;
@@ -157,7 +158,12 @@ public class ConvertCommand implements Callable<Integer>
 			case PUBLIC_KEY -> convertPublicKey(description);
 			case PRIVATE_KEY_PKCS1, PRIVATE_KEY_PKCS8 -> convertPrivateKey(description);
 		};
-		emit(converted);
+		CliSupport.FileWriter fileWriter = switch (description.content())
+		{
+			case CERTIFICATE, PUBLIC_KEY -> Files::write;
+			case PRIVATE_KEY_PKCS1, PRIVATE_KEY_PKCS8 -> OwnersFile::write;
+		};
+		emit(converted, fileWriter);
 	}
 
 	private Converted convertPrivateKey(KeyFileDescription description) throws Exception
@@ -227,10 +233,12 @@ public class ConvertCommand implements Callable<Integer>
 	 *
 	 * @param converted
 	 *            what the conversion produced
+	 * @param fileWriter
+	 *            how the file is written, which decides who can read it
 	 * @throws Exception
 	 *             if the file cannot be written
 	 */
-	private void emit(Converted converted) throws Exception
+	private void emit(Converted converted, CliSupport.FileWriter fileWriter) throws Exception
 	{
 		if (converted.text() == null)
 		{
@@ -239,7 +247,7 @@ public class ConvertCommand implements Callable<Integer>
 				throw new IllegalArgumentException(
 					"DER is binary and cannot be printed; pass --out to write it to a file");
 			}
-			Files.write(out.toPath(), converted.bytes());
+			fileWriter.write(out.toPath(), converted.bytes());
 		}
 		else if (CliSupport.isStandardOutput(out))
 		{
@@ -248,7 +256,7 @@ public class ConvertCommand implements Callable<Integer>
 		}
 		else
 		{
-			Files.writeString(out.toPath(), converted.text(), StandardCharsets.UTF_8);
+			fileWriter.write(out.toPath(), converted.text().getBytes(StandardCharsets.UTF_8));
 		}
 		CliSupport.report("wrote " + converted.what() + " to " + out.getPath());
 	}
