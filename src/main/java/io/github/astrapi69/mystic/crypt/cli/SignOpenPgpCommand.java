@@ -29,12 +29,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
-import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSignatureMade;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSigner;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -132,12 +132,12 @@ public class SignOpenPgpCommand implements Callable<Integer>
 	@Override
 	public Integer call()
 	{
-		char[] passphrase = null;
-		try
+		try (SecretCopies copies = SecretCopies.open())
 		{
 			requireOneFileForASignature();
 			requireFiles();
-			passphrase = KEY_PASSPHRASE.resolve(null, passphraseFromStandardInput);
+			char[] passphrase = copies
+				.hold(KEY_PASSPHRASE.resolve(null, passphraseFromStandardInput));
 			for (File file : in)
 			{
 				Path target = signatureOf(file);
@@ -156,13 +156,6 @@ public class SignOpenPgpCommand implements Callable<Integer>
 			// like a key that cannot sign to a script that branches on the exit code
 			System.err.println(CliSupport.error(exception.getMessage()));
 			return 2;
-		}
-		finally
-		{
-			if (passphrase != null)
-			{
-				Arrays.fill(passphrase, '\0');
-			}
 		}
 	}
 
