@@ -152,7 +152,8 @@ class ChecksumCommandTest extends AbstractCliTest
 		assertEquals(0, run("checksum", abc.getAbsolutePath()));
 		String plain = value();
 
-		assertEquals(0, run("checksum", "--hmac", "--key", "the key", abc.getAbsolutePath()));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "checksum", "--hmac", "--key-stdin",
+			abc.getAbsolutePath()));
 		String keyed = value();
 
 		assertNotEquals(plain, keyed, "a keyed answer must not equal the plain digest");
@@ -165,9 +166,11 @@ class ChecksumCommandTest extends AbstractCliTest
 	{
 		File abc = abcFile(tempDir);
 
-		assertEquals(0, run("checksum", "--hmac", "--key", "one key", abc.getAbsolutePath()));
+		assertEquals(0, runWithStdin(PASSWORD + "-one\n", "checksum", "--hmac", "--key-stdin",
+			abc.getAbsolutePath()));
 		String first = value();
-		assertEquals(0, run("checksum", "--hmac", "--key", "another key", abc.getAbsolutePath()));
+		assertEquals(0, runWithStdin(PASSWORD + "-another\n", "checksum", "--hmac", "--key-stdin",
+			abc.getAbsolutePath()));
 
 		assertNotEquals(first, value(),
 			"that is the whole point of the keyed answer: without the key it cannot be reproduced");
@@ -178,8 +181,8 @@ class ChecksumCommandTest extends AbstractCliTest
 	{
 		File abc = abcFile(tempDir);
 
-		assertEquals(2,
-			run("checksum", "--hmac", "-a", "SHA-256", "--key", "k", abc.getAbsolutePath()));
+		assertEquals(2, runWithStdin(PASSWORD + "\n", "checksum", "--hmac", "-a", "SHA-256",
+			"--key-stdin", abc.getAbsolutePath()));
 
 		assertTrue(err.contains("drop --hmac"),
 			"the message must say how to get the plain digest, but was: '" + err + "'");
@@ -206,8 +209,8 @@ class ChecksumCommandTest extends AbstractCliTest
 	{
 		File abc = abcFile(tempDir);
 
-		assertEquals(2,
-			run("checksum", "--hmac", "-a", "HmacPBESHA1", "--key", "k", abc.getAbsolutePath()));
+		assertEquals(2, runWithStdin(PASSWORD + "\n", "checksum", "--hmac", "-a", "HmacPBESHA1",
+			"--key-stdin", abc.getAbsolutePath()));
 
 		assertTrue(err.contains("MAC key was rejected"),
 			"the message must separate a rejected key from an unknown algorithm, but was: '" + err

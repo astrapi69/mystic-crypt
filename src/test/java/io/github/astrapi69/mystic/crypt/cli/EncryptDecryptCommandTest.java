@@ -68,15 +68,15 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 			.getBytes(StandardCharsets.UTF_8);
 		Files.write(plain.toPath(), original);
 
-		assertEquals(0, run("encrypt", "-i", plain.getPath(), "-o", encrypted.getPath(), "-p",
-			"a good passphrase"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "encrypt", "-i", plain.getPath(), "-o",
+			encrypted.getPath(), "--passphrase-stdin"));
 		assertTrue(PassphraseEnvelope.hasMagic(Files.readAllBytes(encrypted.toPath()), MCFILE),
 			"the written file must carry the MCFILE marker (#160)");
 		assertFalse(new String(Files.readAllBytes(encrypted.toPath()), StandardCharsets.UTF_8)
 			.contains("with two lines"), "the plaintext must not survive in the output");
 
-		assertEquals(0, run("decrypt", "-i", encrypted.getPath(), "-o", back.getPath(), "-p",
-			"a good passphrase"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "decrypt", "-i", encrypted.getPath(), "-o",
+			back.getPath(), "--passphrase-stdin"));
 		assertArrayEquals(original, Files.readAllBytes(back.toPath()));
 	}
 
@@ -91,11 +91,11 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 		File old = new File(tempDir, "written-by-13.3.enc");
 		File back = new File(tempDir, "back.txt");
 		byte[] original = "encrypted before MCFILE existed".getBytes(StandardCharsets.UTF_8);
-		Files.write(old.toPath(), PassphraseCryptor.encrypt("old pass".toCharArray(), original));
+		Files.write(old.toPath(), PassphraseCryptor.encrypt(PASSPHRASE.toCharArray(), original));
 		byte[] onDiskBefore = Files.readAllBytes(old.toPath());
 
-		assertEquals(0,
-			run("decrypt", "-i", old.getPath(), "-o", back.getPath(), "-p", "old pass"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "decrypt", "-i", old.getPath(), "-o",
+			back.getPath(), "--passphrase-stdin"));
 
 		assertArrayEquals(original, Files.readAllBytes(back.toPath()));
 		assertArrayEquals(onDiskBefore, Files.readAllBytes(old.toPath()),
@@ -107,16 +107,18 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 		throws Exception
 	{
 		File old = new File(tempDir, "written-by-13.3.enc");
-		Files.write(old.toPath(), PassphraseCryptor.encrypt("old pass".toCharArray(),
+		Files.write(old.toPath(), PassphraseCryptor.encrypt(PASSPHRASE.toCharArray(),
 			"x".getBytes(StandardCharsets.UTF_8)));
 
-		assertEquals(1, run("decrypt", "-i", old.getPath(), "-p", "wrong"));
+		assertEquals(1, runWithStdin(PASSPHRASE + "-wrong\n", "decrypt", "-i", old.getPath(),
+			"--passphrase-stdin"));
 	}
 
 	@Test
 	void whatEncryptWritesIsNoLongerTheReleasedLayout()
 	{
-		assertEquals(0, run("encrypt", "--text", "new", "-p", "pass"));
+		assertEquals(0,
+			runWithStdin(PASSPHRASE + "\n", "encrypt", "--text", "new", "--passphrase-stdin"));
 
 		assertFalse(PassphraseCryptor.isEncrypted(Base64.getDecoder().decode(out.trim())),
 			"encrypt writes only the general envelope from now on (#160)");
@@ -125,22 +127,31 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 	@Test
 	void textIsPrintedAsBase64AndComesBackAsTheSameText()
 	{
-		assertEquals(0, run("encrypt", "--text", "hello over the wire", "-p", "pass"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "encrypt", "--text", "hello over the wire",
+			"--passphrase-stdin"));
 		String base64 = out.trim();
 		assertTrue(PassphraseEnvelope.hasMagic(Base64.getDecoder().decode(base64), MCFILE),
 			"the printed text must be the base64 of an MCFILE blob, but was: '" + base64 + "'");
 
-		assertEquals(0, run("decrypt", "--text", base64, "-p", "pass"));
+		assertEquals(0,
+			runWithStdin(PASSPHRASE + "\n", "decrypt", "--text", base64, "--passphrase-stdin"));
 		assertEquals("hello over the wire", out.trim());
 	}
 
 	@Test
-	void theTextAndThePassphraseCanBothComeThroughStandardInput()
+	void theTextAndThePassphraseEachComeThroughStandardInput(@TempDir File tempDir)
+		throws IOException
 	{
-		assertEquals(0, runWithStdin("from stdin\n", "encrypt", "--text-stdin", "-p", "pass"));
+		File passphraseFile = new File(tempDir, "passphrase");
+		Files.writeString(passphraseFile.toPath(), PASSPHRASE + "\n");
+
+		assertEquals(0, runWithStdin("from stdin\n", "encrypt", "--text-stdin", "--passphrase-file",
+			passphraseFile.getPath()), err);
 		String base64 = out.trim();
 
-		assertEquals(0, runWithStdin("pass\n", "decrypt", "--text", base64, "--passphrase-stdin"));
+		assertEquals(0,
+			runWithStdin(PASSPHRASE + "\n", "decrypt", "--text", base64, "--passphrase-stdin"),
+			err);
 		assertEquals("from stdin", out.trim());
 	}
 
@@ -151,17 +162,17 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 		File plain = new File(tempDir, "plain.txt");
 		File encrypted = new File(tempDir, "plain.enc");
 		Files.writeString(plain.toPath(), "secret");
-		assertEquals(0,
-			run("encrypt", "-i", plain.getPath(), "-o", encrypted.getPath(), "-p", "right"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "encrypt", "-i", plain.getPath(), "-o",
+			encrypted.getPath(), "--passphrase-stdin"));
 
-		int exitCode = run("decrypt", "-i", encrypted.getPath(), "-p", "wrong");
+		int exitCode = runWithStdin(PASSPHRASE + "-wrong\n", "decrypt", "-i", encrypted.getPath(),
+			"--passphrase-stdin");
 
 		assertEquals(1, exitCode,
 			"a wrong passphrase is the negative answer, not a tool error, but exit code was "
 				+ exitCode + " and stderr was: '" + err + "'");
 		assertFalse(out.contains("secret"), "nothing of the plaintext may be printed");
-		// not only "not blank": the warning about a passphrase on the command line fills stderr
-		// too, which let a missing message pass unnoticed (#227)
+		// the reason itself, not only something on stderr (#227)
 		assertTrue(err.contains("the passphrase is wrong or the data was altered"),
 			"the failure must be explained on stderr, but stderr was: '" + err + "'");
 	}
@@ -173,14 +184,15 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 		File plain = new File(tempDir, "plain.txt");
 		File encrypted = new File(tempDir, "plain.enc");
 		Files.writeString(plain.toPath(), "do not tamper");
-		assertEquals(0,
-			run("encrypt", "-i", plain.getPath(), "-o", encrypted.getPath(), "-p", "pass"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "encrypt", "-i", plain.getPath(), "-o",
+			encrypted.getPath(), "--passphrase-stdin"));
 
 		byte[] tampered = Files.readAllBytes(encrypted.toPath());
 		tampered[tampered.length - 1] ^= 0x01;
 		Files.write(encrypted.toPath(), tampered);
 
-		assertEquals(1, run("decrypt", "-i", encrypted.getPath(), "-p", "pass"));
+		assertEquals(1, runWithStdin(PASSPHRASE + "\n", "decrypt", "-i", encrypted.getPath(),
+			"--passphrase-stdin"));
 	}
 
 	@Test
@@ -193,7 +205,8 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 		String base64 = Base64.getEncoder().encodeToString(content);
 
 		int exitCode = assertTimeoutPreemptively(Duration.ofSeconds(10),
-			() -> run("decrypt", "--text", base64, "-p", "pass"));
+			() -> runWithStdin(PASSPHRASE + "\n", "decrypt", "--text", base64,
+				"--passphrase-stdin"));
 
 		assertEquals(2, exitCode,
 			"an input of the wrong kind is an error, stderr was: '" + err + "'");
@@ -208,7 +221,8 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 		File plain = new File(tempDir, "not-encrypted.txt");
 		Files.writeString(plain.toPath(), "just a text file");
 
-		int exitCode = run("decrypt", "-i", plain.getPath(), "-p", "pass");
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "decrypt", "-i", plain.getPath(),
+			"--passphrase-stdin");
 
 		assertEquals(2, exitCode,
 			"an input of the wrong kind is an error, stderr was: '" + err + "'");
@@ -225,8 +239,7 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 		assertTrue(err.contains("--text-stdin") && err.contains("--passphrase-stdin"),
 			"the message must name both options, but was: '" + err + "'");
 		assertTrue(err.contains("--passphrase-file"),
-			"the way out the message names must not be the deprecated --passphrase (#291), but was: '"
-				+ err + "'");
+			"the message must name the way out (#291), but was: '" + err + "'");
 	}
 
 	@Test
@@ -281,32 +294,32 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 	}
 
 	@Test
-	void anEmptyDeprecatedArgumentBesideThePassphraseFileDoesNotCount(@TempDir File tempDir)
+	void anEmptyRemovedOptionBesideThePassphraseFileIsRefused(@TempDir File tempDir)
 		throws IOException
 	{
 		File passphraseFile = new File(tempDir, "passphrase");
-		Files.writeString(passphraseFile.toPath(), "pass\n");
+		Files.writeString(passphraseFile.toPath(), PASSPHRASE + "\n");
 
 		int exitCode = run("encrypt", "--text", "x", "--passphrase-file", passphraseFile.getPath(),
 			"-p", "");
 
-		assertEquals(0, exitCode,
-			"an empty --passphrase is no second source, the file answers: " + err);
+		assertEquals(2, exitCode);
+		assertTrue(err.startsWith("Unknown option: '-p'"), err);
+		assertTrue(out.isEmpty(), "nothing is encrypted: " + out);
 	}
 
 	@Test
-	void aPassphraseFileBesideTheDeprecatedArgumentIsRefused(@TempDir File tempDir)
-		throws IOException
+	void theRemovedOptionBesideAPassphraseFileIsRefused(@TempDir File tempDir) throws IOException
 	{
 		File passphraseFile = new File(tempDir, "passphrase");
-		Files.writeString(passphraseFile.toPath(), "pass\n");
+		Files.writeString(passphraseFile.toPath(), PASSPHRASE + "\n");
 
 		int exitCode = run("encrypt", "--text", "x", "--passphrase-file", passphraseFile.getPath(),
-			"-p", "argument");
+			"-p", PASSPHRASE);
 
 		assertEquals(2, exitCode);
-		assertTrue(err.contains("--passphrase-file"),
-			"the message must name the colliding sources, but was: '" + err + "'");
+		assertTrue(err.startsWith("Unknown option: '-p'"), err);
+		assertFalse(err.contains(PASSPHRASE), "the value of a removed option was printed");
 	}
 
 	@Test
@@ -359,9 +372,10 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 		File second = new File(tempDir, "second.enc");
 		Files.writeString(plain.toPath(), "same input");
 
-		assertEquals(0, run("encrypt", "-i", plain.getPath(), "-o", first.getPath(), "-p", "pass"));
-		assertEquals(0,
-			run("encrypt", "-i", plain.getPath(), "-o", second.getPath(), "-p", "pass"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "encrypt", "-i", plain.getPath(), "-o",
+			first.getPath(), "--passphrase-stdin"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "encrypt", "-i", plain.getPath(), "-o",
+			second.getPath(), "--passphrase-stdin"));
 
 		assertNotEquals(Base64.getEncoder().encodeToString(Files.readAllBytes(first.toPath())),
 			Base64.getEncoder().encodeToString(Files.readAllBytes(second.toPath())),
@@ -379,7 +393,8 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 	@Test
 	void textToDecryptThatIsNotBase64SaysSoRatherThanFailingOnTheFormatCheck()
 	{
-		int exitCode = run("decrypt", "--text", "this is certainly not base64 ***", "-p", "pass");
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "decrypt", "--text",
+			"this is certainly not base64 ***", "--passphrase-stdin");
 
 		assertEquals(2, exitCode);
 		assertTrue(err.contains("base64"),
@@ -409,13 +424,13 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 		File back = new File(tempDir, "back.txt");
 		Files.writeString(plain.toPath(), "0123456789");
 
-		assertEquals(0,
-			run("encrypt", "-i", plain.getPath(), "-o", encrypted.getPath(), "-p", "pass"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "encrypt", "-i", plain.getPath(), "-o",
+			encrypted.getPath(), "--passphrase-stdin"));
 		assertTrue(err.contains("encrypted 10 bytes to " + encrypted.getPath()),
 			"stderr was: '" + err + "'");
 
-		assertEquals(0,
-			run("decrypt", "-i", encrypted.getPath(), "-o", back.getPath(), "-p", "pass"));
+		assertEquals(0, runWithStdin(PASSPHRASE + "\n", "decrypt", "-i", encrypted.getPath(), "-o",
+			back.getPath(), "--passphrase-stdin"));
 		assertTrue(err.contains("decrypted 10 bytes to " + back.getPath()),
 			"stderr was: '" + err + "'");
 	}

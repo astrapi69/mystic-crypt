@@ -240,9 +240,8 @@ java -jar mystic-crypt-13.17-all.jar --help
 
 Commands that take a passphrase, password or secret read it from standard input with their `-stdin`
 option (`--password-stdin`, `--passphrase-stdin`, `--key-stdin`, `--secret-stdin`), or ask for it in a
-terminal without echo. The same secret as an argument still works in 13.x, prints a warning on
-standard error and goes away in 14.0, because an argument is visible to every process on the machine
-and lands in shell history.
+terminal without echo. No command takes a secret as an argument, because an argument is visible to
+every process on the machine and lands in shell history; 14.0 removed the options that did.
 
 ```shell
 java -jar mystic-crypt-13.17-all.jar hash --password-stdin < password.txt

@@ -120,19 +120,24 @@ Gradle consumer of the plain library jar can. If you depend on the uber-jar,
 track Bouncy Castle advisories as if they were ours, and expect the fix to be a
 new mystic-crypt release rather than a dependency override.
 
-### The command line tool can take secrets in the process list
+### The command line tool takes no secret as an argument
 
-Four commands take a secret: `encrypt` and `decrypt` through `--passphrase`,
-`hash` and `verify` through `--password`. Anything passed that way is visible to
-every other process on the machine, in the shell history, and in any process
-listing a container platform records.
+No command takes a secret as an argument, which every other process on the
+machine can see, which lands in the shell history, and which a container platform
+records in its process listings.
 
-Each of the four has a `--passphrase-stdin` or `--password-stdin` counterpart -
-checked by asking every command for its help, not by assuming - and those are the
-ones to use anywhere the value is not disposable.
-This is a documented property rather than a vulnerability - but a report that a
-passphrase leaked through a process list is expected to say which of the two
-forms was used.
+A passphrase, password, MAC key or secret to split is read from the first line of
+standard input: `--passphrase-stdin` (`encrypt`, `decrypt`, `sign-openpgp`),
+`--password-stdin` (`hash`, `verify`, `keystore`), `--key-stdin`
+(`checksum --hmac`) and `--secret-stdin` (`share split`). `encrypt` and `decrypt`
+also read it from the first line of a file, with `--passphrase-file`. Without any
+of these the command asks in a terminal without echoing what is typed, and
+refuses where there is no terminal.
+
+Releases up to 13.17 also took seven of these secrets as an argument. 14.0 removed
+those options; its error names the removed option and does not repeat what was
+given with it. A secret passed to an older release that way is to be treated as
+seen.
 
 ## What belongs elsewhere
 

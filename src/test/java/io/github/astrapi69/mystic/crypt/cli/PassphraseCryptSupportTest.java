@@ -55,7 +55,7 @@ class PassphraseCryptSupportTest
 		Files.writeString(file, "the file pass\nsecond line is not read\n");
 
 		assertArrayEquals("the file pass".toCharArray(),
-			PassphraseCryptSupport.resolvePassphrase(null, false, file.toFile()));
+			PassphraseCryptSupport.resolvePassphrase(false, file.toFile()));
 	}
 
 	@Test

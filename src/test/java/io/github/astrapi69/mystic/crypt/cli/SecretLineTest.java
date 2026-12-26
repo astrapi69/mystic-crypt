@@ -86,7 +86,7 @@ class SecretLineTest
 		char[] read;
 		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
 		{
-			read = SecretInput.PASSPHRASE.resolve(null, true);
+			read = SecretInput.PASSPHRASE.resolve(true);
 		}
 
 		assertArrayEquals(line.toCharArray(), read);
@@ -105,7 +105,7 @@ class SecretLineTest
 		char[] read;
 		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
 		{
-			read = PassphraseCryptSupport.resolvePassphrase(null, false, file.toFile());
+			read = PassphraseCryptSupport.resolvePassphrase(false, file.toFile());
 		}
 
 		assertArrayEquals(line.toCharArray(), read);

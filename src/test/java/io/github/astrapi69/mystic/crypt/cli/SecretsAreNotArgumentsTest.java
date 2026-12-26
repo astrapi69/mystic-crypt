@@ -34,6 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -48,13 +49,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Every command that takes a secret reads it from standard input or asks for it in a terminal; the
- * argument that held it still works through 13.x, with a warning, and goes away in 14.0 (#214). The
- * test JVM has no terminal, so a command given neither refuses and names the way that works.
+ * options that took it as an argument are gone since 14.0 (#214, #455). The test JVM has no
+ * terminal, so a command given neither refuses and names the way that works.
  */
 class SecretsAreNotArgumentsTest extends AbstractCliTest
 {
 
-	private static final String SECRET = "the secret";
+	private static final String SECRET = "secret-" + UUID.randomUUID();
 
 	private static final AtomicInteger FRESH = new AtomicInteger();
 
@@ -84,8 +85,8 @@ class SecretsAreNotArgumentsTest extends AbstractCliTest
 	}
 
 	/**
-	 * One command that takes a secret: how it is called apart from the secret, the argument that is
-	 * going away, and its standard input flag
+	 * One command that takes a secret: how it is called apart from the secret, the option that took
+	 * it as an argument, and its standard input flag
 	 */
 	record SecretCommand(String name, Supplier<List<String>> call, String argument,
 		String stdinFlag) {
@@ -134,13 +135,46 @@ class SecretsAreNotArgumentsTest extends AbstractCliTest
 
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("commandsThatTakeASecret")
-	@DisplayName("the secret as an argument still works, and warns that it goes away in 14.0")
-	void theArgument_works_andWarns(final SecretCommand command)
+	@DisplayName("the option that took the secret as an argument is unknown, and its value is not printed")
+	void theArgument_isRefused(final SecretCommand command)
 	{
-		assertEquals(0, run(command.with(command.argument(), SECRET)), err);
+		assertRefused(command.argument(), command.with(command.argument(), SECRET));
+	}
 
-		assertTrue(err.contains(command.argument()) && err.contains("14.0")
-			&& err.contains(command.stdinFlag()), err);
+	static Stream<Arguments> otherSpellingsOfTheRemovedOptions()
+	{
+		return commandsThatTakeASecret().map(arguments -> (SecretCommand)arguments.get()[0])
+			.flatMap(command -> {
+				Stream<Arguments> attached = Stream.of(Arguments.of(command, command.argument(),
+					new String[] { command.argument() + "=" + SECRET }));
+				if (!List.of("encrypt", "decrypt", "keystore").contains(command.name()))
+				{
+					return attached;
+				}
+				return Stream.concat(attached,
+					Stream.of(Arguments.of(command, "-p", new String[] { "-p", SECRET }),
+						Arguments.of(command, "-p", new String[] { "-p" + SECRET }),
+						Arguments.of(command, "-p", new String[] { "-p=" + SECRET }),
+						Arguments.of(command, "-p", new String[] { "-p" })));
+			});
+	}
+
+	@ParameterizedTest(name = "{0}: {1}")
+	@MethodSource("otherSpellingsOfTheRemovedOptions")
+	@DisplayName("every spelling of a removed option is unknown, and its value is not printed")
+	void everySpelling_isRefused(final SecretCommand command, final String option,
+		final String[] spelling)
+	{
+		assertRefused(option, command.with(spelling));
+	}
+
+	/** A removed option is a usage error that names the option and never the value beside it */
+	private void assertRefused(final String option, final String[] arguments)
+	{
+		assertEquals(2, run(arguments), err);
+
+		assertTrue(err.startsWith("Unknown option: '" + option + "'"), err);
+		assertFalse((out + err).contains(SECRET), "the value of a removed option was printed");
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -165,31 +199,11 @@ class SecretsAreNotArgumentsTest extends AbstractCliTest
 	}
 
 	@Test
-	@DisplayName("keystore -p without a value asks, as it did; without a terminal it refuses")
-	void keystoreDashP_withoutAValue_asks()
-	{
-		assertNotEquals(0, run("keystore", "create", "--file", fresh("store") + ".p12", "-p"));
-
-		assertTrue(err.contains("--password-stdin") && err.contains("terminal"), err);
-		assertFalse(err.contains("14.0"), "asking is not the deprecated way: " + err);
-	}
-
-	@Test
 	@DisplayName("an empty standard input is refused, it is not an empty secret")
 	void emptyStandardInput_isRefused()
 	{
 		assertNotEquals(0, runWithStdin("", "hash", "--password-stdin"));
 
 		assertTrue(err.contains("standard input"), err);
-	}
-
-	@Test
-	@DisplayName("the warning goes to standard error, so a script that reads the output gets only the result")
-	void theWarning_staysOutOfStandardOutput()
-	{
-		assertEquals(0, run("hash", "--algorithm", "pbkdf2", "--password", SECRET));
-
-		assertFalse(out.contains("warning"), out);
-		assertEquals(1, out.strip().lines().count(), out);
 	}
 }

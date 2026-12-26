@@ -95,11 +95,7 @@ public class ShareCommand implements Runnable
 		{
 		}
 
-		@Option(names = "--secret", description = "The secret to split."
-			+ " Deprecated, it puts the secret into the process arguments and goes away in 14.0: use --secret-stdin, or leave both out to be asked in a terminal.")
-		String secret;
-
-		@Option(names = "--secret-stdin", description = "Read the secret from the first line of standard input.")
+		@Option(names = "--secret-stdin", description = "Read the secret from the first line of standard input; without it and without --file the secret is asked for in a terminal.")
 		boolean secretStdin;
 
 		@Option(names = "--file", description = "Split the contents of this file instead of a text secret.")
@@ -155,7 +151,7 @@ public class ShareCommand implements Runnable
 				return new InputLimit(LARGEST_SECRET, "Shamir's secret sharing splits")
 					.readAll(file);
 			}
-			return SecretInput.SHARED_SECRET.resolveText(secret, secretStdin)
+			return SecretInput.SHARED_SECRET.resolveText(secretStdin)
 				.getBytes(StandardCharsets.UTF_8);
 		}
 	}

@@ -71,11 +71,7 @@ public class DecryptCommand implements Callable<Integer>
 	@Option(names = "--text-stdin", description = "Read the base64 text to decrypt from standard input.")
 	boolean textStdin;
 
-	@Option(names = { "-p", "--passphrase" }, description = "The passphrase."
-		+ " Deprecated, it puts the secret into the process arguments and goes away in 14.0: use --passphrase-stdin, or leave both out to be asked in a terminal.")
-	String passphrase;
-
-	@Option(names = "--passphrase-stdin", description = "Read the passphrase from the first line of standard input.")
+	@Option(names = "--passphrase-stdin", description = "Read the passphrase from the first line of standard input; without it and without --passphrase-file it is asked for in a terminal.")
 	boolean passphraseStdin;
 
 	@Option(names = "--passphrase-file", description = "Read the passphrase from the first line of the given file; a file descriptor such as /dev/fd/3 works too.")
@@ -88,8 +84,8 @@ public class DecryptCommand implements Callable<Integer>
 		{
 			PassphraseCryptSupport.requireOnlyOneStandardInputReader(textStdin, passphraseStdin);
 			byte[] encrypted = readEncrypted();
-			char[] resolvedPassphrase = PassphraseCryptSupport.resolvePassphrase(passphrase,
-				passphraseStdin, passphraseFile);
+			char[] resolvedPassphrase = PassphraseCryptSupport.resolvePassphrase(passphraseStdin,
+				passphraseFile);
 			byte[] decrypted = PassphraseCryptSupport.open(resolvedPassphrase, encrypted);
 			String printed = PassphraseCryptSupport.writeOutput(out, decrypted,
 				PassphraseCryptSupport::asText);
