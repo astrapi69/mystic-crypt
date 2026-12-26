@@ -97,6 +97,10 @@ public class ConvertCommand implements Callable<Integer>
 		{
 			InputLimit.ofThisJvm().requireFits(in);
 			KeyFileDescription description = KeyFileDescription.of(in);
+			if (isPrivateKey(description))
+			{
+				KeyFileWarning.report(in);
+			}
 			// with --describe the description is the answer and belongs on standard output; while
 			// converting it is a remark about the input and would sit in front of the result
 			String said = CliSupport.printable(in.getPath()) + " is " + description.describe();
@@ -158,12 +162,19 @@ public class ConvertCommand implements Callable<Integer>
 			case PUBLIC_KEY -> convertPublicKey(description);
 			case PRIVATE_KEY_PKCS1, PRIVATE_KEY_PKCS8 -> convertPrivateKey(description);
 		};
-		CliSupport.FileWriter fileWriter = switch (description.content())
-		{
-			case CERTIFICATE, PUBLIC_KEY -> Files::write;
-			case PRIVATE_KEY_PKCS1, PRIVATE_KEY_PKCS8 -> OwnersFile::write;
-		};
+		CliSupport.FileWriter fileWriter = isPrivateKey(description)
+			? OwnersFile::write
+			: Files::write;
 		emit(converted, fileWriter);
+	}
+
+	private static boolean isPrivateKey(KeyFileDescription description)
+	{
+		return switch (description.content())
+		{
+			case CERTIFICATE, PUBLIC_KEY -> false;
+			case PRIVATE_KEY_PKCS1, PRIVATE_KEY_PKCS8 -> true;
+		};
 	}
 
 	private Converted convertPrivateKey(KeyFileDescription description) throws Exception

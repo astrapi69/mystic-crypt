@@ -243,6 +243,10 @@ option (`--password-stdin`, `--passphrase-stdin`, `--key-stdin`, `--secret-stdin
 terminal without echo. No command takes a secret as an argument, because an argument is visible to
 every process on the machine and lands in shell history; 14.0 removed the options that did.
 
+A command that reads a private key or a key store from a file says on standard error when other
+accounts can read that file, with the command that changes it. It is a remark: the result, the exit
+code and the file stay the same.
+
 ```shell
 java -jar mystic-crypt-13.17-all.jar hash --password-stdin < password.txt
 java -jar mystic-crypt-13.17-all.jar checksum --algorithm SHA-256 build.gradle

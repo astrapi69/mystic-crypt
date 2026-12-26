@@ -67,6 +67,7 @@ public class DerToPemCommand implements Callable<Integer>
 			throw new IllegalArgumentException("could not read a private key from '" + in
 				+ "' (is it a DER-encoded private key?)");
 		}
+		KeyFileWarning.report(in);
 		CliSupport.writePrivateKeyPem(privateKey, out);
 		return 0;
 	}
