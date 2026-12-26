@@ -2,7 +2,7 @@
 
 Every line, branch and mutant that the suites do not cover or kill, with the reason. Companion to
 [TESTING.md](TESTING.md); measured on the same trees as the numbers there (2026-08-26; the
-`mystic-crypt` section again on 2026-10-30, commit `09b39502`, see #227). The
+`mystic-crypt` section again on 2026-12-26, commit `fc2d7170`). The
 "equivalent mutant" judgements are reasoning from the source, checked by an adversarial
 verification stage that tried to construct a distinguishing test for each one - not a formal proof,
 except where noted below as verified by bytecode inspection (`javap -c`) or exhaustive fuzzing,
@@ -12,7 +12,8 @@ A mutant is listed here only if a test that kills it was actually attempted and 
 explained why it cannot work. "Hard to test" is not a reason; "the mutated instruction pushes the
 same constant it just discarded" is. And a survivor is listed here only after checking it is not
 actually dead code in disguise - see ["Why not literal 100%"](#why-not-literal-100) for what that
-check found.
+check found. One group is an exception and says so: the mutants under "Test written, not in this
+release" have no argument, since a test does kill them.
 
 ## `crypt-api`
 
@@ -49,7 +50,7 @@ reset digest). Removing the guards killed the mutants and simplified the method 
 (PR #5). See ["Why not literal 100%"](#why-not-literal-100) for how the remaining three were told
 apart from those two.
 
-## `mystic-crypt` - 6 lines / 0 branches uncovered; 6 surviving mutants of 1845
+## `mystic-crypt` - 6 lines / 0 branches uncovered; 22 mutants not detected of 2511
 
 Uncovered lines:
 
@@ -61,20 +62,15 @@ Uncovered lines:
 
 Surviving mutants, each with its argument:
 
-**A constant rewritten as itself:**
+**A constant rewritten as itself:** no entries any more.
 
-- `KeystoreVerifier.isKeystoreFile` (line 115): `return true;` after a successful `KeyStore.load`,
-  split by try-with-resources into `iconst_1`/`istore 5` … `iload 5`/`ireturn`. Slot 5 has exactly
-  one store, the constant, confirmed with `javap -c -l` (round four re-verified this directly rather
-  than trusting the write-up). The `return false` in the catch is killed.
-
-  `Argon2Support.verify` and `Pbkdf2Support.verify` used to survive here the same way (their
-  `return false;` for a malformed hash shared a `try`/`finally` with the password-zeroing cleanup,
-  which routes the value through a local and defeats PIT's equivalent-constant filter). Round four
-  extracted the decode-and-compare logic into a `finally`-free private method
-  (`decodeAndCompare`); `javap -c` confirms its `return false` now compiles as a direct
-  `iconst_0`/`ireturn`, and a full PIT run confirms it is now exercised as a genuine, killable
-  mutation point - not merely filtered out. See the round-four commit for the bytecode listings.
+- `KeystoreVerifier.isKeystoreFile` used to survive here: its `return true;` stood inside the
+  try-with-resources, which routes the constant through a local and defeats PIT's
+  equivalent-constant filter. The method now returns `true` after the `try`, and the mutant is
+  killed. `Argon2Support.verify` and `Pbkdf2Support.verify` survived the same way until round four,
+  through a `try`/`finally` with the password-zeroing cleanup, and were cleared by extracting the
+  decode-and-compare logic into a `finally`-free private method (`decodeAndCompare`); `javap -c`
+  confirms its `return false` compiles as a direct `iconst_0`/`ireturn`.
 
 **Boundary mutants whose two variants behave identically for every reachable input:**
 
@@ -101,6 +97,11 @@ Surviving mutants, each with its argument:
   the leading zero byte was stripped first, `"2 > 1"` if it was not. That message is the one place
   the strip condition is observable from outside the method; see
   `FeldmanVSSEdgeCasesTest.reconstructSecretBytes_withANegativeExpectedLength_failsAfterTheLeadingZeroStrip`.
+
+- `OpenPgpSignatures.armored` (line 500, `ConditionalsBoundaryMutator`, `end >= 0` to `end > 0`): the
+  last line of a block is searched from its first line on, or from the start of the text when there
+  is no first line, in which case `begin >= 0` has already ended the loop. With a first line at or
+  after 0 a last line can never start at 0, so the two variants differ for no input.
 
 `KemCommand.call` (line 107, `EmptyObjectReturnValsMutator`, `return report(...)` → `return 0`) is
 also **no longer in this list**. It used to be reasoned as equivalent because both branches of
@@ -163,10 +164,38 @@ The other two stay:
   capacity is `Math.max` of that and what the write needs, so it is always large enough; the mutant
   grows to exactly the need instead of doubling. That changes how often the writer copies, not what
   it holds or what it overwrites.
-- `SecretInput.terminal` (line 205, returns null), bound to the environment: the method answers null
+- `SecretInput.terminal` (line 227, returns null), bound to the environment: the method answers null
   when there is no terminal, which is every test JVM, so the mutant gives the same answer there.
   Asking for a secret on a terminal is covered by `SecretInputTest`, which hands `resolve` a stand-in
   terminal; this private accessor is the one line that needs a process attached to a real one.
+
+**A file that only an administrator can set up:**
+
+- `OwnersFile.takeOverPermissions` (line 310) and `OwnersFile.update` (line 158), each an empty
+  list instead of the sentences on what could not be kept, and `KeystoreCommand.store` (line 145), which
+  no longer prints them. There is such a sentence only when the file belongs to another user, or to a
+  group the user is not in, in a directory that lets the user replace it all the same. An ordinary
+  user cannot set that up, and the tests run as one. The sentences themselves are tested:
+  `OwnersFileTest.giveTo_ofAnOwnerAndAGroupTheUserMayNotSet_saysSo_andGivesTheGroupNothing` hands
+  `giveTo` the owner and the group of a file of the system.
+
+**Test written, not in this release:**
+
+12 survivors have no argument, because a test that kills them exists: it was written in
+[#459](https://github.com/astrapi69/mystic-crypt/pull/459), where each was run against its mutation by hand
+and failed, and it is merged after 14.0. What each showed:
+
+| Mutant | Why no test noticed |
+|---|---|
+| `KeyExchangeCommand.readEnvelope` (95), `ShareCommand.readShares` (238): the size check removed | no test gave `keyx send` or `share combine` a file over the limit |
+| `ObfuscationRuleSupport.convert` (125): `< 0` as `<= 0` | no test for the message for a rule like `=x` |
+| `SecretInput.readsFromStandardInput` (129): always true for a command with subcommands | no test gave a command an option that none of its subcommands ever had |
+| `SignOpenPgpCommand.call` (166, 168): the overwriting of the passphrase removed, and its condition negated | no test could see it; the passphrase has to go through `SecretCopies` for that, so this one changes the command as well |
+| `KeyEnvelope.read` (201): `+ 1` as `- 1` in a length check | no envelope was cut exactly before the length of its nonce |
+| `KeyFileExpression.token` (233): `<` as `<=` | the check is redundant, an entry that ends in a token is refused with the same message without it, and goes |
+| `OwnersFile.write` (116): the check for a read-only file removed | the file system refuses the write as well, and the test used a file whose permissions show no difference |
+| `PublicKeyEncryptor.newCipher` (226, 227): `init` removed, null returned | nothing used the cipher that `getModel()` hands out |
+| `SecretCopies` watch (252): `ThreadLocal.remove` removed | a watch that an earlier test left open on the same thread hid it |
 
 **Security-relevant, not testable from outside:** no entries. A wipe is never argued as equivalent
 here: a missing one leaves a secret in memory longer. It is made observable through `SecretCopies`,
@@ -221,12 +250,13 @@ earns its keep:
 
 ## Why not literal 100%
 
-`crypt-api` and `crypt-data` are at 100.0%. `mystic-crypt` is at 99.6% (6 survivors and 1 mutant
-without coverage of 1845, measured 2026-10-30 on `09b39502`). This section is the answer to "why not
-push those to 100% too" - worked through for every one of the remaining survivors, not asserted in
-general: the four below, and the two of #227 argued in the `mystic-crypt` section
-(`WipingCharWriter.ensureRoomFor:115`, equivalent, and `SecretInput.terminal:205`, bound to the
-environment). It was written
+`crypt-api` and `crypt-data` are at 100.0%. `mystic-crypt` is at 99.1% (21 survivors and 1 mutant
+without coverage of 2511, measured 2026-12-26 on `fc2d7170`). This section is the answer to "why not
+push those to 100% too" - worked through for every survivor that is argued to stay, not asserted in
+general: the ones below, and the six argued in the `mystic-crypt` section alone
+(`WipingCharWriter.ensureRoomFor:115` and `OpenPgpSignatures.armored:500`, equivalent;
+`SecretInput.terminal:227`, `OwnersFile:310` and `:158` and `KeystoreCommand.store:145`,
+bound to the environment). The 12 with a written test are not part of it. It was written
 after four rounds of exactly that push: the first round (PR #69) killed everything killable and
 argued the rest was equivalent; the second round (PR #5, PR #76) went back over every argued
 survivor a second time and found seven that were not equivalent at all, but dead code that
@@ -264,18 +294,10 @@ by why it stays.
   strip/pad/truncate path - e.g. returning a marker or exposing the intermediate array by
   reference. That would add an observable side channel to a secret-reconstruction method purely to
   satisfy a mutation testing tool. Refused.
-- `KeystoreVerifier.isKeystoreFile:115` (`BooleanTrueReturnValsMutator`): already `public`, so
-  unlike `ScryptHasher.isPowerOfTwo` and `CryptObjectDecoratorExtensions.endsWith` (fixed above),
-  reflection cannot change anything here - there is no private primitive further in for a test to
-  reach. `javap -c -l` shows the survivor is fed by the same `iconst_1` that a successful
-  `KeyStore.load` already produces on every execution of the success path, mutated or not; that
-  identity comes specifically from how `try`-with-resources compiles, not from encapsulation.
-  Killable only by abandoning `try`-with-resources for manual resource management, trading
-  automatic cleanup for a mutation score. (This is exactly the trap `Argon2Support.verify` /
-  `Pbkdf2Support.verify` used to be in with their own `finally` block - fixed in round four by
-  moving the guarded logic out of the `finally`-carrying method entirely. The same move is not
-  available here: the `try`-with-resources *is* the guarded logic, there is nothing to extract it
-  from.)
+- `KeystoreVerifier.isKeystoreFile` stood here with the argument that only giving up
+  try-with-resources could kill its mutant. Returning the constant after the `try` was enough, and
+  the resource is still closed by the compiler.
+
 Two entries stood here until round five and no longer do, both from `crypt-data`:
 `EncryptedPrivateKeyReader.getKeyPair:104` was filed under this heading as an acceptable leak whose
 test would be too flaky to be worth it, and the two `getPrivateKey` fall-through returns under a
@@ -283,12 +305,12 @@ heading calling their removal cosmetic. Both retirements were wrong, for differe
 `crypt-data` section above records why. What that says about this list: an argument for keeping a
 survivor ages exactly as badly as any other state assertion in these docs.
 
-Conclusion: of the 6 individual surviving mutants, 1 is impossible under the current JDK
-(`System.exit`) and 5 can only be killed by weakening a real design property (a
-bytecode-compilation artifact of `try`-with-resources, absence of side channels - the 3
-`FeldmanVSS` mutants count as one design property, secret-reconstruction arithmetic - and a wipe of
-key material that `SecretKeySpec` makes unobservable by copying). None of the
-six is a case of "nobody got around to it yet" - and eight mutants that briefly *were* exactly
+Conclusion: of the 10 mutants argued to stay, 1 is impossible under the current JDK
+(`System.exit`), 1 needs a real terminal (`SecretInput.terminal`), 3 need a file of another user
+(`OwnersFile`, `KeystoreCommand.store`), 2 are equivalent (`WipingCharWriter.ensureRoomFor`,
+`OpenPgpSignatures.armored`), and 3 can only be killed by weakening a real design property (the
+`FeldmanVSS` mutants, which count as one: no side channel in the secret-reconstruction arithmetic). None of
+these is a case of "nobody got around to it yet" - and eight mutants that briefly *were* exactly
 that (`ScryptHasher.isPowerOfTwo`, `CryptObjectDecoratorExtensions.endsWith` in round three;
 `FeldmanVSS.reconstructSecretBytes`'s two `NegateConditionalsMutator` variants and
 `KemCommand.call` in round four; `EncryptedPrivateKeyReader.getKeyPair` and the two `getPrivateKey`

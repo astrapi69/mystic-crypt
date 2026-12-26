@@ -84,9 +84,9 @@ prove the absence of weak tests.
 
 Each row names the commit it was measured on: a release tag where the repo has one for the
 current state, a development head where the next release is not cut yet. The crypt-api and
-crypt-data rows were measured 2026-08-31. The mystic-crypt row was measured 2026-10-30 on
-`09b39502` (13.9-SNAPSHOT, the branch of #227), JDK 25.0.4: `./gradlew clean build
---no-build-cache`, then `./gradlew pitest --no-build-cache`.
+crypt-data rows were measured 2026-08-31. The mystic-crypt row was measured 2026-12-26 on
+`fc2d7170` (14.0-SNAPSHOT), JDK 25.0.5, by the run of `gradle.yml` on `develop`
+([51994431154](https://github.com/astrapi69/mystic-crypt/actions/runs/51994431154)): the build, then `./gradlew pitest`.
 
 *Mutation score* divides killed mutants by all mutants, including ones in code no test executes;
 *test strength* divides only by mutants in executed code, so it answers "of the code the tests do
@@ -96,21 +96,22 @@ run, how much would they notice being broken?".
 |---|---|---|---|---|---|---|
 | `crypt-api` | `RELEASE-10.1` | 271 | 100.00% | 100.00% | 100.0% (78 / 78) | 100.0% |
 | `crypt-data` | `RELEASE-12.2` | 1301 | 100.00% | 100.00% | 100.0% (822 / 822) | 100.0% |
-| `mystic-crypt` | `09b39502`, 2026-10-30 | 2010 | 99.85% | 100.00% | 99.6% (1838 / 1845) | 99.7% |
+| `mystic-crypt` | `fc2d7170` (14.0-SNAPSHOT), 2026-12-26 | 2957 | 99.88% | 100.00% | 99.1% (2489 / 2511) | 99.2% |
 
 Regenerate with the commands under [How to run](#how-to-run); the reports are
 `build/reports/jacoco/test/jacocoTestReport.xml` and `build/reports/pitest/`.
 
-`crypt-api` and `crypt-data` are at a literal 100% mutation score. `mystic-crypt` is not: 6
-survivors and 1 mutant without coverage of 1845, each argued in
-[COVERAGE_EXCEPTIONS.md](COVERAGE_EXCEPTIONS.md). A run at `e288d588` earlier the same day had 25
-survivors; 17 of them came with the passphrase envelope, the secret buffers and the command line of
-13.x and had not been examined ([#227](https://github.com/astrapi69/mystic-crypt/issues/227)). Fifteen
-of those are killed now, among them the random salt of `PassphraseEnvelope` and five wipes of copies
-that never leave their method: those copies go through `SecretCopies`, which a test can watch, and a
-wipe is never argued as equivalent. PIT counts a mutant whose test run times out as killed: 95 of the
-1838 are timeouts, 85 of them in the GnuPG home reader (`io.github.astrapi69.mystic.crypt.gnupg`).
-Of the 2010 tests, 7 are skipped.
+`crypt-api` and `crypt-data` are at a literal 100% mutation score. `mystic-crypt` is not: 21
+survivors and 1 mutant without coverage of 2511, each named in
+[COVERAGE_EXCEPTIONS.md](COVERAGE_EXCEPTIONS.md). Nine of the survivors are argued there; for the
+other 12 a test is written and follows after 14.0
+([#459](https://github.com/astrapi69/mystic-crypt/pull/459)). PIT counts a mutant whose test run
+times out as killed: 13 of the 2489 are timeouts. Of the 2957 tests, 4 are skipped.
+The run before it in this table, of 2026-10-30, had 1838 of 1845 killed; 17 survivors of that day,
+which nobody had examined before ([#227](https://github.com/astrapi69/mystic-crypt/issues/227)), were
+worked through for it. Fifteen of those are killed, among them the random salt of
+`PassphraseEnvelope` and five wipes of copies that never leave their method: those copies go through
+`SecretCopies`, which a test can watch, and a wipe is never argued as equivalent.
 The history below describes how the survivors of 12.2 were worked through. Five rounds of this
 cycle's work went specifically after every surviving mutant: the first round (PR #69 for
 `mystic-crypt`) killed what was killable and documented the rest; a second pass (PR #5 for
@@ -151,10 +152,10 @@ properties, not bytes. The "equivalent mutant" judgements in
 [COVERAGE_EXCEPTIONS.md](COVERAGE_EXCEPTIONS.md) are reasoning from the source, checked by an
 adversarial verification stage, not a formal proof.
 
-Every remaining surviving mutant is listed with its reason in
-[COVERAGE_EXCEPTIONS.md](COVERAGE_EXCEPTIONS.md). In short: a mutation that rewrites a constant
-return as itself, boundary mutants whose two variants behave identically for every reachable
-input, a `System.exit`, and a handful of calls with no observable effect.
+Every remaining surviving mutant is named in [COVERAGE_EXCEPTIONS.md](COVERAGE_EXCEPTIONS.md). In
+short: mutants whose two variants behave identically for every reachable input, a `System.exit`, an
+accessor that needs a real terminal, three that need a file of another user, and the 12 whose
+test follows after 14.0.
 
 ---
 
