@@ -44,6 +44,8 @@ jobs:
       # with a stub for gradlew and a file for Gradle's version service, so it needs no network
       - name: Test the gradle-update script
         run: python3 scripts/gradle_update_test.py
+      - name: Test the script that names the surviving mutants
+        run: python3 scripts/surviving_mutants_test.py
       # the project page is checked by page-check.yml on every build of the page, not here: the
       # page follows the release and names the previous one while a pull request is open
       - name: Execute Gradle build
@@ -77,13 +79,18 @@ jobs:
           # steps after this one.
           git checkout -- src/test/resources/crypt/test.txt
       - name: PIT run in the job summary
-        # the mutants PIT generated, the tests it ran and its own count. Also when PIT failed the
-        # floor, which it checks after writing its counts
+        # the mutants PIT generated, the tests it ran and its own count, then every mutant no test
+        # noticed, which PIT's output does not name: docs/COVERAGE_EXCEPTIONS.md gives a reason for
+        # each. Also when PIT failed the floor, which it checks after writing its counts
         if: ${{ always() && steps.pitest.conclusion != 'skipped' }}
         run: |
+          set -o pipefail
           {
             grep -h -E '>> Generated [0-9]+ mutations|Test strength|>> Ran [0-9]+ tests' "$RUNNER_TEMP/pitest.log" \
               || echo "no PIT counts in the log"
+            echo '```'
+            python3 -I scripts/surviving_mutants.py build/reports/pitest/mutations.xml
+            echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload the mutation report
         # always, like the test reports: PIT's log names a minion that exited with TIMED_OUT, not
