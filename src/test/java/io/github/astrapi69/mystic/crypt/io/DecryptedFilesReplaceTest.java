@@ -35,11 +35,14 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
@@ -90,6 +93,22 @@ class DecryptedFilesReplaceTest
 			() -> DecryptedFiles.replace(decrypted.toFile(), CONTENT));
 
 		assertArrayEquals(BEFORE, Files.readAllBytes(decrypted));
+		assertEquals(List.of(), partialFiles());
+	}
+
+	@Test
+	@Timeout(value = 1, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "there is no mkfifo")
+	void replace_ofAPipe_isRefused_andLeavesThePipe() throws Exception
+	{
+		Path pipe = directory.resolve("plain.decrypted");
+		assertEquals(0,
+			new ProcessBuilder("mkfifo", pipe.toString()).inheritIO().start().waitFor());
+
+		assertThrows(FileSystemException.class,
+			() -> DecryptedFiles.replace(pipe.toFile(), CONTENT));
+
+		assertTrue(Files.readAttributes(pipe, BasicFileAttributes.class).isOther());
 		assertEquals(List.of(), partialFiles());
 	}
 

@@ -41,11 +41,13 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import javax.crypto.Cipher;
@@ -56,6 +58,7 @@ import javax.crypto.spec.IvParameterSpec;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
@@ -279,6 +282,29 @@ class DecryptedFilesTest
 				directory.resolve("plain.enc").toFile()));
 
 		assertTrue(directoryAsTarget.isDirectory());
+		assertEquals(List.of(), partialFiles());
+	}
+
+	/** A pipe is refused before anything is decrypted: a move would put a file in its place */
+	@Test
+	@Timeout(value = 1, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "there is no mkfifo")
+	void write_toAPipe_isRefused_andLeavesThePipe() throws Exception
+	{
+		Path pipe = directory.resolve("plain.decrypted");
+		assertEquals(0,
+			new ProcessBuilder("mkfifo", pipe.toString()).inheritIO().start().waitFor());
+
+		FileSystemException refused = assertThrows(FileSystemException.class,
+			() -> DecryptedFiles.write(new ByteArrayInputStream(ciphertext()),
+				cipher(Cipher.DECRYPT_MODE), pipe.toFile(),
+				directory.resolve("plain.enc").toFile()));
+
+		assertEquals(
+			pipe + ": neither a file nor a directory, but something like a pipe or a"
+				+ " device, which the decrypted file would replace: give the name of a file",
+			refused.getMessage());
+		assertTrue(Files.readAttributes(pipe, BasicFileAttributes.class).isOther());
 		assertEquals(List.of(), partialFiles());
 	}
 
