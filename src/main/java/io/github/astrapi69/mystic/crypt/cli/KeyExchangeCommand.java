@@ -32,6 +32,7 @@ import java.util.concurrent.Callable;
 
 import javax.crypto.SecretKey;
 
+import io.github.astrapi69.mystic.crypt.io.OwnersFile;
 import io.github.astrapi69.mystic.crypt.key.KeyExchangeSupport;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -132,9 +133,9 @@ public class KeyExchangeCommand implements Runnable
 			try
 			{
 				KeyExchangeSupport.Party party = KeyExchangeSupport.newParty(algorithm);
-				Files.writeString(key.toPath(),
-					KeyExchangeSupport.privateKeyOf(party) + System.lineSeparator(),
-					StandardCharsets.UTF_8);
+				OwnersFile.write(key.toPath(),
+					(KeyExchangeSupport.privateKeyOf(party) + System.lineSeparator())
+						.getBytes(StandardCharsets.UTF_8));
 				System.out.println("algorithm: " + algorithm);
 				System.out.println("private key written to " + key.getPath()
 					+ " - this file is the secret half, hand out only the public one");

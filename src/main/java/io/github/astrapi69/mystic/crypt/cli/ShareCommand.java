@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 
+import io.github.astrapi69.mystic.crypt.io.OwnersFile;
 import io.github.astrapi69.mystic.crypt.secret.SecretShare;
 import io.github.astrapi69.mystic.crypt.secret.SecretSharing;
 import picocli.CommandLine;
@@ -127,7 +128,8 @@ public class ShareCommand implements Runnable
 				}
 				if (!CliSupport.isStandardOutput(out))
 				{
-					Files.writeString(out.toPath(), lines.toString(), StandardCharsets.UTF_8);
+					OwnersFile.write(out.toPath(),
+						lines.toString().getBytes(StandardCharsets.UTF_8));
 					CliSupport.report("wrote " + split.size() + " shares to " + out.getPath()
 						+ "; any " + threshold + " of them reconstruct the secret");
 				}
@@ -207,7 +209,7 @@ public class ShareCommand implements Runnable
 				byte[] secret = SecretSharing.combine(shares);
 				if (!CliSupport.isStandardOutput(out))
 				{
-					Files.write(out.toPath(), secret);
+					OwnersFile.write(out.toPath(), secret);
 					CliSupport.report("wrote the reconstructed secret to " + out.getPath());
 				}
 				else

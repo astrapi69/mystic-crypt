@@ -36,6 +36,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -204,6 +205,22 @@ class DecryptedFilesTest
 
 		assertEquals(PosixFilePermissions.fromString("rw-------"),
 			Files.getPosixFilePermissions(decrypted));
+	}
+
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
+	void write_toAReadOnlyTarget_isRefused_andLeavesItAsItWas() throws Exception
+	{
+		Path decrypted = Files.write(directory.resolve("plain.decrypted"), new byte[] { 1, 2, 3 });
+		Files.setPosixFilePermissions(decrypted, PosixFilePermissions.fromString("r--------"));
+
+		assertThrows(AccessDeniedException.class,
+			() -> DecryptedFiles.write(new ByteArrayInputStream(ciphertext()),
+				cipher(Cipher.DECRYPT_MODE), decrypted.toFile(),
+				directory.resolve("plain.enc").toFile()));
+
+		assertArrayEquals(new byte[] { 1, 2, 3 }, Files.readAllBytes(decrypted));
+		assertEquals(List.of(), partialFiles());
 	}
 
 	@Test
