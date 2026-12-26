@@ -29,6 +29,8 @@ import java.io.StringWriter;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemWriter;
 
@@ -91,7 +93,9 @@ public final class KeyFileWriter
 	}
 
 	/**
-	 * Renders a private key as PEM in the requested encoding.
+	 * Renders a private key as PEM in the requested encoding. A key without a traditional form
+	 * keeps PKCS#8, which its label says. An RSASSA-PSS key is one of them: PKCS#1 holds only the
+	 * RSA numbers, and the algorithm and its parameters stand in the PKCS#8 structure alone.
 	 *
 	 * @param privateKey
 	 *            the private key
@@ -103,9 +107,15 @@ public final class KeyFileWriter
 	 */
 	public static String toPem(final PrivateKey privateKey, final boolean pkcs1) throws IOException
 	{
-		return pkcs1
+		return pkcs1 && !isRsassaPss(privateKey)
 			? PrivateKeyExtensions.toPemFormat(privateKey)
 			: PrivateKeyExtensions.toPkcs8PemFormat(privateKey);
+	}
+
+	private static boolean isRsassaPss(final PrivateKey privateKey)
+	{
+		return PKCSObjectIdentifiers.id_RSASSA_PSS.equals(PrivateKeyInfo
+			.getInstance(privateKey.getEncoded()).getPrivateKeyAlgorithm().getAlgorithm());
 	}
 
 	/**
