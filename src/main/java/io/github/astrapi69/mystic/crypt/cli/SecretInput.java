@@ -26,69 +26,118 @@ package io.github.astrapi69.mystic.crypt.cli;
 
 import java.io.Console;
 import java.io.IOException;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+
+import picocli.CommandLine;
+import picocli.CommandLine.Model.CommandSpec;
 
 /**
  * Where a command gets a secret from (#214, rule in library-first.md): the first line of standard
- * input, or a prompt in a terminal that does not echo what is typed. An argument is visible to
- * every process on the machine and lands in shell history; the arguments that held a secret still
- * work through 13.x, with a warning on standard error, and go away in 14.0.
+ * input, or a prompt in a terminal that does not echo what is typed. No command takes a secret as
+ * an argument: an argument is visible to every process on the machine and lands in shell history.
+ * The options that did were removed in 14.0 (#455).
  *
- * @param argument
- *            the option that is going away, for example {@code --password}
  * @param stdinFlag
  *            the option that reads standard input, for example {@code --password-stdin}
  * @param what
  *            what the secret is, for example {@code password}
  */
-record SecretInput(String argument, String stdinFlag, String what) {
+record SecretInput(String stdinFlag, String what) {
 
 	/** The password of {@code hash} and {@code verify} */
-	static final SecretInput PASSWORD = new SecretInput("--password", "--password-stdin",
-		"password");
+	static final SecretInput PASSWORD = new SecretInput("--password-stdin", "password");
 
 	/** The passphrase of {@code encrypt} and {@code decrypt} */
-	static final SecretInput PASSPHRASE = new SecretInput("--passphrase", "--passphrase-stdin",
-		"passphrase");
+	static final SecretInput PASSPHRASE = new SecretInput("--passphrase-stdin", "passphrase");
 
 	/** The key store password of {@code keystore} */
-	static final SecretInput KEY_STORE_PASSWORD = new SecretInput("--password", "--password-stdin",
+	static final SecretInput KEY_STORE_PASSWORD = new SecretInput("--password-stdin",
 		"key store password");
 
 	/** The MAC key of {@code checksum --hmac} */
-	static final SecretInput MAC_KEY = new SecretInput("--key", "--key-stdin", "MAC key");
+	static final SecretInput MAC_KEY = new SecretInput("--key-stdin", "MAC key");
 
 	/** The secret of {@code share split} */
-	static final SecretInput SHARED_SECRET = new SecretInput("--secret", "--secret-stdin",
-		"secret");
+	static final SecretInput SHARED_SECRET = new SecretInput("--secret-stdin", "secret");
 
 	/**
-	 * The secret, from standard input, from the argument that is going away, or from a prompt in a
-	 * terminal, in this order
+	 * The spellings of the options that took a secret as an argument until 14.0, by the standard
+	 * input flag of the commands that had them
+	 */
+	private static final Map<String, List<String>> REMOVED_OPTIONS = Map.of(PASSWORD.stdinFlag(),
+		List.of("--password", "-p"), PASSPHRASE.stdinFlag(), List.of("--passphrase", "-p"),
+		MAC_KEY.stdinFlag(), List.of("--key"), SHARED_SECRET.stdinFlag(), List.of("--secret"));
+
+	/**
+	 * The answer to a parse error caused by an option that took a secret as an argument until 14.0.
+	 * picocli's own message quotes every argument it could not use, so it would write the secret of
+	 * a script made for 13.x into its log; this one names the option and nothing beside it
 	 *
-	 * @param value
-	 *            the argument's value, null when it was not given
+	 * @param exception
+	 *            what picocli could not parse
+	 * @return the message, empty when the parse error has another cause
+	 */
+	static Optional<String> refusalOfARemovedOption(final CommandLine.ParameterException exception)
+	{
+		if (!(exception instanceof CommandLine.UnmatchedArgumentException unmatched))
+		{
+			return Optional.empty();
+		}
+		CommandSpec command = exception.getCommandLine().getCommandSpec();
+		for (Map.Entry<String, List<String>> removed : REMOVED_OPTIONS.entrySet())
+		{
+			if (command.findOption(removed.getKey()) == null)
+			{
+				continue;
+			}
+			for (String option : removed.getValue())
+			{
+				if (unmatched.getUnmatched().stream()
+					.anyMatch(argument -> isSpellingOf(argument, option)))
+				{
+					return Optional.of("Unknown option: '" + option
+						+ "'. No command takes a secret as an argument, so what was given with it "
+						+ "is not shown: use " + removed.getKey()
+						+ ", or run in a terminal to be asked.");
+				}
+			}
+		}
+		return Optional.empty();
+	}
+
+	/** A short option also takes its value attached to it, as in {@code -pVALUE} */
+	private static boolean isSpellingOf(final String argument, final String option)
+	{
+		boolean isShortOption = !option.startsWith("--");
+		return isShortOption
+			? argument.startsWith(option)
+			: argument.equals(option) || argument.startsWith(option + "=");
+	}
+
+	/**
+	 * The secret, from standard input or from a prompt in a terminal
+	 *
 	 * @param fromStandardInput
 	 *            whether the standard input flag was given
 	 * @return the secret
 	 * @throws IllegalArgumentException
-	 *             when standard input is empty, or nothing was given and there is no terminal to
-	 *             ask in
+	 *             when standard input is empty, or the flag was not given and there is no terminal
+	 *             to ask in
 	 */
-	char[] resolve(final String value, final boolean fromStandardInput)
+	char[] resolve(final boolean fromStandardInput)
 	{
-		return resolve(value, fromStandardInput, terminal(), Console::readPassword);
+		return resolve(fromStandardInput, terminal(), Console::readPassword);
 	}
 
 	/**
-	 * The secret, from standard input, from the argument that is going away, or from a prompt in
-	 * the given terminal, in this order. The terminal is a type parameter so that a test can hand
-	 * in one of its own: the JVM that runs the tests has none
+	 * The secret, from standard input or from a prompt in the given terminal. The terminal is a
+	 * type parameter so that a test can hand in one of its own: the JVM that runs the tests has
+	 * none
 	 *
 	 * @param <T>
 	 *            the type of the terminal
-	 * @param value
-	 *            the argument's value, null when it was not given
 	 * @param fromStandardInput
 	 *            whether the standard input flag was given
 	 * @param terminal
@@ -97,20 +146,15 @@ record SecretInput(String argument, String stdinFlag, String what) {
 	 *            how the terminal is asked without echoing
 	 * @return the secret
 	 * @throws IllegalArgumentException
-	 *             when standard input is empty, or nothing was given and there is no terminal to
-	 *             ask in
+	 *             when standard input is empty, or the flag was not given and there is no terminal
+	 *             to ask in
 	 */
-	<T> char[] resolve(final String value, final boolean fromStandardInput, final T terminal,
+	<T> char[] resolve(final boolean fromStandardInput, final T terminal,
 		final HiddenPrompt<T> prompt)
 	{
 		if (fromStandardInput)
 		{
 			return firstLineOfStandardInput();
-		}
-		if (value != null && !value.isEmpty())
-		{
-			System.err.println(warning());
-			return value.toCharArray();
 		}
 		if (terminal == null)
 		{
@@ -123,24 +167,13 @@ record SecretInput(String argument, String stdinFlag, String what) {
 	/**
 	 * The secret as text, for the commands whose library call takes a string
 	 *
-	 * @param value
-	 *            the argument's value, null when it was not given
 	 * @param fromStandardInput
 	 *            whether the standard input flag was given
 	 * @return the secret
 	 */
-	String resolveText(final String value, final boolean fromStandardInput)
+	String resolveText(final boolean fromStandardInput)
 	{
-		return new String(resolve(value, fromStandardInput));
-	}
-
-	/** The line printed when the secret came as an argument */
-	String warning()
-	{
-		return CliSupport.warning(argument + " puts the " + what
-			+ " into the process arguments, where other processes and the shell history can read "
-			+ "it. Use " + stdinFlag + ", or leave both out to be asked in a terminal. " + argument
-			+ " goes away in 14.0.");
+		return new String(resolve(fromStandardInput));
 	}
 
 	private char[] firstLineOfStandardInput()

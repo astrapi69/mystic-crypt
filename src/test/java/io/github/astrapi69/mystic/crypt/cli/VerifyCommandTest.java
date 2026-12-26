@@ -45,7 +45,8 @@ class VerifyCommandTest extends AbstractCliTest
 
 	private String hash(String algorithm, String password)
 	{
-		assertEquals(0, run("hash", "--algorithm", algorithm, "--password", password),
+		assertEquals(0,
+			runWithStdin(password + "\n", "hash", "--algorithm", algorithm, "--password-stdin"),
 			"hashing with " + algorithm + " failed, stderr was: '" + err + "'");
 		return out.strip();
 	}
@@ -54,9 +55,9 @@ class VerifyCommandTest extends AbstractCliTest
 	@ValueSource(strings = { "argon2id", "pbkdf2", "bcrypt", "scrypt" })
 	void aCorrectPasswordVerifiesWithoutBeingToldTheAlgorithm(String algorithm)
 	{
-		String hash = hash(algorithm, "the-secret");
+		String hash = hash(algorithm, PASSWORD);
 
-		assertEquals(0, run("verify", "--hash", hash, "--password", "the-secret"),
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "verify", "--hash", hash, "--password-stdin"),
 			"stderr was: '" + err + "'");
 		assertTrue(out.contains("matches"), "stdout was: '" + out + "'");
 	}
@@ -65,9 +66,10 @@ class VerifyCommandTest extends AbstractCliTest
 	@ValueSource(strings = { "argon2id", "pbkdf2", "bcrypt", "scrypt" })
 	void aWrongPasswordDoesNotVerify(String algorithm)
 	{
-		String hash = hash(algorithm, "the-secret");
+		String hash = hash(algorithm, PASSWORD);
 
-		assertEquals(1, run("verify", "--hash", hash, "--password", "wrong"));
+		assertEquals(1,
+			runWithStdin(PASSWORD + "-wrong\n", "verify", "--hash", hash, "--password-stdin"));
 		assertTrue(out.contains("does not match"), "stdout was: '" + out + "'");
 	}
 
@@ -82,11 +84,12 @@ class VerifyCommandTest extends AbstractCliTest
 	void eachAlgorithmWritesItsOwnPrefixAndIsNamedBackOnVerifying(String algorithm, String prefix,
 		String reportedFormat)
 	{
-		String hash = hash(algorithm, "the-secret");
+		String hash = hash(algorithm, PASSWORD);
 		assertTrue(hash.startsWith(prefix),
 			algorithm + " must encode as " + prefix + ", but was: '" + hash + "'");
 
-		assertEquals(0, run("verify", "--hash", hash, "--password", "the-secret"));
+		assertEquals(0,
+			runWithStdin(PASSWORD + "\n", "verify", "--hash", hash, "--password-stdin"));
 		assertTrue(out.contains(reportedFormat),
 			"the answer must name the algorithm it detected, but was: '" + out + "'");
 	}
@@ -94,7 +97,8 @@ class VerifyCommandTest extends AbstractCliTest
 	@Test
 	void aHashOfNoKnownAlgorithmIsAnErrorNotAMismatch()
 	{
-		int exitCode = run("verify", "--hash", "not-a-hash-of-anything", "--password", "whatever");
+		int exitCode = runWithStdin("whatever\n", "verify", "--hash", "not-a-hash-of-anything",
+			"--password-stdin");
 
 		assertEquals(2, exitCode,
 			"an unreadable hash is not the negative answer, stderr was: '" + err + "'");
@@ -105,10 +109,10 @@ class VerifyCommandTest extends AbstractCliTest
 	@Test
 	void theAlgorithmOptionIsGoneSinceTheHashCarriesIt()
 	{
-		String hash = hash("pbkdf2", "the-secret");
+		String hash = hash("pbkdf2", PASSWORD);
 
-		assertNotEquals(0,
-			run("verify", "--algorithm", "pbkdf2", "--hash", hash, "--password", "the-secret"),
+		assertNotEquals(0, runWithStdin(PASSWORD + "\n", "verify", "--algorithm", "pbkdf2",
+			"--hash", hash, "--password-stdin"),
 			"--algorithm must no longer be accepted on verify");
 	}
 

@@ -70,7 +70,7 @@ public class SignOpenPgpCommand implements Callable<Integer>
 {
 
 	/** The passphrase of the secret key, never an argument */
-	private static final SecretInput KEY_PASSPHRASE = new SecretInput(null, "--passphrase-stdin",
+	private static final SecretInput KEY_PASSPHRASE = new SecretInput("--passphrase-stdin",
 		"key passphrase");
 
 	/**
@@ -136,8 +136,7 @@ public class SignOpenPgpCommand implements Callable<Integer>
 		{
 			requireOneFileForASignature();
 			requireFiles();
-			char[] passphrase = copies
-				.hold(KEY_PASSPHRASE.resolve(null, passphraseFromStandardInput));
+			char[] passphrase = copies.hold(KEY_PASSPHRASE.resolve(passphraseFromStandardInput));
 			for (File file : in)
 			{
 				Path target = signatureOf(file);

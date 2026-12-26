@@ -63,18 +63,18 @@ class KeystoreExportCertCommandTest extends AbstractCliTest
 	void exportsTheCertificateOfAnAliasAsPem(String type, @TempDir File tempDir) throws Exception
 	{
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(), "--type",
-			type, "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--type", type, "--password-stdin"));
 		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--type", type,
-				"--password", "secret", "--alias", "export-me", "--dname", "CN=export-test",
-				"--algorithm", "EC"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--type", type, "--password-stdin", "--alias",
+				"export-me", "--dname", "CN=export-test", "--algorithm", "EC"));
 
 		File exported = new File(tempDir, "exported.pem");
 		assertEquals(0,
-			run("keystore", "export-cert", "--file", storeFile.getAbsolutePath(), "--type", type,
-				"--password", "secret", "--alias", "export-me", "--out",
-				exported.getAbsolutePath()));
+			runWithStdin(PASSWORD + "\n", "keystore", "export-cert", "--file",
+				storeFile.getAbsolutePath(), "--type", type, "--password-stdin", "--alias",
+				"export-me", "--out", exported.getAbsolutePath()));
 		assertTrue(out.contains("exported 'export-me' to " + exported.getAbsolutePath()),
 			"stdout must confirm alias and target file, but was: '" + out + "'");
 
@@ -99,16 +99,18 @@ class KeystoreExportCertCommandTest extends AbstractCliTest
 			run("cert", "--subject", "CN=round-trip", "--algorithm", "EC", "--signature-algorithm",
 				"SHA256withECDSA", "--out", certificateFile.getAbsolutePath()));
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 		assertEquals(0,
-			run("keystore", "import-cert", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "round-trip", "--certificate",
-				certificateFile.getAbsolutePath()));
+			runWithStdin(PASSWORD + "\n", "keystore", "import-cert", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "round-trip",
+				"--certificate", certificateFile.getAbsolutePath()));
 
 		File exported = new File(tempDir, "exported.pem");
-		assertEquals(0, run("keystore", "export-cert", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret", "--alias", "round-trip", "--out", exported.getAbsolutePath()));
+		assertEquals(0,
+			runWithStdin(PASSWORD + "\n", "keystore", "export-cert", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "round-trip", "--out",
+				exported.getAbsolutePath()));
 
 		CertificateFactory certificateFactory = CertificateFactory.getInstance("X.509");
 		X509Certificate original;
@@ -129,11 +131,13 @@ class KeystoreExportCertCommandTest extends AbstractCliTest
 	void anUnknownAliasFails(@TempDir File tempDir)
 	{
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 		File exported = new File(tempDir, "exported.pem");
-		assertNotEquals(0, run("keystore", "export-cert", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret", "--alias", "no-such", "--out", exported.getAbsolutePath()));
+		assertNotEquals(0,
+			runWithStdin(PASSWORD + "\n", "keystore", "export-cert", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "no-such", "--out",
+				exported.getAbsolutePath()));
 		assertTrue(err.contains("holds no X.509 certificate"),
 			"the error must say the alias has no certificate, but was: '" + err + "'");
 	}
@@ -144,18 +148,19 @@ class KeystoreExportCertCommandTest extends AbstractCliTest
 		// a JCEKS store with a secret-key entry: a key entry that carries no certificate at all
 		File storeFile = new File(tempDir, "secret-key.jceks");
 		KeyStore keyStore = KeyStore.getInstance("JCEKS");
-		keyStore.load(null, "secret".toCharArray());
+		keyStore.load(null, PASSWORD.toCharArray());
 		keyStore.setKeyEntry("aes-key", KeyGenerator.getInstance("AES").generateKey(),
-			"secret".toCharArray(), null);
+			PASSWORD.toCharArray(), null);
 		try (OutputStream outputStream = Files.newOutputStream(storeFile.toPath()))
 		{
-			keyStore.store(outputStream, "secret".toCharArray());
+			keyStore.store(outputStream, PASSWORD.toCharArray());
 		}
 
 		File exported = new File(tempDir, "exported.pem");
 		assertNotEquals(0,
-			run("keystore", "export-cert", "--file", storeFile.getAbsolutePath(), "--type", "JCEKS",
-				"--password", "secret", "--alias", "aes-key", "--out", exported.getAbsolutePath()));
+			runWithStdin(PASSWORD + "\n", "keystore", "export-cert", "--file",
+				storeFile.getAbsolutePath(), "--type", "JCEKS", "--password-stdin", "--alias",
+				"aes-key", "--out", exported.getAbsolutePath()));
 		assertTrue(err.contains("holds no X.509 certificate"),
 			"the error must say the alias has no certificate, but was: '" + err + "'");
 	}

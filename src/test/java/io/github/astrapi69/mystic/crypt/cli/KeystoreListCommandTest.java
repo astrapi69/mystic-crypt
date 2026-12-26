@@ -64,10 +64,10 @@ class KeystoreListCommandTest extends AbstractCliTest
 	void anEmptyStoreListsZeroEntries(String type, @TempDir File tempDir)
 	{
 		File storeFile = new File(tempDir, "empty.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(), "--type",
-			type, "--password", "secret"));
-		assertEquals(0, run("keystore", "list", "--file", storeFile.getAbsolutePath(), "--type",
-			type, "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--type", type, "--password-stdin"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "list", "--file",
+			storeFile.getAbsolutePath(), "--type", type, "--password-stdin"));
 		assertTrue(out.contains("0 entries"), "an empty store must list '0 entries'");
 	}
 
@@ -75,25 +75,25 @@ class KeystoreListCommandTest extends AbstractCliTest
 	void aPrivateKeyEntryShowsItsCertificateDetails(@TempDir File tempDir) throws Exception
 	{
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "listed-key", "--dname", "CN=listed-subject", "--algorithm",
-				"EC"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "listed-key", "--dname",
+				"CN=listed-subject", "--algorithm", "EC"));
 
 		// the fingerprint the listing must show: SHA-256 over the stored certificate
 		KeyStore keyStore = KeyStore.getInstance("PKCS12");
 		try (InputStream inputStream = Files.newInputStream(storeFile.toPath()))
 		{
-			keyStore.load(inputStream, "secret".toCharArray());
+			keyStore.load(inputStream, PASSWORD.toCharArray());
 		}
 		X509Certificate certificate = (X509Certificate)keyStore.getCertificate("listed-key");
 		String expectedFingerprint = HexFormat.of()
 			.formatHex(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded()));
 
-		assertEquals(0,
-			run("keystore", "list", "--file", storeFile.getAbsolutePath(), "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "list", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 		assertTrue(out.contains("listed-key"), "the listing must show the alias");
 		assertTrue(out.contains("private key"), "the entry kind must be 'private key'");
 		assertTrue(out.contains("CN=listed-subject"), "the listing must show the subject");
@@ -116,15 +116,15 @@ class KeystoreListCommandTest extends AbstractCliTest
 				certificateFile.getAbsolutePath()));
 
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 		assertEquals(0,
-			run("keystore", "import-cert", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "trusted", "--certificate",
-				certificateFile.getAbsolutePath()));
+			runWithStdin(PASSWORD + "\n", "keystore", "import-cert", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "trusted",
+				"--certificate", certificateFile.getAbsolutePath()));
 
-		assertEquals(0,
-			run("keystore", "list", "--file", storeFile.getAbsolutePath(), "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "list", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 		assertTrue(out.contains("trusted\tcertificate"),
 			"a certificate-only entry must be shown with the kind 'certificate', but was: '" + out
 				+ "'");
@@ -141,16 +141,16 @@ class KeystoreListCommandTest extends AbstractCliTest
 	{
 		File storeFile = new File(tempDir, "secret-key.jceks");
 		KeyStore keyStore = KeyStore.getInstance("JCEKS");
-		keyStore.load(null, "secret".toCharArray());
+		keyStore.load(null, PASSWORD.toCharArray());
 		keyStore.setKeyEntry("aes-key", KeyGenerator.getInstance("AES").generateKey(),
-			"secret".toCharArray(), null);
+			PASSWORD.toCharArray(), null);
 		try (OutputStream outputStream = Files.newOutputStream(storeFile.toPath()))
 		{
-			keyStore.store(outputStream, "secret".toCharArray());
+			keyStore.store(outputStream, PASSWORD.toCharArray());
 		}
 
-		assertEquals(0, run("keystore", "list", "--file", storeFile.getAbsolutePath(), "--type",
-			"JCEKS", "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "list", "--file",
+			storeFile.getAbsolutePath(), "--type", "JCEKS", "--password-stdin"));
 		assertTrue(out.contains("aes-key\tsecret key\t\t\t\t"),
 			"a symmetric key must be listed as 'secret key' with empty certificate columns, "
 				+ "but was: '" + out + "'");
@@ -162,18 +162,18 @@ class KeystoreListCommandTest extends AbstractCliTest
 	void aWrongPasswordFails(@TempDir File tempDir)
 	{
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret"));
-		assertNotEquals(0,
-			run("keystore", "list", "--file", storeFile.getAbsolutePath(), "--password", "wrong"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
+		assertNotEquals(0, runWithStdin(PASSWORD + "-wrong\n", "keystore", "list", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 	}
 
 	@Test
 	void aMissingStoreFileFails(@TempDir File tempDir)
 	{
 		File storeFile = new File(tempDir, "no-such.ks");
-		assertNotEquals(0,
-			run("keystore", "list", "--file", storeFile.getAbsolutePath(), "--password", "secret"));
+		assertNotEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "list", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 	}
 
 	@Test
@@ -181,13 +181,15 @@ class KeystoreListCommandTest extends AbstractCliTest
 	{
 		String held = "a" + (char)0x1B + "\nb";
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret"));
-		assertEquals(0, run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret", "--alias", held, "--dname", "CN=" + held, "--algorithm", "EC"));
-
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 		assertEquals(0,
-			run("keystore", "list", "--file", storeFile.getAbsolutePath(), "--password", "secret"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", held, "--dname",
+				"CN=" + held, "--algorithm", "EC"));
+
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "list", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 
 		assertTrue(out.contains("a??b\tprivate key"), "the alias on the line of its entry: " + out);
 		assertTrue(out.contains("CN=a??b"), "the subject on the line of its entry: " + out);

@@ -164,13 +164,7 @@ public class KeystoreCommand implements Runnable
 			description = "The key store type: PKCS12, JKS or JCEKS (default: PKCS12).")
 		KeystoreType type;
 
-		@Option(names = { "-p", "--password" }, arity = "0..1", fallbackValue = "", //
-			description = "The key store password; asked for in a terminal when the value is left "
-				+ "out."
-				+ " Deprecated, it puts the secret into the process arguments and goes away in 14.0: use --password-stdin, or leave the value and --password-stdin out to be asked in a terminal.")
-		String password;
-
-		@Option(names = "--password-stdin", description = "Read the key store password from the first line of standard input.")
+		@Option(names = "--password-stdin", description = "Read the key store password from the first line of standard input; without it the password is asked for in a terminal.")
 		boolean passwordStdin;
 
 		/**
@@ -199,9 +193,9 @@ public class KeystoreCommand implements Runnable
 		}
 
 		/**
-		 * The resolved store password, from {@code --password} or standard input. Resolved only
-		 * once: several subcommands use the password both for opening and for storing, and standard
-		 * input yields the password only on the first read.
+		 * The resolved store password, from standard input or a terminal. Resolved only once:
+		 * several subcommands use the password both for opening and for storing, and standard input
+		 * yields the password only on the first read.
 		 *
 		 * @return the store password
 		 */
@@ -209,8 +203,7 @@ public class KeystoreCommand implements Runnable
 		{
 			if (resolvedPassword == null)
 			{
-				resolvedPassword = SecretInput.KEY_STORE_PASSWORD.resolveText(password,
-					passwordStdin);
+				resolvedPassword = SecretInput.KEY_STORE_PASSWORD.resolveText(passwordStdin);
 			}
 			return resolvedPassword;
 		}

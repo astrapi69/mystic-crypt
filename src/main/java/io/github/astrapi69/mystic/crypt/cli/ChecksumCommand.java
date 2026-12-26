@@ -86,11 +86,7 @@ public class ChecksumCommand implements Callable<Integer>
 		+ "answers whether the file was changed by someone who does not hold the key.")
 	boolean hmac;
 
-	@Option(names = "--key", description = "The MAC key."
-		+ " Deprecated, it puts the secret into the process arguments and goes away in 14.0: use --key-stdin, or leave both out to be asked in a terminal.")
-	String key;
-
-	@Option(names = "--key-stdin", description = "Read the MAC key from the first line of standard input.")
+	@Option(names = "--key-stdin", description = "Read the MAC key from the first line of standard input; without it the key is asked for in a terminal.")
 	boolean keyStdin;
 
 	@Parameters(index = "0", paramLabel = "FILE", description = "The file to checksum.")
@@ -179,7 +175,7 @@ public class ChecksumCommand implements Callable<Integer>
 
 	private Mac newMac(final String macAlgorithm)
 	{
-		String macKey = SecretInput.MAC_KEY.resolveText(key, keyStdin);
+		String macKey = SecretInput.MAC_KEY.resolveText(keyStdin);
 		try
 		{
 			Mac mac = Mac.getInstance(macAlgorithm);

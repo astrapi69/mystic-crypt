@@ -53,17 +53,13 @@ public class HashCommand implements Callable<Integer>
 			"--algorithm" }, defaultValue = "argon2id", description = "Hashing algorithm: ${COMPLETION-CANDIDATES} (default: argon2id).")
 	PasswordAlgorithm algorithm;
 
-	@Option(names = "--password", description = "The password to hash."
-		+ " Deprecated, it puts the secret into the process arguments and goes away in 14.0: use --password-stdin, or leave both out to be asked in a terminal.")
-	String password;
-
-	@Option(names = "--password-stdin", description = "Read the password from the first line of standard input.")
+	@Option(names = "--password-stdin", description = "Read the password from the first line of standard input; without it the password is asked for in a terminal.")
 	boolean passwordStdin;
 
 	@Override
 	public Integer call()
 	{
-		String plainPassword = SecretInput.PASSWORD.resolveText(password, passwordStdin);
+		String plainPassword = SecretInput.PASSWORD.resolveText(passwordStdin);
 		PasswordEncryptor passwordEncryptor = PasswordEncryptor.getInstance();
 		String encodedHash = switch (algorithm)
 		{

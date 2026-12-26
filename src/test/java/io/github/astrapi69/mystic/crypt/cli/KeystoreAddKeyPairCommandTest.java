@@ -66,8 +66,8 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	private File createStore(File tempDir, String type)
 	{
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(), "--type",
-			type, "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--type", type, "--password-stdin"));
 		return storeFile;
 	}
 
@@ -76,7 +76,7 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 		KeyStore keyStore = KeyStore.getInstance(type);
 		try (InputStream inputStream = Files.newInputStream(storeFile.toPath()))
 		{
-			keyStore.load(inputStream, "secret".toCharArray());
+			keyStore.load(inputStream, PASSWORD.toCharArray());
 		}
 		return keyStore;
 	}
@@ -105,16 +105,15 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 		throws Exception
 	{
 		File storeFile = createStore(tempDir, testCase.type());
-		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--type",
-				testCase.type(), "--password", "secret", "--alias", "my-key", "--dname",
-				"CN=add-keypair-test", "--algorithm", testCase.algorithm()));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+			storeFile.getAbsolutePath(), "--type", testCase.type(), "--password-stdin", "--alias",
+			"my-key", "--dname", "CN=add-keypair-test", "--algorithm", testCase.algorithm()));
 		assertTrue(out.contains("added 'my-key'"),
 			"stdout must confirm the new alias, but was: '" + out + "'");
 
 		KeyStore keyStore = load(storeFile, testCase.type());
 		assertTrue(keyStore.isKeyEntry("my-key"), "the alias must hold a private key entry");
-		Key key = keyStore.getKey("my-key", "secret".toCharArray());
+		Key key = keyStore.getKey("my-key", PASSWORD.toCharArray());
 		assertNotNull(key, "the private key must be readable with the store password");
 		X509Certificate certificate = (X509Certificate)keyStore.getCertificate("my-key");
 		assertTrue(certificate.getSubjectX500Principal().getName().contains("add-keypair-test"),
@@ -128,11 +127,11 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
 		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "sized", "--dname", "CN=sized", "--algorithm", "RSA",
-				"--key-size", "3072"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "sized", "--dname",
+				"CN=sized", "--algorithm", "RSA", "--key-size", "3072"));
 
-		Key key = load(storeFile, "PKCS12").getKey("sized", "secret".toCharArray());
+		Key key = load(storeFile, "PKCS12").getKey("sized", PASSWORD.toCharArray());
 		assertEquals(3072, ((RSAKey)key).getModulus().bitLength(),
 			"the generated RSA key must have the requested size");
 	}
@@ -142,9 +141,9 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
 		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "short-lived", "--dname", "CN=short-lived", "--algorithm",
-				"EC", "--days-valid", "10"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "short-lived",
+				"--dname", "CN=short-lived", "--algorithm", "EC", "--days-valid", "10"));
 
 		X509Certificate certificate = (X509Certificate)load(storeFile, "PKCS12")
 			.getCertificate("short-lived");
@@ -168,8 +167,9 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 		File storeFile = createStore(tempDir, "PKCS12");
 		long before = System.currentTimeMillis();
 		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "serial", "--dname", "CN=serial", "--algorithm", "EC"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "serial", "--dname",
+				"CN=serial", "--algorithm", "EC"));
 		long after = System.currentTimeMillis();
 
 		BigInteger serialNumber = ((X509Certificate)load(storeFile, "PKCS12")
@@ -191,7 +191,7 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 		// the password is used twice (opening and storing) but standard input yields it only
 		// once - this breaks if the resolved password is not cached
 		assertEquals(0,
-			runWithStdin("secret\n", "keystore", "add-keypair", "--file",
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
 				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "stdin-key", "--dname",
 				"CN=stdin", "--algorithm", "EC"));
 		assertTrue(load(storeFile, "PKCS12").isKeyEntry("stdin-key"));
@@ -207,8 +207,9 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
 		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "pss", "--dname", "CN=pss", "--algorithm", "RSASSA-PSS"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "pss", "--dname",
+				"CN=pss", "--algorithm", "RSASSA-PSS"));
 
 		X509Certificate certificate = (X509Certificate)load(storeFile, "PKCS12")
 			.getCertificate("pss");
@@ -223,8 +224,8 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	void dnameAndAlgorithmHaveDefaults(@TempDir File tempDir) throws Exception
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
-		assertEquals(0, run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret", "--alias", "defaults"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin", "--alias", "defaults"));
 		assertTrue(out.contains("added 'defaults' (RSA)"),
 			"the default key algorithm must be RSA, but the output was: '" + out + "'");
 
@@ -243,16 +244,18 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
 		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "precious", "--dname", "CN=precious", "--algorithm", "EC"));
-		Key original = load(storeFile, "PKCS12").getKey("precious", "secret".toCharArray());
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "precious", "--dname",
+				"CN=precious", "--algorithm", "EC"));
+		Key original = load(storeFile, "PKCS12").getKey("precious", PASSWORD.toCharArray());
 
 		assertNotEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "precious", "--dname", "CN=precious", "--algorithm", "EC"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "precious", "--dname",
+				"CN=precious", "--algorithm", "EC"));
 		assertTrue(err.contains("already exists"),
 			"the error must say the alias already exists, but was: '" + err + "'");
-		Key untouched = load(storeFile, "PKCS12").getKey("precious", "secret".toCharArray());
+		Key untouched = load(storeFile, "PKCS12").getKey("precious", PASSWORD.toCharArray());
 		assertEquals(original, untouched, "the stored private key must stay untouched");
 	}
 
@@ -264,9 +267,9 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
 		assertNotEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "ec", "--dname", "CN=ec", "--algorithm", "EC", "--key-size",
-				"256"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "ec", "--dname",
+				"CN=ec", "--algorithm", "EC", "--key-size", "256"));
 		assertTrue(err.contains("--key-size only applies"),
 			"the error must say --key-size does not apply, but was: '" + err + "'");
 	}
@@ -281,8 +284,9 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
 		assertNotEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "nope", "--dname", "CN=nope", "--algorithm", algorithm));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "nope", "--dname",
+				"CN=nope", "--algorithm", algorithm));
 		assertTrue(err.contains("cannot sign a certificate"),
 			"the error must say why '" + algorithm + "' is rejected, but was: '" + err + "'");
 	}
@@ -292,8 +296,9 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
 		assertNotEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "nope", "--dname", "CN=nope", "--algorithm", "NOPE"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "nope", "--dname",
+				"CN=nope", "--algorithm", "NOPE"));
 		assertTrue(err.contains("unknown key algorithm"),
 			"the error must name the unknown algorithm, but was: '" + err + "'");
 	}
@@ -302,8 +307,10 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	void aWrongStorePasswordFails(@TempDir File tempDir)
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
-		assertNotEquals(0, run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(),
-			"--password", "wrong", "--alias", "my-key", "--dname", "CN=x", "--algorithm", "EC"));
+		assertNotEquals(0,
+			runWithStdin(PASSWORD + "-wrong\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "my-key", "--dname",
+				"CN=x", "--algorithm", "EC"));
 	}
 
 	@Test
@@ -311,7 +318,9 @@ class KeystoreAddKeyPairCommandTest extends AbstractCliTest
 	{
 		File storeFile = createStore(tempDir, "PKCS12");
 		// --alias is missing
-		assertNotEquals(0, run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret", "--dname", "CN=x", "--algorithm", "EC"));
+		assertNotEquals(0,
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--dname", "CN=x", "--algorithm",
+				"EC"));
 	}
 }

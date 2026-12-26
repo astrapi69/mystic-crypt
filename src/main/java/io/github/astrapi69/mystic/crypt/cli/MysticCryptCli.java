@@ -134,7 +134,9 @@ public class MysticCryptCli implements Runnable
 	/**
 	 * Answers an argument the command line cannot use as picocli does, with the argument shown as
 	 * it is written: the reason on one line ({@link CliSupport#printable(String)}), then picocli's
-	 * suggestions of a real subcommand or option close to it, or the usage help when there are none
+	 * suggestions of a real subcommand or option close to it, or the usage help when there are
+	 * none. For an option that took a secret as an argument until 14.0 the reason names the option
+	 * only, never what was given with it (#455)
 	 *
 	 * @param exception
 	 *            what picocli could not parse
@@ -148,8 +150,9 @@ public class MysticCryptCli implements Runnable
 	{
 		CommandLine commandLine = exception.getCommandLine();
 		PrintWriter err = commandLine.getErr();
-		err.println(
-			commandLine.getColorScheme().errorText(CliSupport.printable(exception.getMessage())));
+		String reason = SecretInput.refusalOfARemovedOption(exception)
+			.orElseGet(() -> CliSupport.printable(exception.getMessage()));
+		err.println(commandLine.getColorScheme().errorText(reason));
 		StringWriter suggestions = new StringWriter();
 		if (CommandLine.UnmatchedArgumentException.printSuggestions(exception,
 			new PrintWriter(suggestions, true)))

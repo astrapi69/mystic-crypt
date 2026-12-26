@@ -67,8 +67,8 @@ class KeystoreImportCertCommandTest extends AbstractCliTest
 	private File newStore(File tempDir, String type)
 	{
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(), "--type",
-			type, "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--type", type, "--password-stdin"));
 		return storeFile;
 	}
 
@@ -80,16 +80,16 @@ class KeystoreImportCertCommandTest extends AbstractCliTest
 		File certificateFile = newCertificatePem(tempDir);
 		File storeFile = newStore(tempDir, type);
 		assertEquals(0,
-			run("keystore", "import-cert", "--file", storeFile.getAbsolutePath(), "--type", type,
-				"--password", "secret", "--alias", "trusted", "--certificate",
-				certificateFile.getAbsolutePath()));
+			runWithStdin(PASSWORD + "\n", "keystore", "import-cert", "--file",
+				storeFile.getAbsolutePath(), "--type", type, "--password-stdin", "--alias",
+				"trusted", "--certificate", certificateFile.getAbsolutePath()));
 		assertTrue(out.contains("imported the certificate as 'trusted'"),
 			"stdout must confirm the import, but was: '" + out + "'");
 
 		KeyStore keyStore = KeyStore.getInstance(type);
 		try (InputStream inputStream = Files.newInputStream(storeFile.toPath()))
 		{
-			keyStore.load(inputStream, "secret".toCharArray());
+			keyStore.load(inputStream, PASSWORD.toCharArray());
 		}
 		assertTrue(keyStore.isCertificateEntry("trusted"),
 			"the alias must hold a certificate entry");
@@ -114,14 +114,14 @@ class KeystoreImportCertCommandTest extends AbstractCliTest
 
 		File storeFile = newStore(tempDir, "PKCS12");
 		assertEquals(0,
-			run("keystore", "import-cert", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "trusted-der", "--certificate",
-				certificateDer.getAbsolutePath()));
+			runWithStdin(PASSWORD + "\n", "keystore", "import-cert", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "trusted-der",
+				"--certificate", certificateDer.getAbsolutePath()));
 
 		KeyStore keyStore = KeyStore.getInstance("PKCS12");
 		try (InputStream inputStream = Files.newInputStream(storeFile.toPath()))
 		{
-			keyStore.load(inputStream, "secret".toCharArray());
+			keyStore.load(inputStream, PASSWORD.toCharArray());
 		}
 		assertTrue(keyStore.isCertificateEntry("trusted-der"));
 	}
@@ -135,14 +135,14 @@ class KeystoreImportCertCommandTest extends AbstractCliTest
 		File certificateFile = newCertificatePem(tempDir);
 		File storeFile = newStore(tempDir, "PKCS12");
 		assertEquals(0,
-			run("keystore", "import-cert", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "trusted", "--certificate",
-				certificateFile.getAbsolutePath()));
+			runWithStdin(PASSWORD + "\n", "keystore", "import-cert", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "trusted",
+				"--certificate", certificateFile.getAbsolutePath()));
 
 		assertNotEquals(0,
-			run("keystore", "import-cert", "--file", storeFile.getAbsolutePath(), "--password",
-				"secret", "--alias", "trusted", "--certificate",
-				certificateFile.getAbsolutePath()));
+			runWithStdin(PASSWORD + "\n", "keystore", "import-cert", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "trusted",
+				"--certificate", certificateFile.getAbsolutePath()));
 		assertTrue(err.contains("already exists"),
 			"the error must say the alias already exists, but was: '" + err + "'");
 	}
@@ -153,8 +153,10 @@ class KeystoreImportCertCommandTest extends AbstractCliTest
 		File garbage = new File(tempDir, "garbage.pem");
 		Files.writeString(garbage.toPath(), "this is not a certificate");
 		File storeFile = newStore(tempDir, "PKCS12");
-		assertNotEquals(0, run("keystore", "import-cert", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret", "--alias", "nope", "--certificate", garbage.getAbsolutePath()));
+		assertNotEquals(0,
+			runWithStdin(PASSWORD + "\n", "keystore", "import-cert", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "nope", "--certificate",
+				garbage.getAbsolutePath()));
 	}
 
 	@Test
@@ -162,7 +164,9 @@ class KeystoreImportCertCommandTest extends AbstractCliTest
 	{
 		File storeFile = newStore(tempDir, "PKCS12");
 		File missing = new File(tempDir, "no-such.pem");
-		assertNotEquals(0, run("keystore", "import-cert", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret", "--alias", "nope", "--certificate", missing.getAbsolutePath()));
+		assertNotEquals(0,
+			runWithStdin(PASSWORD + "\n", "keystore", "import-cert", "--file",
+				storeFile.getAbsolutePath(), "--password-stdin", "--alias", "nope", "--certificate",
+				missing.getAbsolutePath()));
 	}
 }
