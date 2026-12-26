@@ -236,6 +236,23 @@ class OwnersFileTest
 		assertEquals(1, entries());
 	}
 
+	/** The name of the running program is a file of the kernel, which lets nobody set its mode */
+	@Test
+	@EnabledOnOs(value = OS.LINUX, disabledReason = "/proc is of Linux")
+	void write_ofAFileWhosePermissionsCannotBeSet_isRefused_andLeavesItAsItWas() throws Exception
+	{
+		Path file = Path.of("/proc/self/comm");
+		byte[] before = Files.readAllBytes(file);
+
+		FileSystemException refused = assertThrows(FileSystemException.class,
+			() -> OwnersFile.write(file, CONTENT));
+
+		assertEquals(file.toString(), refused.getFile());
+		assertTrue(refused.getReason().startsWith("nothing was written"), refused.getReason());
+		assertInstanceOf(FileSystemException.class, refused.getCause());
+		assertArrayEquals(before, Files.readAllBytes(file));
+	}
+
 	@Test
 	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
 	void update_ofAReadOnlyFile_replacesIt_andKeepsItReadOnly() throws Exception
