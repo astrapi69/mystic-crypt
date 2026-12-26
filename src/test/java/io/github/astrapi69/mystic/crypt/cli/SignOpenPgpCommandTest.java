@@ -213,6 +213,22 @@ class SignOpenPgpCommandTest extends AbstractCliTest
 	}
 
 	@Test
+	void aGnuPgHomeWithADamagedKeybox_exitsWithTwo_andNamesTheFile() throws Exception
+	{
+		Path keybox = Files.createDirectory(directory.resolve("damaged-home"))
+			.resolve("pubring.kbx");
+		Files.write(keybox, new byte[2]);
+		String plugin = plugin();
+
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "sign-openpgp", "--in", plugin,
+			"--gnupg-home", keybox.getParent().toString(), "--key", subkey, "--passphrase-stdin");
+
+		assertEquals(2, exitCode, out);
+		assertTrue(err.contains(keybox + " cannot be read as a keybox: "), err);
+		assertFalse(Files.exists(Path.of(plugin + ".asc")));
+	}
+
+	@Test
 	void bothKeySources_exitWithTwo_andNothingIsSigned() throws Exception
 	{
 		String plugin = plugin();
