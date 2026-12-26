@@ -177,7 +177,7 @@ public final class OwnersFile
 		final boolean keepsPermissions) throws IOException
 	{
 		Path partial = partialBeside(target);
-		OutputStream contentOut = createBeside(target, partial);
+		OutputStream contentOut = createBeside(target, partial, true);
 		try
 		{
 			try (contentOut)
@@ -282,13 +282,30 @@ public final class OwnersFile
 		}
 	}
 
-	/** Names the target in the message of a refusal, since nobody chose the name of the new file */
-	private static OutputStream createBeside(final Path target, final Path partial)
-		throws IOException
+	/**
+	 * Creates the new file beside the target. A refusal names the target in its message, since
+	 * nobody chose the name of the new file
+	 *
+	 * @param target
+	 *            the target
+	 * @param partial
+	 *            the new file
+	 * @param forItsOwnerAlone
+	 *            whether the new file is created the way {@link #createNew} does it, or with the
+	 *            permissions every new file gets
+	 * @return the stream that writes the content of the new file, to be closed by the caller
+	 * @throws FileSystemException
+	 *             if the new file cannot be created
+	 */
+	static OutputStream createBeside(final Path target, final Path partial,
+		final boolean forItsOwnerAlone) throws IOException
 	{
 		try
 		{
-			return createNew(partial);
+			return forItsOwnerAlone
+				? createNew(partial)
+				: Files.newOutputStream(partial, StandardOpenOption.CREATE_NEW,
+					StandardOpenOption.WRITE);
 		}
 		catch (FileSystemException refused)
 		{
@@ -394,9 +411,15 @@ public final class OwnersFile
 		return Channels.newOutputStream(Files.newByteChannel(file, options, attributesOf(file)));
 	}
 
+	/** Whether the file system of the file has POSIX permissions, which Windows has not */
+	static boolean knowsPosixPermissions(final Path file)
+	{
+		return file.getFileSystem().supportedFileAttributeViews().contains("posix");
+	}
+
 	private static FileAttribute<?>[] attributesOf(final Path file)
 	{
-		return file.getFileSystem().supportedFileAttributeViews().contains("posix")
+		return knowsPosixPermissions(file)
 			? new FileAttribute<?>[] {
 					PosixFilePermissions.asFileAttribute(READ_AND_WRITTEN_BY_ITS_OWNER) }
 			: new FileAttribute<?>[0];

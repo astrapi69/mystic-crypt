@@ -27,9 +27,7 @@ package io.github.astrapi69.mystic.crypt.file;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidAlgorithmParameterException;
@@ -51,6 +49,7 @@ import io.github.astrapi69.file.delete.DeleteFileExtensions;
 import io.github.astrapi69.mystic.crypt.core.AbstractFileEncryptor;
 import io.github.astrapi69.mystic.crypt.decorator.CryptObjectDecoratorExtensions;
 import io.github.astrapi69.mystic.crypt.io.CryptoCipherInputStream;
+import io.github.astrapi69.mystic.crypt.io.EncryptedFiles;
 import io.github.astrapi69.mystic.crypt.io.SourceFiles;
 
 /**
@@ -58,7 +57,8 @@ import io.github.astrapi69.mystic.crypt.io.SourceFiles;
  * <p>
  * A file is never encrypted into itself: where the target is the file to encrypt, as the default
  * target of a file that already ends with the extension of the encrypted file is, it is refused
- * with an {@link IllegalArgumentException} and stays as it is.
+ * with an {@link IllegalArgumentException} and stays as it is. How the encrypted file is written,
+ * and what happens to one that is there, says {@link EncryptedFiles#write}.
  */
 public class PBEFileEncryptor extends AbstractFileEncryptor
 {
@@ -248,12 +248,10 @@ public class PBEFileEncryptor extends AbstractFileEncryptor
 		{
 			source = new FileInputStream(toEncrypt);
 		}
-		try (
-			CryptoCipherInputStream cis = new CryptoCipherInputStream(source,
-				getModel().getCipher());
-			OutputStream out = new FileOutputStream(target))
+		try (CryptoCipherInputStream ciphertext = new CryptoCipherInputStream(source,
+			getModel().getCipher()))
 		{
-			cis.transferTo(out);
+			EncryptedFiles.write(target, ciphertext::transferTo);
 		}
 		if (this.deleteFileAfterEncryption)
 		{

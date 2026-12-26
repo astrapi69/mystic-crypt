@@ -85,8 +85,9 @@ prove the absence of weak tests.
 Each row names the commit it was measured on: a release tag where the repo has one for the
 current state, a development head where the next release is not cut yet. The crypt-api and
 crypt-data rows were measured 2026-08-31. The mystic-crypt row was measured 2026-12-26 on
-`fc2d7170` (14.0-SNAPSHOT), JDK 25.0.5, by the run of `gradle.yml` on `develop`
-([51994431154](https://github.com/astrapi69/mystic-crypt/actions/runs/51994431154)): the build, then `./gradlew pitest`.
+`ee8a30e5` (14.0), JDK 25.0.5, by the run of `gradle.yml` on the branch of
+[#469](https://github.com/astrapi69/mystic-crypt/pull/469)
+([52016309618](https://github.com/astrapi69/mystic-crypt/actions/runs/52016309618)): the build, then `./gradlew pitest`.
 
 *Mutation score* divides killed mutants by all mutants, including ones in code no test executes;
 *test strength* divides only by mutants in executed code, so it answers "of the code the tests do
@@ -96,17 +97,17 @@ run, how much would they notice being broken?".
 |---|---|---|---|---|---|---|
 | `crypt-api` | `RELEASE-10.1` | 271 | 100.00% | 100.00% | 100.0% (78 / 78) | 100.0% |
 | `crypt-data` | `RELEASE-12.2` | 1301 | 100.00% | 100.00% | 100.0% (822 / 822) | 100.0% |
-| `mystic-crypt` | `fc2d7170` (14.0-SNAPSHOT), 2026-12-26 | 2957 | 99.88% | 100.00% | 99.1% (2489 / 2511) | 99.2% |
+| `mystic-crypt` | `ee8a30e5` (14.0), 2026-12-26 | 2987 | 99.88% | 100.00% | 99.1% (2517 / 2539) | 99.2% |
 
 Regenerate with the commands under [How to run](#how-to-run); the reports are
 `build/reports/jacoco/test/jacocoTestReport.xml` and `build/reports/pitest/`.
 
 `crypt-api` and `crypt-data` are at a literal 100% mutation score. `mystic-crypt` is not: 21
-survivors and 1 mutant without coverage of 2511, each named in
+survivors and 1 mutant without coverage of 2539, each named in
 [COVERAGE_EXCEPTIONS.md](COVERAGE_EXCEPTIONS.md). Nine of the survivors are argued there; for the
 other 12 a test is written and follows after 14.0
 ([#459](https://github.com/astrapi69/mystic-crypt/pull/459)). PIT counts a mutant whose test run
-times out as killed: 13 of the 2489 are timeouts. Of the 2957 tests, 4 are skipped.
+times out as killed: 14 of the 2517 are timeouts. Of the 2987 tests, 4 are skipped.
 The run before it in this table, of 2026-10-30, had 1838 of 1845 killed; 17 survivors of that day,
 which nobody had examined before ([#227](https://github.com/astrapi69/mystic-crypt/issues/227)), were
 worked through for it. Fifteen of those are killed, among them the random salt of
