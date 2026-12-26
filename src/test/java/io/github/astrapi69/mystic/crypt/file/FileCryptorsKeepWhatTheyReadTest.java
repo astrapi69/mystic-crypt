@@ -24,8 +24,8 @@
  */
 package io.github.astrapi69.mystic.crypt.file;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
@@ -33,13 +33,11 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
 
 import javax.crypto.Cipher;
 
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -51,10 +49,10 @@ import io.github.astrapi69.mystic.crypt.pw.PasswordFileDecryptor;
 import io.github.astrapi69.mystic.crypt.pw.PasswordFileEncryptor;
 
 /**
- * What the file encryptors and decryptors do today with the file they read and the results they
- * wrote before. Without a target file they name the result after the file they read, so a file that
- * already has the extension of the result is its own target, and one encryptor used for two files
- * has one target.
+ * The file encryptors and decryptors keep the file they read and the results they wrote before.
+ * Without a target file they name the result after the file they read, so a file that already has
+ * the extension of the result is its own target, and one encryptor used for two files has a target
+ * for each.
  */
 public class FileCryptorsKeepWhatTheyReadTest
 {
@@ -115,20 +113,14 @@ public class FileCryptorsKeepWhatTheyReadTest
 	private static final FileCryptorFactory PASSWORD_DECRYPTOR = target -> new PasswordFileDecryptor(
 		KEY, target)::decrypt;
 
-	/** The encryptors that read before they write, with the decryptors of what they write */
-	static Stream<Arguments> pairsOfTheCryptModel()
+	/** Every encryptor with the decryptor that reads what it writes */
+	static Stream<Arguments> pairs()
 	{
 		return Stream.of(Arguments.argumentSet("FileEncryptor", FILE_ENCRYPTOR, FILE_DECRYPTOR),
 			Arguments.argumentSet("PBEFileEncryptor", PBE_ENCRYPTOR, PBE_DECRYPTOR),
 			Arguments.argumentSet("PBEFileEncryptor that deletes what it read",
-				PBE_ENCRYPTOR_THAT_DELETES, PBE_DECRYPTOR_THAT_DELETES));
-	}
-
-	/** Every encryptor with the decryptor that reads what it writes */
-	static Stream<Arguments> pairs()
-	{
-		return Stream.concat(pairsOfTheCryptModel(), Stream.of(Arguments
-			.argumentSet("PasswordFileEncryptor", PASSWORD_ENCRYPTOR, PASSWORD_DECRYPTOR)));
+				PBE_ENCRYPTOR_THAT_DELETES, PBE_DECRYPTOR_THAT_DELETES),
+			Arguments.argumentSet("PasswordFileEncryptor", PASSWORD_ENCRYPTOR, PASSWORD_DECRYPTOR));
 	}
 
 	private File newFile(final String name, final String content) throws IOException
@@ -146,14 +138,28 @@ public class FileCryptorsKeepWhatTheyReadTest
 		return Files.readString(file.toPath());
 	}
 
-	/** The file that is its own target does not have its content any more, or is not there */
-	private void assertNotKept(final FileCryptor cryptor, final File file) throws Exception
+	private List<Path> files() throws IOException
+	{
+		try (Stream<Path> files = Files.list(directory))
+		{
+			return files.sorted().toList();
+		}
+	}
+
+	/**
+	 * The file that is its own target is refused by its name, and nothing in the directory changes
+	 */
+	private void assertRefusedAndKept(final FileCryptor cryptor, final File file) throws IOException
 	{
 		byte[] before = Files.readAllBytes(file.toPath());
 
-		File target = cryptor.crypt(file);
+		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> cryptor.crypt(file));
 
-		assertFalse(target.exists() && Arrays.equals(before, Files.readAllBytes(target.toPath())));
+		assertEquals(file + " is both the file to read and the file to write, which would destroy"
+			+ " it: give another target file", refused.getMessage());
+		assertArrayEquals(before, Files.readAllBytes(file.toPath()));
+		assertEquals(List.of(file.toPath()), files());
 	}
 
 	/**
@@ -162,10 +168,10 @@ public class FileCryptorsKeepWhatTheyReadTest
 	 */
 	@ParameterizedTest
 	@MethodSource("pairs")
-	void encrypt_ofAFileThatIsItsOwnDefaultTarget_losesTheFile(final FileCryptorFactory encryptor,
-		final FileCryptorFactory decryptor) throws Exception
+	void encrypt_ofAFileThatIsItsOwnDefaultTarget_isRefusedAndKeepsTheFile(
+		final FileCryptorFactory encryptor, final FileCryptorFactory decryptor) throws Exception
 	{
-		assertNotKept(encryptor.to(null), newFile("message.enc", FIRST));
+		assertRefusedAndKept(encryptor.to(null), newFile("message.enc", FIRST));
 	}
 
 	/**
@@ -174,60 +180,48 @@ public class FileCryptorsKeepWhatTheyReadTest
 	 */
 	@ParameterizedTest
 	@MethodSource("pairs")
-	void decrypt_ofAFileThatIsItsOwnDefaultTarget_losesTheFile(final FileCryptorFactory encryptor,
-		final FileCryptorFactory decryptor) throws Exception
+	void decrypt_ofAFileThatIsItsOwnDefaultTarget_isRefusedAndKeepsTheFile(
+		final FileCryptorFactory encryptor, final FileCryptorFactory decryptor) throws Exception
 	{
 		File message = newFile("message.txt", FIRST);
 		File encrypted = encryptor.to(fileOf("message.decrypted")).crypt(message);
 		Files.deleteIfExists(message.toPath());
 
-		assertNotKept(decryptor.to(null), encrypted);
+		assertRefusedAndKept(decryptor.to(null), encrypted);
 	}
 
 	/** Two names of one file are one file */
 	@ParameterizedTest
 	@MethodSource("pairs")
-	void encrypt_ofAFileGivenAsItsTargetUnderAnotherName_losesTheFile(
+	void encrypt_ofAFileGivenAsItsTargetUnderAnotherName_isRefusedAndKeepsTheFile(
 		final FileCryptorFactory encryptor, final FileCryptorFactory decryptor) throws Exception
 	{
 		File message = newFile("message.txt", FIRST);
 		File sameFile = new File(new File(directory.toFile(), "."), "message.txt");
 
-		assertNotKept(encryptor.to(sameFile), message);
+		assertRefusedAndKept(encryptor.to(sameFile), message);
 	}
 
-	/** One encryptor for two files has one result, that of the second file under the first name */
+	/** One encryptor and one decryptor for two files give two results each */
 	@ParameterizedTest
 	@MethodSource("pairs")
-	void crypt_ofTwoFilesWithoutATarget_overwritesTheFirstResult(final FileCryptorFactory encryptor,
+	void crypt_ofTwoFilesWithoutATarget_givesEachItsOwnResult(final FileCryptorFactory encryptor,
 		final FileCryptorFactory decryptor) throws Exception
 	{
 		FileCryptor encrypts = encryptor.to(null);
+		FileCryptor decrypts = decryptor.to(null);
 
 		File firstEncrypted = encrypts.crypt(newFile("first.txt", FIRST));
 		File secondEncrypted = encrypts.crypt(newFile("second.txt", SECOND));
-
-		assertEquals(List.of(fileOf("first.enc"), fileOf("first.enc")),
-			List.of(firstEncrypted, secondEncrypted));
-		assertEquals(SECOND, contentOf(decryptor.to(null).crypt(firstEncrypted)));
-	}
-
-	/** One decryptor for two files has one result, that of the second file under the first name */
-	@ParameterizedTest
-	@MethodSource("pairs")
-	void decrypt_ofTwoFilesWithoutATarget_overwritesTheFirstResult(
-		final FileCryptorFactory encryptor, final FileCryptorFactory decryptor) throws Exception
-	{
-		File firstEncrypted = encryptor.to(null).crypt(newFile("first.txt", FIRST));
-		File secondEncrypted = encryptor.to(null).crypt(newFile("second.txt", SECOND));
-		FileCryptor decrypts = decryptor.to(null);
-
 		File firstDecrypted = decrypts.crypt(firstEncrypted);
 		File secondDecrypted = decrypts.crypt(secondEncrypted);
 
-		assertEquals(List.of(fileOf("first.decrypted"), fileOf("first.decrypted")),
-			List.of(firstDecrypted, secondDecrypted));
-		assertEquals(SECOND, contentOf(firstDecrypted));
+		assertEquals(
+			List.of(fileOf("first.enc"), fileOf("second.enc"), fileOf("first.decrypted"),
+				fileOf("second.decrypted")),
+			List.of(firstEncrypted, secondEncrypted, firstDecrypted, secondDecrypted));
+		assertEquals(FIRST, contentOf(firstDecrypted));
+		assertEquals(SECOND, contentOf(secondDecrypted));
 	}
 
 	/** A target that was given is the target of every file, and what it held is replaced */
@@ -247,7 +241,7 @@ public class FileCryptorsKeepWhatTheyReadTest
 
 	/** An encrypted file is not lost to an encryption that has nothing to encrypt */
 	@ParameterizedTest
-	@MethodSource("pairsOfTheCryptModel")
+	@MethodSource("pairs")
 	void encrypt_ofAFileThatIsNotThere_keepsTheEncryptedFile(final FileCryptorFactory encryptor,
 		final FileCryptorFactory decryptor) throws Exception
 	{
@@ -258,19 +252,5 @@ public class FileCryptorsKeepWhatTheyReadTest
 		assertThrows(FileNotFoundException.class, () -> encryptor.to(null).crypt(message));
 
 		assertEquals(FIRST, contentOf(decryptor.to(null).crypt(encrypted)));
-	}
-
-	/** The password encryptor empties its target before it opens the file to encrypt */
-	@Test
-	void encrypt_withAPasswordOfAFileThatIsNotThere_losesTheEncryptedFile() throws Exception
-	{
-		File message = newFile("message.txt", FIRST);
-		File encrypted = PASSWORD_ENCRYPTOR.to(null).crypt(message);
-		byte[] before = Files.readAllBytes(encrypted.toPath());
-		Files.delete(message.toPath());
-
-		assertThrows(FileNotFoundException.class, () -> PASSWORD_ENCRYPTOR.to(null).crypt(message));
-
-		assertFalse(Arrays.equals(before, Files.readAllBytes(encrypted.toPath())));
 	}
 }

@@ -86,6 +86,8 @@ public final class DecryptedFiles
 	 *            the file the plaintext is written to, created or replaced
 	 * @param encrypted
 	 *            the file the ciphertext comes from, named in the message of a refusal
+	 * @throws IllegalArgumentException
+	 *             if the target is the encrypted file, which stays as it is
 	 * @throws IOException
 	 *             if the cipher refuses the ciphertext, with the cipher's
 	 *             {@link GeneralSecurityException} as its cause and a message that names the
@@ -99,6 +101,7 @@ public final class DecryptedFiles
 		Objects.requireNonNull(cipher);
 		Objects.requireNonNull(decrypted);
 		Objects.requireNonNull(encrypted);
+		SourceFiles.refuseAsTarget(encrypted, decrypted);
 		Path target = decrypted.toPath();
 		Path partial = partialBeside(target);
 		OutputStream plaintextOut = OwnersFile.createNew(partial);
