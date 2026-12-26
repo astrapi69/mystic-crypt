@@ -285,6 +285,21 @@ class ReleaseKeyStatusCommandTest extends AbstractCliTest
 	}
 
 	@Test
+	@DisplayName("a home whose keybox is damaged is named with the file, with exit code 2")
+	void status_aDamagedKeybox_exitsWithTwoAndNamesTheFile() throws IOException
+	{
+		Path keybox = Files.createDirectory(directory.resolve("damaged-home"))
+			.resolve("pubring.kbx");
+		Files.write(keybox, new byte[2]);
+
+		assertEquals(2, run("release-key", "status", "--home", keybox.getParent().toString()));
+
+		assertTrue(err.startsWith("error: cannot read the GnuPG home " + keybox.getParent() + ": "
+			+ keybox + " cannot be read as a keybox: "), err);
+		assertEquals("", out);
+	}
+
+	@Test
 	@DisplayName("without --home the home gpg itself uses is read: GNUPGHOME, else ~/.gnupg")
 	void status_withoutAHome_readsTheDefaultHome()
 	{

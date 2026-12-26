@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -45,11 +46,14 @@ import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
@@ -109,6 +113,12 @@ class GnuPgHomeTest
 	private static final String FOREIGN = "Foreign Test <foreign@example.org>";
 
 	private static final String NIST = "Nist Test <nist@example.org>";
+
+	/** The first blob of a keybox is its header, 32 bytes long; the first key follows it */
+	private static final int HEADER_BLOB_LENGTH = 32;
+
+	/** Where a key's blob says at which place in it the key itself begins */
+	private static final int KEY_BLOCK_OFFSET = 8;
 
 	@TempDir
 	static Path directory;
@@ -602,6 +612,54 @@ class GnuPgHomeTest
 		}
 
 		assertEquals(read, GnuPgHome.read(copy));
+	}
+
+	/** One of the methods that read the keybox of a home */
+	@FunctionalInterface
+	interface KeyboxReader
+	{
+		Object read(Path home) throws IOException;
+	}
+
+	static Stream<Arguments> damagedKeyboxes()
+	{
+		Map<String, UnaryOperator<byte[]>> damages = new LinkedHashMap<>();
+		damages.put("cut off to two bytes", keybox -> Arrays.copyOf(keybox, 2));
+		damages.put("cut off in the middle of a key",
+			keybox -> Arrays.copyOf(keybox, HEADER_BLOB_LENGTH + 100));
+		damages.put("the length of the first key points behind the end", keybox -> {
+			ByteBuffer.wrap(keybox).putInt(HEADER_BLOB_LENGTH, keybox.length);
+			return keybox;
+		});
+		damages.put("the key block of the first key points behind the end", keybox -> {
+			ByteBuffer.wrap(keybox).putInt(HEADER_BLOB_LENGTH + KEY_BLOCK_OFFSET, keybox.length);
+			return keybox;
+		});
+		Map<String, KeyboxReader> readers = new LinkedHashMap<>();
+		readers.put("read", GnuPgHome::read);
+		readers.put("certificateOf", home -> GnuPgHome.certificateOf(home, releaseFingerprint));
+		readers.put("secretKeyFileOf", home -> GnuPgHome.secretKeyFileOf(home, releaseFingerprint));
+		return damages.entrySet().stream()
+			.flatMap(damage -> readers.entrySet().stream().map(reader -> Arguments
+				.of(damage.getKey(), damage.getValue(), reader.getKey(), reader.getValue())));
+	}
+
+	@ParameterizedTest(name = "{2}: {0}")
+	@MethodSource("damagedKeyboxes")
+	@DisplayName("a damaged keybox is refused with an IOException that names the file and keeps the cause, whatever the parser throws on it")
+	void aDamagedKeybox_isRefusedByName(final String damage, final UnaryOperator<byte[]> damaged,
+		final String method, final KeyboxReader reader) throws IOException
+	{
+		Path copy = copyOfTheHome("damaged-keybox-" + UUID.randomUUID());
+		Path keybox = copy.resolve(GnuPgHome.KEYBOX);
+		Files.write(keybox, damaged.apply(Files.readAllBytes(keybox)));
+
+		IOException refused = assertThrows(IOException.class, () -> reader.read(copy));
+
+		assertTrue(refused.getMessage().startsWith(keybox + " cannot be read as a keybox: "),
+			refused.getMessage());
+		assertFalse(refused.getMessage().endsWith(": null"), refused.getMessage());
+		assertNotNull(refused.getCause());
 	}
 
 	/** What a revocation certificate file is made of, built once the home exists */
