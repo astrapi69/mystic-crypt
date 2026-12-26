@@ -185,10 +185,12 @@ public class PBEFileDecryptorTest extends AbstractTestCase<String, String>
 
 		File copyOfToEncrypted = new File(toEncrypt.getParent(),
 			"copyOfEncryptedCnstr" + customEncryptedFileExtension);
-		CopyFileExtensions.copyFile(toEncrypt, copyOfToEncrypted);
+		CopyFileExtensions.copyFile(encrypted, copyOfToEncrypted);
 		assertTrue(copyOfToEncrypted.exists());
 		decrypted = decryptor.decrypt(copyOfToEncrypted);
 		assertFalse(copyOfToEncrypted.exists());
+		assertEquals(FileChecksumExtensions.getChecksum(toEncrypt, MdAlgorithm.MD5.name()),
+			FileChecksumExtensions.getChecksum(decrypted, MdAlgorithm.MD5.name()));
 		// clean up...
 		DeleteFileExtensions.delete(encrypted);
 		DeleteFileExtensions.delete(decrypted);

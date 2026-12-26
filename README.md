@@ -50,7 +50,7 @@ JDK 21) instead of carrying Bouncy Castle fallbacks for what the JDK already pro
 
 ## Installation
 
-Latest release on Maven Central: 13.16
+Latest release on Maven Central: 13.17
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.astrapi69/mystic-crypt.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.astrapi69/mystic-crypt)
 
@@ -58,7 +58,7 @@ Latest release on Maven Central: 13.16
 
 ```toml
 [versions]
-mystic-crypt-version = "13.16"
+mystic-crypt-version = "13.17"
 
 [libraries]
 mystic-crypt = { module = "io.github.astrapi69:mystic-crypt", version.ref = "mystic-crypt-version" }
@@ -74,7 +74,7 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation "io.github.astrapi69:mystic-crypt:13.16"
+    implementation "io.github.astrapi69:mystic-crypt:13.17"
 }
 ```
 
@@ -84,7 +84,7 @@ dependencies {
 <dependency>
     <groupId>io.github.astrapi69</groupId>
     <artifactId>mystic-crypt</artifactId>
-    <version>13.16</version>
+    <version>13.17</version>
 </dependency>
 ```
 
@@ -214,7 +214,7 @@ involved, and, just as importantly, what is deliberately *not* implemented and w
 The published `-all` artifact is a runnable uber-jar:
 
 ```shell
-java -jar mystic-crypt-13.16-all.jar --help
+java -jar mystic-crypt-13.17-all.jar --help
 ```
 
 | Command | Description |
@@ -230,7 +230,7 @@ java -jar mystic-crypt-13.16-all.jar --help
 | `sign` | Sign a file or stdin with an Ed25519, ML-DSA, SLH-DSA, RSA, ECDSA or DSA private key (PEM or DER) |
 | `verify-signature` | Verify such a signature; exit code 0 = valid, 1 = invalid, 2 = error |
 | `verify-openpgp` | Verify a detached OpenPGP signature (`<file>.asc`) over a file against a public key (`--key`) or a KEYS file (`--keys`); it says which key signed and whether the signature is binary or text, not whether to trust the key; exit code 0 = valid, 1 = not valid, 2 = error |
-| `sign-openpgp` | Make a detached OpenPGP signature (`<file>.asc`, or `--signature`) over a file with exactly the key named by its full fingerprint (`--key`), read from a secret key file as `gpg --armor --export-secret-subkeys` writes it (`--secret-key`) or straight from a GnuPG home (`--gnupg-home`), exactly one of the two; each signature is checked with the certificate's key before it is written; the passphrase comes from standard input (`--passphrase-stdin`) or a terminal, never an argument; exit code 0 = written, 1 = the key cannot sign, 2 = error |
+| `sign-openpgp` | Make a detached OpenPGP signature (`<file>.asc`, or `--signature`) over a file, or over each of several with one passphrase (`--in` more than once, each signature beside its file, every file looked for before the first is signed), with exactly the key named by its full fingerprint (`--key`), read from a secret key file as `gpg --armor --export-secret-subkeys` writes it (`--secret-key`) or straight from a GnuPG home (`--gnupg-home`), exactly one of the two; each signature is checked with the certificate's key before it is written; the passphrase comes from standard input (`--passphrase-stdin`) or a terminal, never an argument; exit code 0 = written, 1 = the key cannot sign, 2 = error |
 | `obfuscate` / `disentangle` | Obfuscate text with a substitution map, and recover it |
 | `encrypt` / `decrypt` | Encrypt a file or a text with a passphrase (AES-GCM, PBKDF2-HMAC-SHA256), and decrypt it again; `decrypt` also opens what the file encryption window of mystic-crypt-ui and the released `MCRYPT` layout wrote |
 | `share` | Split a secret into shares and combine them back (Shamir secret sharing) |
@@ -245,8 +245,8 @@ standard error and goes away in 14.0, because an argument is visible to every pr
 and lands in shell history.
 
 ```shell
-java -jar mystic-crypt-13.16-all.jar hash --password-stdin < password.txt
-java -jar mystic-crypt-13.16-all.jar checksum --algorithm SHA-256 build.gradle
+java -jar mystic-crypt-13.17-all.jar hash --password-stdin < password.txt
+java -jar mystic-crypt-13.17-all.jar checksum --algorithm SHA-256 build.gradle
 ```
 
 ## Documentation

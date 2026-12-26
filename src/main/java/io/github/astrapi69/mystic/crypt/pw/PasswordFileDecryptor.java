@@ -26,7 +26,6 @@ package io.github.astrapi69.mystic.crypt.pw;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.text.Normalizer;
 import java.util.Objects;
 
@@ -37,7 +36,7 @@ import org.apache.commons.io.FilenameUtils;
 import io.github.astrapi69.crypt.api.ByteArrayDecryptor;
 import io.github.astrapi69.crypt.api.Cryptor;
 import io.github.astrapi69.crypt.api.FileDecryptor;
-import io.github.astrapi69.mystic.crypt.io.CryptoCipherOutputStream;
+import io.github.astrapi69.mystic.crypt.io.DecryptedFiles;
 
 /**
  * The class {@link PasswordFileDecryptor} is a simple {@link ByteArrayDecryptor} implementation
@@ -78,7 +77,9 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 	 *
 	 * <p>
 	 * The salt is read from the first bytes of the encrypted file, matching what
-	 * {@link PasswordFileEncryptor#encrypt(File)} writes.
+	 * {@link PasswordFileEncryptor#encrypt(File)} writes. A decryption the cipher refuses, because
+	 * the password is wrong or the file is damaged, fails with an {@link java.io.IOException} whose
+	 * cause is the cipher's, and leaves no decrypted file behind ({@link DecryptedFiles#write}).
 	 */
 	@Override
 	public File decrypt(final File encrypted) throws Exception
@@ -100,11 +101,7 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 			}
 			Cipher cipher = PbeCipherSupport.newCipher(normalizedPassword, newOperationMode(),
 				salt);
-			try (FileOutputStream decryptedOut = new FileOutputStream(decryptedFile);
-				CryptoCipherOutputStream cos = new CryptoCipherOutputStream(decryptedOut, cipher))
-			{
-				fis.transferTo(cos);
-			}
+			DecryptedFiles.write(fis, cipher, decryptedFile, encrypted);
 		}
 		return decryptedFile;
 	}

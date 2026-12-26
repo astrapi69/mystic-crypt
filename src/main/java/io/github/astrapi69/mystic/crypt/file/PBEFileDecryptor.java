@@ -26,7 +26,6 @@ package io.github.astrapi69.mystic.crypt.file;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
@@ -51,7 +50,7 @@ import io.github.astrapi69.crypt.data.model.CryptObjectDecorator;
 import io.github.astrapi69.file.delete.DeleteFileExtensions;
 import io.github.astrapi69.mystic.crypt.core.AbstractFileDecryptor;
 import io.github.astrapi69.mystic.crypt.decorator.CryptObjectDecoratorExtensions;
-import io.github.astrapi69.mystic.crypt.io.CryptoCipherOutputStream;
+import io.github.astrapi69.mystic.crypt.io.DecryptedFiles;
 
 /**
  * The class {@link PBEFileDecryptor} can decrypt files from the given crypt model bean.
@@ -66,7 +65,7 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 	/**
 	 * If this flag is true the given encrypted file that will be given for decryption will be
 	 * deleted and only the decrypted file will be the result, otherwise both files will not be
-	 * deleted
+	 * deleted. A decryption that fails, one the cipher refuses among them, deletes nothing
 	 */
 	private final boolean deleteEncryptedFileAfterDecryption;
 	/** The decrypted file. */
@@ -286,22 +285,23 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 	}
 
 	/**
-	 * Performs the actual decryption process.
+	 * Performs the actual decryption process, through {@link DecryptedFiles#write}: a decryption
+	 * the cipher refuses fails before the encrypted file could be deleted, and leaves no decrypted
+	 * file behind
 	 *
 	 * @param encrypted
 	 *            the encrypted file
 	 * @throws Exception
-	 *             if an error occurs during decryption
+	 *             if an error occurs during decryption, an {@link IOException} whose cause is the
+	 *             cipher's when the cipher refuses the file, because the key is wrong or the file
+	 *             is damaged
 	 */
 	protected void onDecrypt(final File encrypted) throws Exception
 	{
 		Objects.requireNonNull(encrypted);
-		try (FileOutputStream decryptedOut = new FileOutputStream(decryptedFile);
-			CryptoCipherOutputStream cos = new CryptoCipherOutputStream(decryptedOut,
-				getModel().getCipher());
-			InputStream fileInputStream = new FileInputStream(encrypted))
+		try (InputStream ciphertext = new FileInputStream(encrypted))
 		{
-			fileInputStream.transferTo(cos);
+			DecryptedFiles.write(ciphertext, getModel().getCipher(), decryptedFile, encrypted);
 		}
 	}
 

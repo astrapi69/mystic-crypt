@@ -226,6 +226,94 @@ class SignOpenPgpCommandTest extends AbstractCliTest
 		assertFalse(Files.exists(Path.of(plugin + ".asc")));
 	}
 
+	private String plugin(final String name) throws IOException
+	{
+		return Files.writeString(directory.resolve(name), "the bytes of " + name + "\n").toString();
+	}
+
+	/**
+	 * Several files are signed with one passphrase, as a release signs every plugin zip: each gets
+	 * its signature beside it, and a line in the order given
+	 */
+	@Test
+	void severalFiles_areEachSignedBesideThemselves_withOnePassphrase() throws Exception
+	{
+		String first = plugin("checksum-plugin-1.0.0.zip");
+		String second = plugin("keygen-plugin-1.0.0.zip");
+		String third = plugin("console-plugin-1.0.0.zip");
+
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "sign-openpgp", "--in", first, "--in",
+			second, "--in", third, "--secret-key", secretKeyFile(), "--key", subkey,
+			"--passphrase-stdin");
+
+		assertEquals(0, exitCode, err);
+		String[] lines = out.strip().split("\n");
+		assertEquals(3, lines.length, out);
+		String[] files = { first, second, third };
+		for (int index = 0; index < files.length; index++)
+		{
+			assertTrue(lines[index].startsWith("signed: " + files[index] + ".asc by "
+				+ ThrowawayOpenPgpKeys.fingerprintOf(key) + " (subkey " + subkey + "), created "),
+				out);
+			assertEquals(0, run("verify-openpgp", "--in", files[index], "--signature",
+				files[index] + ".asc", "--key", publicKeyFile()), out + err);
+		}
+	}
+
+	/** One {@code --signature} cannot name the signatures of several files */
+	@Test
+	void severalFiles_withSignature_exitWithTwo_andNothingIsSigned() throws Exception
+	{
+		String first = plugin("checksum-plugin-1.0.0.zip");
+		String second = plugin("keygen-plugin-1.0.0.zip");
+
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "sign-openpgp", "--in", first, "--in",
+			second, "--secret-key", secretKeyFile(), "--key", subkey, "--signature",
+			directory.resolve("plugins.asc").toString(), "--passphrase-stdin");
+
+		assertEquals(2, exitCode, out);
+		assertTrue(err.contains("--signature names one signature, so it takes one --in, not 2"),
+			err);
+		assertFalse(Files.exists(Path.of(first + ".asc")));
+		assertFalse(Files.exists(Path.of(second + ".asc")));
+		assertFalse(Files.exists(directory.resolve("plugins.asc")));
+	}
+
+	/**
+	 * Every file is looked for before the first is signed, so a missing one leaves no partial set
+	 * of signatures
+	 */
+	@Test
+	void severalFiles_oneOfThemMissing_exitWithTwo_andNothingIsSigned() throws Exception
+	{
+		String first = plugin("checksum-plugin-1.0.0.zip");
+		String missing = directory.resolve("keygen-plugin-1.0.0.zip").toString();
+
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "sign-openpgp", "--in", first, "--in",
+			missing, "--secret-key", secretKeyFile(), "--key", subkey, "--passphrase-stdin");
+
+		assertEquals(2, exitCode, out);
+		assertTrue(err.contains(missing + " is not a file"), err);
+		assertFalse(Files.exists(Path.of(first + ".asc")), "the file before it is not signed");
+	}
+
+	/** A passphrase that does not open the key is found at the first file, before any is signed */
+	@Test
+	void severalFiles_withAWrongPassphrase_exitWithOne_andNothingIsSigned() throws Exception
+	{
+		String first = plugin("checksum-plugin-1.0.0.zip");
+		String second = plugin("keygen-plugin-1.0.0.zip");
+
+		int exitCode = runWithStdin("another-" + UUID.randomUUID() + "\n", "sign-openpgp", "--in",
+			first, "--in", second, "--secret-key", secretKeyFile(), "--key", subkey,
+			"--passphrase-stdin");
+
+		assertEquals(1, exitCode, out);
+		assertTrue(err.contains("the passphrase does not open the secret key of " + subkey), err);
+		assertFalse(Files.exists(Path.of(first + ".asc")));
+		assertFalse(Files.exists(Path.of(second + ".asc")));
+	}
+
 	@Test
 	void noKeySource_exitsWithTwo_andNamesBoth() throws Exception
 	{
