@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryNotEmptyException;
@@ -46,6 +47,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
@@ -75,6 +77,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -588,6 +591,89 @@ class OpenPgpSignerTest
 			refused.getMessage());
 		assertSame(noVerifier, refused.getCause());
 		assertFalse(Files.exists(signature), "a signature that was not checked is not written");
+	}
+
+	/**
+	 * A file is read twice, for the signature and for its check. When something writes to it in
+	 * between, the check fails, and the reason is the file, not the key: the test implementation
+	 * writes to it once the signature is made and before it is checked
+	 */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("changesOfAFile")
+	void signDetached_saysThatTheFileChanged_whenItDoesWhileItIsSigned(final String change,
+		final byte[] changed) throws Exception
+	{
+		Path plugin = plugin();
+		Path secretKeys = secretKeyFile(protectedKey);
+		Path signature = Files.writeString(directory.resolve("checksum-plugin-1.0.0.zip.asc"),
+			"an older signature");
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		IOException refused = assertThrows(IOException.class,
+			() -> OpenPgpSigner.signDetached(plugin, signature, secretKeys, subkey,
+				PASSPHRASE.clone(), now(), writingBeforeTheCheck(plugin, changed)));
+
+		assertEquals(
+			plugin + " changed while it was signed, so its signature was not written: sign it"
+				+ " again once nothing writes to it any more",
+			refused.getMessage());
+		assertEquals("an older signature", Files.readString(signature));
+	}
+
+	static Stream<Arguments> changesOfAFile()
+	{
+		byte[] sameLength = PLUGIN.clone();
+		sameLength[0]++;
+		return Stream.of(Arguments.of("a byte is another, the length the same", sameLength),
+			Arguments.of("bytes are added", Arrays.copyOf(PLUGIN, PLUGIN.length + 1)),
+			Arguments.of("the last byte is gone", Arrays.copyOf(PLUGIN, PLUGIN.length - 1)),
+			Arguments.of("nothing is left", new byte[0]));
+	}
+
+	/**
+	 * Bouncy Castle's implementation, which writes to the file when it is asked for the first
+	 * verifier after a signer: the one that checks the signature just made
+	 */
+	private static OpenPGPImplementation writingBeforeTheCheck(final Path file,
+		final byte[] content)
+	{
+		return new BcOpenPGPImplementation()
+		{
+			private boolean signerBuilt;
+
+			@Override
+			public PGPContentSignerBuilder pgpContentSignerBuilder(final int publicKeyAlgorithm,
+				final int hashAlgorithm)
+			{
+				signerBuilt = true;
+				return super.pgpContentSignerBuilder(publicKeyAlgorithm, hashAlgorithm);
+			}
+
+			@Override
+			public PGPContentVerifierBuilderProvider pgpContentVerifierBuilderProvider()
+			{
+				PGPContentVerifierBuilderProvider verifiers = super.pgpContentVerifierBuilderProvider();
+				return (keyAlgorithm, hashAlgorithm) -> {
+					if (signerBuilt)
+					{
+						write(file, content);
+					}
+					return verifiers.get(keyAlgorithm, hashAlgorithm);
+				};
+			}
+		};
+	}
+
+	private static void write(final Path file, final byte[] content)
+	{
+		try
+		{
+			Files.write(file, content);
+		}
+		catch (IOException notWritten)
+		{
+			throw new UncheckedIOException(notWritten);
+		}
 	}
 
 	@ParameterizedTest(name = "a key named by \"{0}\"")
