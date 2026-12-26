@@ -232,7 +232,8 @@ class InputLimitTest extends AbstractCliTest
 	{
 		InputStream stream = new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8));
 
-		assertEquals(expected, new InputLimit(LIMIT).firstLine(stream, "the stream"));
+		assertArrayEquals(expected.toCharArray(),
+			new InputLimit(LIMIT).firstLine(stream, "the stream"));
 	}
 
 	@Test
@@ -241,6 +242,15 @@ class InputLimitTest extends AbstractCliTest
 	{
 		assertNull(
 			new InputLimit(LIMIT).firstLine(new ByteArrayInputStream(new byte[0]), "the stream"));
+	}
+
+	@ParameterizedTest(name = "a buffer of {0} bytes grows to {1}")
+	@CsvSource({ "64, 128", "1073741819, 2147483638", "1073741820, 2147483639",
+			"1610612736, 2147483639" })
+	@DisplayName("the buffer of the first line doubles, up to the largest array")
+	void grown_doublesUpToTheLargestArray(int length, int grown)
+	{
+		assertEquals(grown, InputLimit.grown(length));
 	}
 
 	@Test

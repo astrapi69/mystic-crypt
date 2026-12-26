@@ -25,6 +25,7 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,6 +41,7 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -107,6 +109,25 @@ class SecretLineTest
 		}
 
 		assertArrayEquals(line.toCharArray(), read);
+		assertTheLineWasHeldAndOverwritten(line);
+	}
+
+	@Test
+	@DisplayName("a line longer than the first buffer: the outgrown buffers are overwritten too")
+	void everyOutgrownBuffer_isOverwritten() throws IOException
+	{
+		int room = InputLimit.FIRST_ROOM;
+		String line = "x".repeat(2 * room + 1);
+		InputStream in = new ByteArrayInputStream(line.getBytes(StandardCharsets.UTF_8));
+
+		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		{
+			InputLimit.ofThisJvm().firstLine(in, "the stream");
+		}
+
+		assertEquals(List.of(room, 2 * room, 4 * room, line.length()),
+			overwritten.stream().filter(byte[].class::isInstance).map(byte[].class::cast)
+				.map(array -> array.length).toList());
 		assertTheLineWasHeldAndOverwritten(line);
 	}
 

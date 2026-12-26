@@ -24,12 +24,14 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
+
+import io.github.astrapi69.mystic.crypt.secret.SecretBuffers;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * How much input a command that holds its whole input in memory takes, and the refusal of more
@@ -56,6 +58,9 @@ final class InputLimit
 
 	/** The input takes at most this share of the maximum heap: an eighth */
 	static final int HEAP_SHARE = 8;
+
+	/** The bytes a first line has room for before its buffer grows, doubling each time */
+	static final int FIRST_ROOM = 64;
 
 	/** What the help of a command that holds its input in memory says about it */
 	static final String HELP = "The input is held in memory: at most an eighth of the JVM's "
@@ -199,37 +204,59 @@ final class InputLimit
 	/**
 	 * Reads the first line of a stream, at most to the limit, and nothing after its line end. A
 	 * line ends at a line feed or a carriage return, as {@link java.io.BufferedReader#readLine()}
-	 * ends it, and is decoded as UTF-8
+	 * ends it, and is decoded as UTF-8. The line is a secret: it is never a {@link String}, and
+	 * every buffer it was read into is overwritten, the outgrown ones too
 	 *
 	 * @param in
 	 *            the stream
 	 * @param what
 	 *            what the stream is, for the refusal
-	 * @return the line without its line end, null when the stream holds nothing
+	 * @return the line without its line end, to be overwritten by the caller, null when the stream
+	 *         holds nothing
 	 * @throws IOException
 	 *             if reading fails
 	 * @throws IllegalArgumentException
 	 *             if the first line holds more than the limit
 	 */
-	String firstLine(final InputStream in, final String what) throws IOException
+	char[] firstLine(final InputStream in, final String what) throws IOException
 	{
-		ByteArrayOutputStream line = new ByteArrayOutputStream();
 		int next = in.read();
 		if (next == -1)
 		{
 			return null;
 		}
-		while (next != -1 && next != '\n' && next != '\r')
+		try (SecretCopies copies = SecretCopies.open())
 		{
-			if (line.size() == bytes)
+			byte[] line = copies.hold(new byte[FIRST_ROOM]);
+			int length = 0;
+			while (next != -1 && next != '\n' && next != '\r')
 			{
-				throw new IllegalArgumentException(
-					refusal("the first line of " + what + " holds more than " + bytes + " bytes"));
+				if (length == bytes)
+				{
+					throw new IllegalArgumentException(refusal(
+						"the first line of " + what + " holds more than " + bytes + " bytes"));
+				}
+				if (length == line.length)
+				{
+					line = copies.hold(Arrays.copyOf(line, grown(length)));
+				}
+				line[length++] = (byte)next;
+				next = in.read();
 			}
-			line.write(next);
-			next = in.read();
+			return SecretBuffers.fromUtf8(copies.hold(Arrays.copyOf(line, length)));
 		}
-		return line.toString(StandardCharsets.UTF_8);
+	}
+
+	/**
+	 * The length of the buffer that takes over from a full one
+	 *
+	 * @param length
+	 *            the length of the full buffer
+	 * @return twice as much, at most the largest array
+	 */
+	static int grown(final int length)
+	{
+		return (int)Math.min(LARGEST_ARRAY, 2L * length);
 	}
 
 	private String refusal(final String measured)
