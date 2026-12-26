@@ -8,7 +8,7 @@ correctly without being a cryptographer.**
 
 [![Java CI with Gradle](https://github.com/astrapi69/mystic-crypt/actions/workflows/gradle.yml/badge.svg)](https://github.com/astrapi69/mystic-crypt/actions/workflows/gradle.yml)
 [![Coverage Status](https://codecov.io/gh/astrapi69/mystic-crypt/branch/develop/graph/badge.svg)](https://codecov.io/gh/astrapi69/mystic-crypt)
-[![Mutation Score](https://img.shields.io/badge/mutation%20score-99.6%25-brightgreen)](docs/TESTING.md#numbers)
+[![Mutation Score](https://img.shields.io/badge/mutation%20score-99.1%25-brightgreen)](docs/TESTING.md#numbers)
 ![Tested Use Cases](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/astrapi69/69b2e93dd826ce43cc3f02433a465ae3/raw/test-cases.json)
 [![Open Issues](https://img.shields.io/github/issues/astrapi69/mystic-crypt.svg?style=flat)](https://github.com/astrapi69/mystic-crypt/issues)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.astrapi69/mystic-crypt.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.astrapi69/mystic-crypt)
@@ -371,9 +371,9 @@ described the fix about two hours before the advisory was published (#337).
 Pull requests are welcome, fork [astrapi69/mystic-crypt](https://github.com/astrapi69/mystic-crypt/fork)
 and [open a PR](https://github.com/astrapi69/mystic-crypt/pull/new/develop) against `develop`.
 
-Please add tests for your change. Measured 2026-10-30 at `09b39502`: 2010 tests, 99.85% line and
-100% branch coverage, and a PIT mutation score of 99.6% (1838 of 1845 mutants; each survivor is
-argued in [docs/COVERAGE_EXCEPTIONS.md](docs/COVERAGE_EXCEPTIONS.md), the numbers are in
+Please add tests for your change. Measured 2026-12-26 at `fc2d7170`: 2957 tests, 99.88% line and
+100% branch coverage, and a PIT mutation score of 99.1% (2489 of 2511 mutants; each survivor is
+named in [docs/COVERAGE_EXCEPTIONS.md](docs/COVERAGE_EXCEPTIONS.md), the numbers are in
 [docs/TESTING.md](docs/TESTING.md#numbers)). The [conventions for contributors](docs/TESTING.md#conventions-for-contributors)
 describe what a good test looks like here, parameterized with records, a property assertion plus
 the matching negative case, and never lowering those numbers.

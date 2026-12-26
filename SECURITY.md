@@ -185,8 +185,9 @@ So that a report can start from what is known rather than from zero:
 - **Dependabot security updates** are enabled.
 - Test key material is generated at test runtime and never committed, so nothing
   in this repository is a real key.
-- Every uncovered line and every surviving mutant is argued case by case in
-  [docs/COVERAGE_EXCEPTIONS.md](docs/COVERAGE_EXCEPTIONS.md), with the measured
+- Every uncovered line and every surviving mutant is named in
+  [docs/COVERAGE_EXCEPTIONS.md](docs/COVERAGE_EXCEPTIONS.md), with the argument
+  why it stays or the pull request that brings its test, and with the measured
   numbers and the commit they were taken on in
   [docs/TESTING.md](docs/TESTING.md). A gap in the tests is a documented
   decision rather than an accident.
