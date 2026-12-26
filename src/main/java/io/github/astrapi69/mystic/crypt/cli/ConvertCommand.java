@@ -162,9 +162,11 @@ public class ConvertCommand implements Callable<Integer>
 			case PUBLIC_KEY -> convertPublicKey(description);
 			case PRIVATE_KEY_PKCS1, PRIVATE_KEY_PKCS8 -> convertPrivateKey(description);
 		};
-		CliSupport.FileWriter fileWriter = isPrivateKey(description)
-			? OwnersFile::write
-			: Files::write;
+		CliSupport.FileWriter fileWriter = switch (description.content())
+		{
+			case CERTIFICATE, PUBLIC_KEY -> Files::write;
+			case PRIVATE_KEY_PKCS1, PRIVATE_KEY_PKCS8 -> OwnersFile::write;
+		};
 		emit(converted, fileWriter);
 	}
 
