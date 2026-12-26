@@ -1,6 +1,43 @@
 ## Change log
 ----------------------
 
+Version 13.17
+---------------
+
+A minor release, cut from 13.16: `sign-openpgp` signs several files with one passphrase, and the three file decryptors
+refuse a file whose padding the cipher refuses instead of returning it without its last block. Nothing of the 14.0
+development line is in it.
+
+SECURITY:
+
+- Fixes a security issue; its advisory follows once this release is on Maven Central.
+
+ADDED:
+
+- `sign-openpgp` signs several files with one passphrase: `--in` may be given more than once, each signature is written
+  beside its file (`<file>.asc`) and a line is printed for each in the order given. Every file is looked for before the
+  first is signed, and a passphrase that does not open the key is found at the first file, so neither leaves a partial
+  set; `--signature` names one signature and takes one `--in` (exit code 2 otherwise) (PR #438).
+- `DecryptedFiles.write(InputStream, Cipher, File, File)` in `io.github.astrapi69.mystic.crypt.io`: writes the
+  decryption of a file and fails when the cipher refuses it, deleting the partial output (PR #435).
+
+CHANGED:
+
+- The runtime dependency jackson-databind is 2.23.1 instead of 2.23.0, the first 2.23 release with the fixes of the
+  three advisories FasterXML published for it on 2026-12-14; the library only writes JSON trees with it (PR #441).
+
+FIXED:
+
+- `FileDecryptor`, `PBEFileDecryptor` and `PasswordFileDecryptor` refuse a file whose padding the cipher refuses, a
+  wrong key or password or a damaged file, with an `IOException` that names the file and carries the cipher's
+  exception, and leave no decrypted file behind. Before, the JDK's `CipherOutputStream.close()` swallowed the
+  `BadPaddingException`, the decryption ended without an error with every block but the last, and `PBEFileDecryptor`
+  told to delete the encrypted file deleted it, so only what the wrong key made of it was left (PR #435).
+- `OpenPgpSigner` and `sign-openpgp` write a signature whose name has up to 255 bytes, where a name of more than 247
+  bytes used to fail: the file the signature is written to first now has a short random name of its own in the
+  signature's directory. A text that is not ASCII is refused before any file is created, where it used to be written
+  with replacement characters (PR #443).
+
 Version 13.16
 ---------------
 
