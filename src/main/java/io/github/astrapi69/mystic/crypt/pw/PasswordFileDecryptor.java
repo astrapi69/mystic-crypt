@@ -39,7 +39,11 @@ import io.github.astrapi69.crypt.api.FileDecryptor;
 import io.github.astrapi69.mystic.crypt.io.DecryptedFiles;
 
 /**
- * The class {@link PasswordFileDecryptor} is a simple {@link ByteArrayDecryptor} implementation
+ * The class {@link PasswordFileDecryptor} is a simple {@link ByteArrayDecryptor} implementation.
+ * <p>
+ * A file is never decrypted into itself: where the target is the file to decrypt, as the default
+ * target of a file that already ends with {@code .decrypted} is, it is refused with an
+ * {@link IllegalArgumentException} and stays as it is.
  *
  * @author Asterios Raptis
  * @version 1.0
@@ -47,8 +51,8 @@ import io.github.astrapi69.mystic.crypt.io.DecryptedFiles;
 public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 {
 
-	/** The decrypted file. */
-	private File decryptedFile;
+	/** The target this decryptor was made with, or null to name one after each encrypted file */
+	private final File decryptedFile;
 
 	/**
 	 * The normalized password.
@@ -87,12 +91,10 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 	public File decrypt(final File encrypted) throws Exception
 	{
 		Objects.requireNonNull(encrypted);
-
-		if (decryptedFile == null)
-		{
-			final String filename = FilenameUtils.getBaseName(encrypted.getName());
-			decryptedFile = newDecryptedFile(encrypted.getParent(), filename + ".decrypted");
-		}
+		File target = decryptedFile != null
+			? decryptedFile
+			: newDecryptedFile(encrypted.getParent(),
+				FilenameUtils.getBaseName(encrypted.getName()) + ".decrypted");
 		try (FileInputStream fis = new FileInputStream(encrypted))
 		{
 			byte[] salt = fis.readNBytes(PbeCipherSupport.SALT_LENGTH);
@@ -103,9 +105,9 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 			}
 			Cipher cipher = PbeCipherSupport.newCipher(normalizedPassword, newOperationMode(),
 				salt);
-			DecryptedFiles.write(fis, cipher, decryptedFile, encrypted);
+			DecryptedFiles.write(fis, cipher, target, encrypted);
 		}
-		return decryptedFile;
+		return target;
 	}
 
 	/**
@@ -128,10 +130,8 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 	}
 
 	/**
-	 *
-	 * Factory method for creating the new decrypted {@link File} if it is not exists. This method
-	 * is invoked in the constructor from the derived classes and can be overridden so users can
-	 * provide their own version of creating the new decrypted {@link File}
+	 * Names the decrypted file of a file that is decrypted without a given target file. This method
+	 * is invoked for every such file and can be overridden to name it otherwise
 	 *
 	 * @param parent
 	 *            the parent directory

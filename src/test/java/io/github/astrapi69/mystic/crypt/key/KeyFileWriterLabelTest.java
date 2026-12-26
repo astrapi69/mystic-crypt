@@ -108,7 +108,7 @@ class KeyFileWriterLabelTest
 	 *             if key generation or writing fails
 	 */
 	@ParameterizedTest
-	@CsvSource({ "Ed25519", "Ed448", "X25519" })
+	@CsvSource({ "Ed25519", "Ed448", "X25519", "RSASSA-PSS" })
 	void aKeyWithNoTraditionalFormKeepsItsPkcs8Encoding(final String algorithm) throws Exception
 	{
 		PrivateKey privateKey = newPrivateKey(algorithm, 0);

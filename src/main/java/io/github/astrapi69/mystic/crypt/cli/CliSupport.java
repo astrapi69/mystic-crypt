@@ -357,10 +357,11 @@ final class CliSupport
 
 	/**
 	 * Refuses a request for PKCS#1 that the key cannot satisfy. RSA, DSA and EC have a traditional
-	 * form of their own; the edwards and montgomery families, Diffie-Hellman and the post-quantum
-	 * families have only PKCS#8, and asking for PKCS#1 there used to produce PKCS#8 with a note
-	 * claiming otherwise. Called with the PEM the writer already produced, so the decision is read
-	 * off the result rather than predicted from the algorithm name, and before anything is written.
+	 * form of their own; RSASSA-PSS, the edwards and montgomery families, Diffie-Hellman and the
+	 * post-quantum families have only PKCS#8, and asking for PKCS#1 there used to produce PKCS#8
+	 * with a note claiming otherwise. Called with the PEM the writer already produced, so the
+	 * decision is read off the result rather than predicted from the algorithm name, and before
+	 * anything is written.
 	 *
 	 * @param privateKeyPem
 	 *            the PEM the writer produced for the key
