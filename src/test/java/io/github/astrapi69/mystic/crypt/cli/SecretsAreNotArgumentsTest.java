@@ -168,6 +168,31 @@ class SecretsAreNotArgumentsTest extends AbstractCliTest
 		assertRefused(option, command.with(spelling));
 	}
 
+	static Stream<Arguments> removedOptionsBeforeTheSubcommand()
+	{
+		return Stream.of(Arguments.of("--password", new String[] { "--password", SECRET }),
+			Arguments.of("--password", new String[] { "--password=" + SECRET }),
+			Arguments.of("-p", new String[] { "-p", SECRET }),
+			Arguments.of("-p", new String[] { "-p" + SECRET }));
+	}
+
+	/**
+	 * The key store password option belonged to the subcommands of {@code keystore}; given to
+	 * {@code keystore} itself, before the subcommand, it is a parse error of {@code keystore},
+	 * answered like the same option after the subcommand
+	 */
+	@ParameterizedTest(name = "keystore {0} before create")
+	@MethodSource("removedOptionsBeforeTheSubcommand")
+	@DisplayName("a removed option given to keystore before its subcommand is unknown, and its value is not printed")
+	void aRemovedOptionBeforeTheSubcommand_isRefused(final String option, final String[] spelling)
+	{
+		List<String> arguments = new ArrayList<>(List.of("keystore"));
+		arguments.addAll(List.of(spelling));
+		arguments.addAll(List.of("create", "--file", fresh("store") + ".p12"));
+
+		assertRefused(option, arguments.toArray(String[]::new));
+	}
+
 	/** A removed option is a usage error that names the option and never the value beside it */
 	private void assertRefused(final String option, final String[] arguments)
 	{
