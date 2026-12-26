@@ -93,6 +93,9 @@ class ReleaseConsistencyTest
 	private static final Pattern RELEASE_HEADING = Pattern.compile("^Version (\\d+(?:\\.\\d+)+)$",
 		Pattern.MULTILINE);
 
+	private static final Pattern PRIMARY_KEY_IN_README = Pattern
+		.compile("signed with the OpenPGP key\\s+```text\\s+([0-9A-F ]+)");
+
 	private static final Pattern ARTIFACT_NAME = Pattern
 		.compile("rootProject\\.name\\s*=\\s*'([^']+)'");
 
@@ -120,6 +123,20 @@ class ReleaseConsistencyTest
 	{
 		assertNoDifference("README command table", registeredCommands(),
 			readmeCommands(Files.readString(README)));
+	}
+
+	/**
+	 * A reader checks a release tag against the key the README names, so {@code tagRelease} has to
+	 * sign with that key and no other
+	 */
+	@Test
+	void readme_namesTheKeyTheReleaseTagsAreSignedWith() throws IOException
+	{
+		Matcher named = PRIMARY_KEY_IN_README.matcher(Files.readString(README));
+		assertTrue(named.find(), "README does not name the primary key of the releases");
+
+		assertEquals(named.group(1).replaceAll("\\s", ""),
+			gradleProperties().getProperty("releaseKeyFingerprint"));
 	}
 
 	@Test
@@ -216,14 +233,19 @@ class ReleaseConsistencyTest
 	/** The Maven group and artifact, as the build publishes them. */
 	static String coordinates() throws IOException
 	{
+		Matcher artifact = ARTIFACT_NAME.matcher(Files.readString(SETTINGS));
+		assertTrue(artifact.find(), "settings.gradle names no rootProject.name");
+		return gradleProperties().getProperty("groupPackage") + ":" + artifact.group(1);
+	}
+
+	private static Properties gradleProperties() throws IOException
+	{
 		Properties properties = new Properties();
 		try (InputStream in = Files.newInputStream(GRADLE_PROPERTIES))
 		{
 			properties.load(in);
 		}
-		Matcher artifact = ARTIFACT_NAME.matcher(Files.readString(SETTINGS));
-		assertTrue(artifact.find(), "settings.gradle names no rootProject.name");
-		return properties.getProperty("groupPackage") + ":" + artifact.group(1);
+		return properties;
 	}
 
 	/** Every command picocli registers on the root command, except the help subcommand. */
