@@ -35,8 +35,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.security.DigestInputStream;
 import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.UnrecoverableKeyException;
 import java.time.Clock;
 import java.util.Date;
@@ -67,6 +70,7 @@ import org.bouncycastle.openpgp.api.SignatureParameters;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 
+import io.github.astrapi69.crypt.api.algorithm.HashAlgorithm;
 import io.github.astrapi69.mystic.crypt.gnupg.GnuPgHome;
 import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 
@@ -86,7 +90,8 @@ import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
  * <p>
  * Every signature is checked with the key of the certificate before it is written: a secret part
  * that does not belong to the certificate signs all the same, and such a signature is refused with
- * the reason instead of being written.
+ * the reason instead of being written. So is the signature of a file that changes while it is
+ * signed.
  * <p>
  * The key comes from one of two places. A secret key file is what
  * {@code gpg --armor --export-secret-subkeys} or {@code --export-secret-keys} writes: one or more
@@ -143,8 +148,8 @@ public final class OpenPgpSigner
 	 *            protected. Not cleared here
 	 * @return which key signed and when
 	 * @throws IOException
-	 *             if a file cannot be read or written, or the secret key file holds no secret key
-	 *             that can be read
+	 *             if a file cannot be read or written, the file changes while it is signed, or the
+	 *             secret key file holds no secret key that can be read
 	 * @throws InvalidKeyException
 	 *             if the secret key file holds no key with that fingerprint, the key cannot sign,
 	 *             or its secret part does not belong to its certificate, with the reason
@@ -256,7 +261,8 @@ public final class OpenPgpSigner
 	 *            part is not protected. Not cleared here
 	 * @return which key signed and when
 	 * @throws IOException
-	 *             if a file cannot be read or written, or the GnuPG home cannot be read
+	 *             if a file cannot be read or written, the file changes while it is signed, or the
+	 *             GnuPG home cannot be read
 	 * @throws InvalidKeyException
 	 *             if the GnuPG home holds no key with that fingerprint or not its secret part, the
 	 *             key cannot sign, or the secret part does not belong to its certificate, with the
@@ -328,12 +334,13 @@ public final class OpenPgpSigner
 	private static OpenPgpSignatureMade signAndWrite(final Path file, final Path signature,
 		final OpenPGPSecretKey secretKey, final char[] passphrase, final Date now,
 		final OpenPGPImplementation implementation, final String fingerprint)
-		throws IOException, InvalidKeyException
+		throws IOException, GeneralSecurityException
 	{
+		MessageDigest signedContent = contentDigest();
 		OpenPGPDocumentSignature made = sign(file, secretKey, passphrase, now, implementation,
-			fingerprint);
+			fingerprint, signedContent);
 		requireVerifiedByTheCertificate(made.getSignature(), file, secretKey.getPublicKey(),
-			implementation, fingerprint);
+			implementation, fingerprint, signedContent.digest());
 		write(signature, made.toAsciiArmoredString());
 		return new OpenPgpSignatureMade(
 			fingerprintOf(secretKey.getPublicKey().getCertificate().getPrimaryKey()), fingerprint,
@@ -479,13 +486,21 @@ public final class OpenPgpSigner
 		}
 	}
 
+	/** What tells two readings of the file apart */
+	private static MessageDigest contentDigest() throws NoSuchAlgorithmException
+	{
+		return MessageDigest.getInstance(HashAlgorithm.SHA_256.getAlgorithm());
+	}
+
+	/** Signs the file; the digest is fed with what was signed */
 	private static OpenPGPDocumentSignature sign(final Path file, final OpenPGPSecretKey secretKey,
 		final char[] passphrase, final Date now, final OpenPGPImplementation implementation,
-		final String fingerprint) throws IOException, InvalidKeyException
+		final String fingerprint, final MessageDigest signedContent)
+		throws IOException, InvalidKeyException
 	{
 		OpenPGPDetachedSignatureGenerator generator = new OpenPGPDetachedSignatureGenerator(
 			implementation, implementation.policy());
-		try (InputStream in = Files.newInputStream(file))
+		try (InputStream in = new DigestInputStream(Files.newInputStream(file), signedContent))
 		{
 			generator.addSigningKey(secretKey, secretKey.isLocked() ? passphrase : null,
 				new SignatureParameters.Callback()
@@ -513,14 +528,17 @@ public final class OpenPgpSigner
 	 * found by the public part it carries and read without Bouncy Castle's own comparison
 	 * ({@link GnuPgKeyFile}), and the secret part in an exported key file is taken as its key
 	 * packet says. A secret part of another key signs all the same, and only a check of the
-	 * signature tells. It costs a second pass over the file.
+	 * signature tells. It costs a second pass over the file, and a file that changed between the
+	 * two fails the check as well: then the file is the reason, not the key.
 	 */
 	private static void requireVerifiedByTheCertificate(final PGPSignature made, final Path file,
 		final OpenPGPComponentKey signingKey, final OpenPGPImplementation implementation,
-		final String fingerprint) throws IOException, InvalidKeyException
+		final String fingerprint, final byte[] signedContent)
+		throws IOException, GeneralSecurityException
 	{
+		MessageDigest checkedContent = contentDigest();
 		boolean verified;
-		try (InputStream in = Files.newInputStream(file))
+		try (InputStream in = new DigestInputStream(Files.newInputStream(file), checkedContent))
 		{
 			made.init(implementation.pgpContentVerifierBuilderProvider(),
 				signingKey.getPGPPublicKey());
@@ -540,9 +558,21 @@ public final class OpenPgpSigner
 		}
 		if (!verified)
 		{
+			requireUnchanged(file, signedContent, checkedContent.digest());
 			throw new InvalidKeyException("the secret part of the key " + fingerprint
 				+ " does not belong to its certificate: the signature it made does not verify"
 				+ " with the certificate's key, so it was not written");
+		}
+	}
+
+	private static void requireUnchanged(final Path file, final byte[] signedContent,
+		final byte[] checkedContent) throws IOException
+	{
+		if (!MessageDigest.isEqual(signedContent, checkedContent))
+		{
+			throw new IOException(
+				file + " changed while it was signed, so its signature was not written: sign it"
+					+ " again once nothing writes to it any more");
 		}
 	}
 
