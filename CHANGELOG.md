@@ -21,6 +21,11 @@ ADDED:
 - `DecryptedFiles.write(InputStream, Cipher, File, File)` in `io.github.astrapi69.mystic.crypt.io`: writes the
   decryption of a file and fails when the cipher refuses it, deleting the partial output (PR #435).
 
+CHANGED:
+
+- The runtime dependency jackson-databind is 2.23.1 instead of 2.23.0, the first 2.23 release with the fixes of the
+  three advisories FasterXML published for it on 2026-12-14; the library only writes JSON trees with it (PR #441).
+
 FIXED:
 
 - `FileDecryptor`, `PBEFileDecryptor` and `PasswordFileDecryptor` refuse a file whose padding the cipher refuses, a
@@ -28,6 +33,10 @@ FIXED:
   exception, and leave no decrypted file behind. Before, the JDK's `CipherOutputStream.close()` swallowed the
   `BadPaddingException`, the decryption ended without an error with every block but the last, and `PBEFileDecryptor`
   told to delete the encrypted file deleted it, so only what the wrong key made of it was left (PR #435).
+- `OpenPgpSigner` and `sign-openpgp` write a signature whose name has up to 255 bytes, where a name of more than 247
+  bytes used to fail: the file the signature is written to first now has a short random name of its own in the
+  signature's directory. A text that is not ASCII is refused before any file is created, where it used to be written
+  with replacement characters (PR #443).
 
 Version 13.16
 ---------------
