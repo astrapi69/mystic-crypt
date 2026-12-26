@@ -26,13 +26,18 @@ package io.github.astrapi69.mystic.crypt.openpgp.signing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
@@ -45,8 +50,10 @@ import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.bouncycastle.bcpg.BCPGKey;
@@ -90,6 +97,14 @@ class OpenPgpSignerTest
 
 	private static final byte[] PLUGIN = "the bytes of a plugin zip\n"
 		.getBytes(StandardCharsets.UTF_8);
+
+	/**
+	 * What {@link OpenPgpSigner#write(Path, String, String, OpenPgpSigner.Move)} is given to write
+	 */
+	private static final String ARMORED = "-----BEGIN PGP SIGNATURE-----\n\n-----END PGP SIGNATURE-----\n";
+
+	/** The random part of the name a test hands to the write */
+	private static final String RANDOM_PART = "0123456789abcdef";
 
 	private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
@@ -242,6 +257,128 @@ class OpenPgpSignerTest
 			subkeyFingerprintsOf(protectedKey).get(0), PASSPHRASE.clone(), now());
 
 		assertTrue(verified(plugin, signature, protectedKey).valid());
+	}
+
+	/** The signing leaves the signature beside the file and nothing of its own */
+	@Test
+	void signDetached_leavesNoFileOfItsOwnBesideTheSignature() throws Exception
+	{
+		Path plugin = plugin();
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		Path secretKeyFile = secretKeyFile(protectedKey);
+
+		OpenPgpSigner.signDetached(plugin, signature, secretKeyFile,
+			subkeyFingerprintsOf(protectedKey).get(0), PASSPHRASE.clone(), now());
+
+		assertEquals(Set.of(plugin, secretKeyFile, signature), entriesOf(directory));
+		assertTrue(verified(plugin, signature, protectedKey).valid());
+	}
+
+	/**
+	 * A directory where the signature goes cannot be replaced by it: the signing fails, the
+	 * directory stays, and nothing of the signing is left behind
+	 */
+	@Test
+	void signDetached_refusesADirectoryAtTheSignaturesName_andLeavesItAsItWas() throws Exception
+	{
+		Path plugin = plugin();
+		Path signature = Files.createDirectory(directory.resolve("checksum-plugin-1.0.0.zip.asc"));
+		Path secretKeyFile = secretKeyFile(protectedKey);
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		assertThrows(IOException.class, () -> OpenPgpSigner.signDetached(plugin, signature,
+			secretKeyFile, subkey, PASSPHRASE.clone(), now()));
+
+		assertTrue(Files.isDirectory(signature, LinkOption.NOFOLLOW_LINKS));
+		assertEquals(Set.of(plugin, secretKeyFile, signature), entriesOf(directory));
+	}
+
+	/**
+	 * The name the signature is written under first does not grow with the signature's: a signature
+	 * whose name has 255 bytes, as many as common file systems allow, is written
+	 */
+	@Test
+	void signDetached_writesASignatureWhoseNameHas255Bytes() throws Exception
+	{
+		Path plugin = plugin();
+		String name = "s".repeat(251) + ".asc";
+		Path signature = directory.resolve(name);
+		Path secretKeyFile = secretKeyFile(protectedKey);
+		assertEquals(255, name.getBytes(StandardCharsets.UTF_8).length);
+
+		OpenPgpSigner.signDetached(plugin, signature, secretKeyFile,
+			subkeyFingerprintsOf(protectedKey).get(0), PASSPHRASE.clone(), now());
+
+		assertEquals(Set.of(plugin, secretKeyFile, signature), entriesOf(directory));
+		assertTrue(verified(plugin, signature, protectedKey).valid());
+	}
+
+	/**
+	 * The file is written first in the signature's directory, named a dot, the random part and
+	 * {@code .partial}; it is removed when the move into place fails, and the failure of the move
+	 * is what the caller gets
+	 */
+	@Test
+	void write_removesWhatItWrote_whenTheMoveFails() throws Exception
+	{
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		IOException moveFailed = new IOException("the move failed");
+
+		IOException thrown = assertThrows(IOException.class,
+			() -> OpenPgpSigner.write(signature, ARMORED, RANDOM_PART, (written, target) -> {
+				assertEquals(directory.resolve("." + RANDOM_PART + ".partial"), written);
+				assertTrue(Files.isRegularFile(written, LinkOption.NOFOLLOW_LINKS));
+				throw moveFailed;
+			}));
+
+		assertSame(moveFailed, thrown);
+		assertEquals(Set.of(), entriesOf(directory));
+	}
+
+	/**
+	 * When the file written first cannot be removed after the move failed either, the caller still
+	 * gets the failure of the move, with the failed removal added to it
+	 */
+	@Test
+	void write_addsAFailedRemovalToTheFailureOfTheMove() throws Exception
+	{
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		IOException moveFailed = new IOException("the move failed");
+
+		IOException thrown = assertThrows(IOException.class,
+			() -> OpenPgpSigner.write(signature, ARMORED, RANDOM_PART, (written, target) -> {
+				Files.delete(written);
+				Files.createFile(Files.createDirectory(written).resolve("in-the-way"));
+				throw moveFailed;
+			}));
+
+		assertSame(moveFailed, thrown);
+		assertEquals(1, thrown.getSuppressed().length);
+		assertInstanceOf(DirectoryNotEmptyException.class, thrown.getSuppressed()[0]);
+	}
+
+	/**
+	 * A text that is not ASCII is refused before any file is created, rather than written with a
+	 * replacement
+	 */
+	@Test
+	void write_refusesATextThatIsNotAscii_beforeAnyFileIsCreated() throws Exception
+	{
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+		assertThrows(CharacterCodingException.class,
+			() -> OpenPgpSigner.write(signature, ARMORED + "\u00e4", RANDOM_PART,
+				(written, target) -> fail("nothing was written, so nothing is moved")));
+
+		assertEquals(Set.of(), entriesOf(directory));
+	}
+
+	private static Set<Path> entriesOf(final Path directory) throws IOException
+	{
+		try (Stream<Path> entries = Files.list(directory))
+		{
+			return entries.collect(Collectors.toSet());
+		}
 	}
 
 	/**

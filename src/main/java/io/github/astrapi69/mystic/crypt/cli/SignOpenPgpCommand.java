@@ -26,9 +26,11 @@ package io.github.astrapi69.mystic.crypt.cli;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.Callable;
 
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSignatureMade;
@@ -45,6 +47,14 @@ import picocli.CommandLine.Option;
  * its secret part), with the reason on one line, and 2 when something else prevented signing, a
  * file that cannot be read for one.
  * <p>
+ * {@code --in} may be given more than once, so that one passphrase signs several files, as a
+ * release signs every plugin zip: each signature is written beside its file, and a line is printed
+ * for each in the order given. Every file is looked for before the first is signed, and a
+ * passphrase that does not open the key is found at the first file, so neither leaves a partial set
+ * of signatures; a failure after that, a signature that cannot be written for one, ends the run,
+ * and the signatures written before it stay, each complete on its own. {@code --signature} names
+ * one signature and so takes one {@code --in}.
+ * <p>
  * The key comes from a secret key file ({@code --secret-key}) or straight from a GnuPG home
  * ({@code --gnupg-home}), exactly one of the two.
  * <p>
@@ -52,9 +62,10 @@ import picocli.CommandLine.Option;
  * terminal without echoing it; there is no option that takes it as an argument.
  */
 @Command(name = "sign-openpgp", mixinStandardHelpOptions = true, //
-	description = "Make a detached OpenPGP signature (.asc) over a file with the key named by its "
-		+ "full fingerprint, as gpg --local-user '<fingerprint>!' --armor --detach-sign does; "
-		+ "exit code 0 means written, 1 the key cannot sign, 2 an error before signing.")
+	description = "Make a detached OpenPGP signature (.asc) over a file, or over each of several, "
+		+ "with the key named by its full fingerprint, as gpg --local-user '<fingerprint>!' "
+		+ "--armor --detach-sign does; exit code 0 means written, 1 the key cannot sign, 2 an "
+		+ "error before signing.")
 public class SignOpenPgpCommand implements Callable<Integer>
 {
 
@@ -73,8 +84,10 @@ public class SignOpenPgpCommand implements Callable<Integer>
 	{
 	}
 
-	@Option(names = "--in", required = true, description = "The file to sign.")
-	File in;
+	@Option(names = "--in", required = true, //
+		description = "The file to sign; given more than once, each file is signed with the one "
+			+ "passphrase, its signature beside it.")
+	List<File> in;
 
 	@ArgGroup(exclusive = true, multiplicity = "1")
 	KeySource keySource;
@@ -107,7 +120,8 @@ public class SignOpenPgpCommand implements Callable<Integer>
 	String key;
 
 	@Option(names = "--signature", //
-		description = "Where the signature is written; <file>.asc when not given.")
+		description = "Where the signature is written, with one --in only; <file>.asc when not "
+			+ "given.")
 	File signature;
 
 	@Option(names = "--passphrase-stdin", //
@@ -118,17 +132,17 @@ public class SignOpenPgpCommand implements Callable<Integer>
 	@Override
 	public Integer call()
 	{
-		Path target = signature != null ? signature.toPath() : Path.of(in.getPath() + ".asc");
 		char[] passphrase = null;
 		try
 		{
+			requireOneFileForASignature();
+			requireFiles();
 			passphrase = KEY_PASSPHRASE.resolve(null, passphraseFromStandardInput);
-			OpenPgpSignatureMade made = keySource.secretKey != null
-				? OpenPgpSigner.signDetached(in.toPath(), target, keySource.secretKey.toPath(), key,
-					passphrase)
-				: OpenPgpSigner.signDetachedFromGnuPgHome(in.toPath(), target,
-					keySource.gnupgHome.toPath(), key, passphrase);
-			System.out.println(signedLine(target, made));
+			for (File file : in)
+			{
+				Path target = signatureOf(file);
+				System.out.println(signedLine(target, sign(file.toPath(), target, passphrase)));
+			}
 			return 0;
 		}
 		catch (GeneralSecurityException refused)
@@ -150,6 +164,43 @@ public class SignOpenPgpCommand implements Callable<Integer>
 				Arrays.fill(passphrase, '\0');
 			}
 		}
+	}
+
+	/** {@code --signature} names one signature, which cannot be the signature of several files */
+	private void requireOneFileForASignature()
+	{
+		if (signature != null && in.size() > 1)
+		{
+			throw new IllegalArgumentException(
+				"--signature names one signature, so it takes one --in, not " + in.size());
+		}
+	}
+
+	/** Every file is looked for before the first is signed, so a missing one signs none */
+	private void requireFiles() throws IOException
+	{
+		for (File file : in)
+		{
+			if (!Files.isRegularFile(file.toPath()))
+			{
+				throw new IOException(file + " is not a file");
+			}
+		}
+	}
+
+	private Path signatureOf(final File file)
+	{
+		return signature != null ? signature.toPath() : Path.of(file.getPath() + ".asc");
+	}
+
+	private OpenPgpSignatureMade sign(final Path file, final Path target, final char[] passphrase)
+		throws IOException, GeneralSecurityException
+	{
+		return keySource.secretKey != null
+			? OpenPgpSigner.signDetached(file, target, keySource.secretKey.toPath(), key,
+				passphrase)
+			: OpenPgpSigner.signDetachedFromGnuPgHome(file, target, keySource.gnupgHome.toPath(),
+				key, passphrase);
 	}
 
 	/**
