@@ -27,6 +27,7 @@ package io.github.astrapi69.mystic.crypt.file;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.io.IOException;
@@ -34,11 +35,16 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.AbstractList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import javax.crypto.Cipher;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -51,11 +57,11 @@ import io.github.astrapi69.crypt.data.model.CryptObjectDecorator;
 /**
  * The unit test class for a failed rewrite of the decrypted file in {@link FileDecryptor} and
  * {@link PBEFileDecryptor} (#272). With decorators, {@code onAfterDecrypt} reads the decrypted
- * file, strips the decorators and writes the file again. These tests let that write fail the way a
- * full disk makes it fail: the decrypted file is a symbolic link to a regular file while the
- * decryptor writes and reads it, and the decorator list re-points the link to {@code /dev/full},
- * where every write fails with "No space left on device", when the decryptor asks it for the
- * decorator, which is after the read and before the write.
+ * file, strips the decorators and writes the file again. These tests let that write fail: the
+ * decrypted file lies in a directory of its own, and the decorator list takes away the permission
+ * to create a file there when the decryptor asks it for the decorator, which is after the read and
+ * before the write. The rewrite writes into a new file beside the decrypted one, so it cannot even
+ * begin.
  */
 @EnabledOnOs(OS.LINUX)
 public class DecryptedFileRewriteFailureTest
@@ -68,7 +74,14 @@ public class DecryptedFileRewriteFailureTest
 
 	private static final String CONTENT = "the quick brown fox jumps over the lazy dog";
 
-	private static final Path DEV_FULL = Path.of("/dev/full");
+	@TempDir
+	Path temporaryDirectory;
+
+	/** The directory of the decrypted file, in which the rewrite cannot create a file */
+	private Path out;
+
+	/** The decrypted file as the first write left it, read before the rewrite */
+	private final AtomicReference<byte[]> firstWrite = new AtomicReference<>();
 
 	private static CryptObjectDecorator<String> newDecorator()
 	{
@@ -88,13 +101,46 @@ public class DecryptedFileRewriteFailureTest
 		return model;
 	}
 
+	private static void setPermissions(final Path directory, final String permissions)
+	{
+		try
+		{
+			Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString(permissions));
+		}
+		catch (IOException exception)
+		{
+			throw new UncheckedIOException(exception);
+		}
+	}
+
 	/**
-	 * The model of a decryptor whose decorator list re-points the given link to /dev/full when the
+	 * Creates the directory of the decrypted file and skips the test for a user whom a directory
+	 * without the write permission does not stop, such as root
+	 */
+	@BeforeEach
+	void setUp() throws IOException
+	{
+		out = Files.createDirectory(temporaryDirectory.resolve("out"));
+		setPermissions(out, "r-x------");
+		boolean refused = !Files.isWritable(out);
+		setPermissions(out, "rwx------");
+		assumeTrue(refused, "a directory without the write permission does not stop this user");
+	}
+
+	@AfterEach
+	void tearDown()
+	{
+		setPermissions(out, "rwx------");
+	}
+
+	/**
+	 * The model of a decryptor whose decorator list keeps the decrypted file as the first write
+	 * left it, and then takes away the permission to create a file in its directory, when the
 	 * decryptor asks it for its decorator. The list is set after the build, because the builder
 	 * copies a list and would ask for the decorator while copying it.
 	 */
-	private static CryptModel<Cipher, String, String> newDecryptionModelThatFailsTheRewrite(
-		final Path decryptedLink)
+	private CryptModel<Cipher, String, String> newDecryptionModelThatFailsTheRewrite(
+		final Path decryptedFile)
 	{
 		CryptModel<Cipher, String, String> model = newCryptModel();
 		CryptObjectDecorator<String> decorator = newDecorator();
@@ -103,7 +149,8 @@ public class DecryptedFileRewriteFailureTest
 			@Override
 			public CryptObjectDecorator<String> get(final int index)
 			{
-				repoint(decryptedLink, DEV_FULL);
+				keepTheFirstWrite(decryptedFile);
+				setPermissions(out, "r-x------");
 				return decorator;
 			}
 
@@ -116,12 +163,11 @@ public class DecryptedFileRewriteFailureTest
 		return model;
 	}
 
-	private static void repoint(final Path link, final Path target)
+	private void keepTheFirstWrite(final Path decryptedFile)
 	{
 		try
 		{
-			Files.delete(link);
-			Files.createSymbolicLink(link, target);
+			firstWrite.set(Files.readAllBytes(decryptedFile));
 		}
 		catch (IOException exception)
 		{
@@ -129,50 +175,49 @@ public class DecryptedFileRewriteFailureTest
 		}
 	}
 
-	private static File newFileToEncrypt(final Path directory) throws IOException
+	private File newFileToEncrypt() throws IOException
 	{
-		return Files
-			.writeString(directory.resolve("secret-message.txt"), CONTENT, StandardCharsets.UTF_8)
-			.toFile();
+		return Files.writeString(temporaryDirectory.resolve("secret-message.txt"), CONTENT,
+			StandardCharsets.UTF_8).toFile();
 	}
 
-	private static File newEncryptedFile(final Path directory)
+	private File newEncryptedFile()
 	{
-		return directory.resolve("secret-message.enc").toFile();
+		return temporaryDirectory.resolve("secret-message.enc").toFile();
 	}
 
-	/** A link that the decryptor writes the decrypted bytes through, to a regular file. */
-	private static Path newDecryptedLink(final Path directory) throws IOException
+	/** The decrypted file is as the first write left it, and no other file is in its directory */
+	private void assertTheDecryptedFileIsTheFirstWrite(final Path decrypted) throws IOException
 	{
-		Path regularFile = Files.createFile(directory.resolve("decrypted-target.txt"));
-		return Files.createSymbolicLink(directory.resolve("decrypted.txt"), regularFile);
+		assertArrayEquals(firstWrite.get(), Files.readAllBytes(decrypted));
+		try (Stream<Path> files = Files.list(out))
+		{
+			assertEquals(List.of(decrypted), files.toList());
+		}
 	}
 
 	/**
 	 * A {@link PBEFileDecryptor} that deletes the encrypted file after the decryption fails with
 	 * the {@link IOException} of the failed rewrite, and keeps the encrypted original as it was.
 	 *
-	 * @param temporaryDirectory
-	 *            the temporary directory of this test
 	 * @throws Exception
 	 *             is thrown if an error occurs
 	 */
 	@Test
-	public void pbeFileDecryptor_aFailedRewrite_failsTheDecryption_andKeepsTheEncryptedOriginal(
-		@TempDir Path temporaryDirectory) throws Exception
+	public void pbeFileDecryptor_aFailedRewrite_failsTheDecryption_andKeepsTheEncryptedOriginal()
+		throws Exception
 	{
-		File encrypted = new PBEFileEncryptor(newEncryptionModel(),
-			newEncryptedFile(temporaryDirectory)).encrypt(newFileToEncrypt(temporaryDirectory));
+		File encrypted = new PBEFileEncryptor(newEncryptionModel(), newEncryptedFile())
+			.encrypt(newFileToEncrypt());
 		byte[] encryptedBytes = Files.readAllBytes(encrypted.toPath());
-		Path decryptedLink = newDecryptedLink(temporaryDirectory);
+		Path decrypted = out.resolve("decrypted.txt");
 		PBEFileDecryptor decryptor = new PBEFileDecryptor(
-			newDecryptionModelThatFailsTheRewrite(decryptedLink), decryptedLink.toFile(),
+			newDecryptionModelThatFailsTheRewrite(decrypted), decrypted.toFile(),
 			PBEFileDecryptor.DEFAULT_DECRYPTED_FILE_EXTENSION, true);
 
 		assertThrows(IOException.class, () -> decryptor.decrypt(encrypted));
 
-		assertEquals(DEV_FULL, Files.readSymbolicLink(decryptedLink),
-			"the rewrite went to /dev/full");
+		assertTheDecryptedFileIsTheFirstWrite(decrypted);
 		assertArrayEquals(encryptedBytes, Files.readAllBytes(encrypted.toPath()),
 			"the encrypted original is kept as it was");
 	}
@@ -180,24 +225,20 @@ public class DecryptedFileRewriteFailureTest
 	/**
 	 * A {@link FileDecryptor} fails with the {@link IOException} of the failed rewrite.
 	 *
-	 * @param temporaryDirectory
-	 *            the temporary directory of this test
 	 * @throws Exception
 	 *             is thrown if an error occurs
 	 */
 	@Test
-	public void fileDecryptor_aFailedRewrite_failsTheDecryption(@TempDir Path temporaryDirectory)
-		throws Exception
+	public void fileDecryptor_aFailedRewrite_failsTheDecryption() throws Exception
 	{
-		File encrypted = new FileEncryptor(newEncryptionModel(),
-			newEncryptedFile(temporaryDirectory)).encrypt(newFileToEncrypt(temporaryDirectory));
-		Path decryptedLink = newDecryptedLink(temporaryDirectory);
+		File encrypted = new FileEncryptor(newEncryptionModel(), newEncryptedFile())
+			.encrypt(newFileToEncrypt());
+		Path decrypted = out.resolve("decrypted.txt");
 		FileDecryptor decryptor = new FileDecryptor(
-			newDecryptionModelThatFailsTheRewrite(decryptedLink), decryptedLink.toFile());
+			newDecryptionModelThatFailsTheRewrite(decrypted), decrypted.toFile());
 
 		assertThrows(IOException.class, () -> decryptor.decrypt(encrypted));
 
-		assertEquals(DEV_FULL, Files.readSymbolicLink(decryptedLink),
-			"the rewrite went to /dev/full");
+		assertTheDecryptedFileIsTheFirstWrite(decrypted);
 	}
 }

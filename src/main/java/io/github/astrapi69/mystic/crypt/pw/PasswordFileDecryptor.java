@@ -77,9 +77,11 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 	 *
 	 * <p>
 	 * The salt is read from the first bytes of the encrypted file, matching what
-	 * {@link PasswordFileEncryptor#encrypt(File)} writes. A decryption the cipher refuses, because
-	 * the password is wrong or the file is damaged, fails with an {@link java.io.IOException} whose
-	 * cause is the cipher's, and leaves no decrypted file behind ({@link DecryptedFiles#write}).
+	 * {@link PasswordFileEncryptor#encrypt(File)} writes. The decrypted file is a new one that
+	 * replaces a file of its name. A decryption the cipher refuses, because the password is wrong
+	 * or the file is damaged, fails with an {@link java.io.IOException} whose cause is the
+	 * cipher's, writes no decrypted file and leaves one that was there before as it was
+	 * ({@link DecryptedFiles#write}).
 	 */
 	@Override
 	public File decrypt(final File encrypted) throws Exception
