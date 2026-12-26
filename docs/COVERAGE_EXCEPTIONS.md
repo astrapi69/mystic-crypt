@@ -2,7 +2,7 @@
 
 Every line, branch and mutant that the suites do not cover or kill, with the reason. Companion to
 [TESTING.md](TESTING.md); measured on the same trees as the numbers there (2026-08-26; the
-`mystic-crypt` section again on 2026-12-26, commit `fc2d7170`). The
+`mystic-crypt` section again on 2026-12-26, commit `ee8a30e5`). The
 "equivalent mutant" judgements are reasoning from the source, checked by an adversarial
 verification stage that tried to construct a distinguishing test for each one - not a formal proof,
 except where noted below as verified by bytecode inspection (`javap -c`) or exhaustive fuzzing,
@@ -50,7 +50,7 @@ reset digest). Removing the guards killed the mutants and simplified the method 
 (PR #5). See ["Why not literal 100%"](#why-not-literal-100) for how the remaining three were told
 apart from those two.
 
-## `mystic-crypt` - 6 lines / 0 branches uncovered; 22 mutants not detected of 2511
+## `mystic-crypt` - 6 lines / 0 branches uncovered; 22 mutants not detected of 2539
 
 Uncovered lines:
 
@@ -171,7 +171,7 @@ The other two stay:
 
 **A file that only an administrator can set up:**
 
-- `OwnersFile.takeOverPermissions` (line 310) and `OwnersFile.update` (line 158), each an empty
+- `OwnersFile.takeOverPermissions` (line 350) and `OwnersFile.update` (line 159), each an empty
   list instead of the sentences on what could not be kept, and `KeystoreCommand.store` (line 145), which
   no longer prints them. There is such a sentence only when the file belongs to another user, or to a
   group the user is not in, in a directory that lets the user replace it all the same. An ordinary
@@ -193,7 +193,7 @@ and failed, and it is merged after 14.0. What each showed:
 | `SignOpenPgpCommand.call` (166, 168): the overwriting of the passphrase removed, and its condition negated | no test could see it; the passphrase has to go through `SecretCopies` for that, so this one changes the command as well |
 | `KeyEnvelope.read` (201): `+ 1` as `- 1` in a length check | no envelope was cut exactly before the length of its nonce |
 | `KeyFileExpression.token` (233): `<` as `<=` | the check is redundant, an entry that ends in a token is refused with the same message without it, and goes |
-| `OwnersFile.write` (116): the check for a read-only file removed | the file system refuses the write as well, and the test used a file whose permissions show no difference |
+| `OwnersFile.write` (117): the check for a read-only file removed | the file system refuses the write as well, and the test used a file whose permissions show no difference |
 | `PublicKeyEncryptor.newCipher` (226, 227): `init` removed, null returned | nothing used the cipher that `getModel()` hands out |
 | `SecretCopies` watch (252): `ThreadLocal.remove` removed | a watch that an earlier test left open on the same thread hid it |
 
@@ -251,11 +251,11 @@ earns its keep:
 ## Why not literal 100%
 
 `crypt-api` and `crypt-data` are at 100.0%. `mystic-crypt` is at 99.1% (21 survivors and 1 mutant
-without coverage of 2511, measured 2026-12-26 on `fc2d7170`). This section is the answer to "why not
+without coverage of 2539, measured 2026-12-26 on `ee8a30e5`). This section is the answer to "why not
 push those to 100% too" - worked through for every survivor that is argued to stay, not asserted in
 general: the ones below, and the six argued in the `mystic-crypt` section alone
 (`WipingCharWriter.ensureRoomFor:115` and `OpenPgpSignatures.armored:500`, equivalent;
-`SecretInput.terminal:227`, `OwnersFile:310` and `:158` and `KeystoreCommand.store:145`,
+`SecretInput.terminal:227`, `OwnersFile:350` and `:159` and `KeystoreCommand.store:145`,
 bound to the environment). The 12 with a written test are not part of it. It was written
 after four rounds of exactly that push: the first round (PR #69) killed everything killable and
 argued the rest was equivalent; the second round (PR #5, PR #76) went back over every argued
