@@ -170,10 +170,11 @@ public class FileDecryptor extends AbstractFileDecryptor
 				decryptedFileString = CryptObjectDecoratorExtensions
 					.undecorateWithStringDecorator(decryptedFileString, decorators.get(i));
 			}
-			// The JDK write throws when it fails. StoreFileExtensions.toFile from file-worker wrote
+			// The write throws when it fails. StoreFileExtensions.toFile from file-worker wrote
 			// through a PrintWriter, which swallows the IOException of a failed write, so a full
 			// disk left a cut off file unreported (#272).
-			Files.writeString(decryptedFile.toPath(), decryptedFileString, StandardCharsets.UTF_8);
+			DecryptedFiles.replace(decryptedFile,
+				decryptedFileString.getBytes(StandardCharsets.UTF_8));
 		}
 	}
 
@@ -194,8 +195,9 @@ public class FileDecryptor extends AbstractFileDecryptor
 	}
 
 	/**
-	 * Performs the actual decryption process, through {@link DecryptedFiles#write}: a decryption
-	 * the cipher refuses fails, and leaves no decrypted file behind
+	 * Performs the actual decryption process, through {@link DecryptedFiles#write}: the decrypted
+	 * file is a new one that replaces a file of its name, and a decryption the cipher refuses
+	 * fails, writes no decrypted file and leaves one that was there before as it was
 	 *
 	 * @param encrypted
 	 *            the encrypted file

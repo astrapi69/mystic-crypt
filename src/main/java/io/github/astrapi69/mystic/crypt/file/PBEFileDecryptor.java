@@ -255,11 +255,12 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 				decryptedFileString = CryptObjectDecoratorExtensions
 					.undecorateWithStringDecorator(decryptedFileString, decorators.get(i));
 			}
-			// The JDK write throws when it fails, before the encrypted original is deleted below.
+			// The write throws when it fails, before the encrypted original is deleted below.
 			// StoreFileExtensions.toFile from file-worker wrote through a PrintWriter, which
 			// swallows the IOException of a failed write: on a full disk both copies were lost
 			// (#272).
-			Files.writeString(decryptedFile.toPath(), decryptedFileString, StandardCharsets.UTF_8);
+			DecryptedFiles.replace(decryptedFile,
+				decryptedFileString.getBytes(StandardCharsets.UTF_8));
 		}
 		if (this.deleteEncryptedFileAfterDecryption)
 		{
@@ -285,9 +286,10 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 	}
 
 	/**
-	 * Performs the actual decryption process, through {@link DecryptedFiles#write}: a decryption
-	 * the cipher refuses fails before the encrypted file could be deleted, and leaves no decrypted
-	 * file behind
+	 * Performs the actual decryption process, through {@link DecryptedFiles#write}: the decrypted
+	 * file is a new one that replaces a file of its name, and a decryption the cipher refuses fails
+	 * before the encrypted file could be deleted, writes no decrypted file and leaves one that was
+	 * there before as it was
 	 *
 	 * @param encrypted
 	 *            the encrypted file
