@@ -49,9 +49,14 @@ import io.github.astrapi69.crypt.data.model.CryptObjectDecorator;
 import io.github.astrapi69.mystic.crypt.core.AbstractFileEncryptor;
 import io.github.astrapi69.mystic.crypt.decorator.CryptObjectDecoratorExtensions;
 import io.github.astrapi69.mystic.crypt.io.CryptoCipherInputStream;
+import io.github.astrapi69.mystic.crypt.io.SourceFiles;
 
 /**
  * The class {@link FileEncryptor} can encrypt files with the given crypt model.
+ * <p>
+ * A file is never encrypted into itself: where the target is the file to encrypt, as the default
+ * target of a file that already ends with the extension of the encrypted file is, it is refused
+ * with an {@link IllegalArgumentException} and stays as it is.
  */
 public class FileEncryptor extends AbstractFileEncryptor
 {
@@ -59,8 +64,8 @@ public class FileEncryptor extends AbstractFileEncryptor
 	/** The Constant serialVersionUID. */
 	private static final long serialVersionUID = 1L;
 
-	/** The encrypted file. */
-	private File encryptedFile;
+	/** The target this encryptor was made with, or null to name one after each file */
+	private final File encryptedFile;
 
 	/**
 	 * Instantiates a new {@link FileEncryptor} object with the given {@link CryptModel}
@@ -139,11 +144,8 @@ public class FileEncryptor extends AbstractFileEncryptor
 	@Override
 	public File encrypt(final File toEncrypt) throws Exception
 	{
-		if (encryptedFile == null)
-		{
-			final String filename = FilenameUtils.getBaseName(toEncrypt.getName());
-			encryptedFile = newEncryptedFile(toEncrypt.getParent(), filename + ".enc");
-		}
+		File target = targetOf(toEncrypt);
+		SourceFiles.refuseAsTarget(toEncrypt, target);
 		List<CryptObjectDecorator<String>> decorators = getModel().getDecorators();
 		InputStream source;
 		if (decorators != null && !decorators.isEmpty())
@@ -174,18 +176,25 @@ public class FileEncryptor extends AbstractFileEncryptor
 		try (
 			CryptoCipherInputStream cis = new CryptoCipherInputStream(source,
 				getModel().getCipher());
-			OutputStream out = new FileOutputStream(encryptedFile))
+			OutputStream out = new FileOutputStream(target))
 		{
 			cis.transferTo(out);
 		}
-		return encryptedFile;
+		return target;
+	}
+
+	/** The target this encryptor was made with, or the one named after the file to encrypt */
+	private File targetOf(final File toEncrypt)
+	{
+		return encryptedFile != null
+			? encryptedFile
+			: newEncryptedFile(toEncrypt.getParent(),
+				FilenameUtils.getBaseName(toEncrypt.getName()) + ".enc");
 	}
 
 	/**
-	 *
-	 * Factory method for creating the new decrypted {@link File} if it is not exists. This method
-	 * is invoked in the constructor from the derived classes and can be overridden so users can
-	 * provide their own version of creating the new decrypted {@link File}
+	 * Names the encrypted file of a file that is encrypted without a given target file. This method
+	 * is invoked for every such file and can be overridden to name it otherwise
 	 *
 	 * @param parent
 	 *            the parent directory
