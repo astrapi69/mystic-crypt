@@ -162,16 +162,16 @@ class KeyWritingAcrossAlgorithmsTest
 	}
 
 	/**
-	 * Which algorithms have a traditional form is a fact about crypt-data, and this repository
-	 * depends on it: the CLI refuses PKCS#1 exactly where there is none (#127). Pinning the set
-	 * here means a change on that side fails this build instead of changing what the CLI accepts
+	 * The CLI refuses PKCS#1 exactly where a key has no traditional form (#127). crypt-data decides
+	 * which keys have one, and {@link KeyFileWriter} takes RSASSA-PSS out. Pinning the set here
+	 * means a change on either side fails this build instead of changing what the CLI accepts
 	 * without anyone noticing.
 	 *
 	 * @throws Exception
 	 *             if a key cannot be generated or written
 	 */
 	@Test
-	void exactlyFourAlgorithmsHaveATraditionalFormOfTheirOwn() throws Exception
+	void exactlyThreeAlgorithmsHaveATraditionalFormOfTheirOwn() throws Exception
 	{
 		List<String> traditional = new ArrayList<>();
 		for (KeyPairGeneratorAlgorithm algorithm : generatableAlgorithms().toList())
@@ -183,8 +183,7 @@ class KeyWritingAcrossAlgorithmsTest
 			}
 		}
 
-		assertEquals(List.of("DSA", "EC", "RSA", "RSASSA_PSS"),
-			traditional.stream().sorted().toList(),
+		assertEquals(List.of("DSA", "EC", "RSA"), traditional.stream().sorted().toList(),
 			"the CLI refuses PKCS#1 outside this set, so the set changing is a change in what the "
 				+ "CLI accepts");
 	}

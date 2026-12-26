@@ -25,6 +25,7 @@
 package io.github.astrapi69.mystic.crypt.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -43,30 +44,30 @@ class RsassaPssKeyFileCommandTest extends AbstractCliTest
 {
 
 	@Test
-	void keygenWritesPkcs1AsAPlainRsaKey(@TempDir File tempDir) throws Exception
+	void keygenRefusesPkcs1(@TempDir File tempDir)
 	{
 		File privateKey = new File(tempDir, "pss.pem");
 
-		assertEquals(0, run("keygen", "-a", "RSASSA_PSS", "-s", "2048", "--format", "pkcs1",
-			"--out-private", privateKey.getPath()), "stderr was: '" + err + "'");
+		assertEquals(2, run("keygen", "-a", "RSASSA_PSS", "-s", "2048", "--format", "pkcs1",
+			"--out-private", privateKey.getPath()));
 
-		assertEquals("-----BEGIN RSA PRIVATE KEY-----",
-			Files.readAllLines(privateKey.toPath()).get(0));
-		assertEquals("RSA", KeyFileReader.readPrivateKey(privateKey, "RSA").getAlgorithm());
+		assertFalse(privateKey.exists(), "nothing may be written");
+		assertTrue(err.contains("RSASSA-PSS") && err.contains("PKCS#8"),
+			"stderr was: '" + err + "'");
 	}
 
 	@Test
-	void convertWritesPkcs1AsAPlainRsaKey(@TempDir File tempDir) throws Exception
+	void convertRefusesPkcs1(@TempDir File tempDir)
 	{
 		File privateKey = pssKey(tempDir);
 		File converted = new File(tempDir, "converted.pem");
 
-		assertEquals(0, run("convert", "--in", privateKey.getPath(), "--to", "pkcs1", "--out",
-			converted.getPath()), "stderr was: '" + err + "'");
+		assertEquals(2, run("convert", "--in", privateKey.getPath(), "--to", "pkcs1", "--out",
+			converted.getPath()));
 
-		assertEquals("-----BEGIN RSA PRIVATE KEY-----",
-			Files.readAllLines(converted.toPath()).get(0));
-		assertEquals("RSA", KeyFileReader.readPrivateKey(converted, "RSA").getAlgorithm());
+		assertFalse(converted.exists(), "nothing may be written");
+		assertTrue(err.contains("RSASSA-PSS") && err.contains("PKCS#8"),
+			"stderr was: '" + err + "'");
 	}
 
 	@Test
