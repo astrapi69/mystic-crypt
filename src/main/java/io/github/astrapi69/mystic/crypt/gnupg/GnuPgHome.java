@@ -25,7 +25,6 @@
 package io.github.astrapi69.mystic.crypt.gnupg;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -34,6 +33,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.bouncycastle.gpg.keybox.KeyBlob;
@@ -242,15 +242,30 @@ public final class GnuPgHome
 			throw new IOException(keybox + " is larger than " + MAXIMUM_KEYBOX_SIZE
 				+ " bytes, which no keybox of a person's keys reaches; it is not read");
 		}
-		List<PGPPublicKeyRing> rings = new ArrayList<>();
-		try (InputStream in = Files.newInputStream(keybox))
+		byte[] content = Files.readAllBytes(keybox);
+		try
 		{
-			for (KeyBlob blob : new BcKeyBox(in).getKeyBlobs())
+			return keyRingsIn(content);
+		}
+		catch (IOException | RuntimeException unreadable)
+		{
+			// the parser meets bytes that may be damaged or half written: whatever it throws on
+			// them, the answer is that this file cannot be read, as the callers are promised
+			throw new IOException(keybox + " cannot be read as a keybox: "
+				+ Objects.toString(unreadable.getMessage(), unreadable.getClass().getSimpleName()),
+				unreadable);
+		}
+	}
+
+	/** The OpenPGP certificates of a keybox; a certificate gpgsm keeps there is passed over */
+	private static List<PGPPublicKeyRing> keyRingsIn(final byte[] keybox) throws IOException
+	{
+		List<PGPPublicKeyRing> rings = new ArrayList<>();
+		for (KeyBlob blob : new BcKeyBox(keybox).getKeyBlobs())
+		{
+			if (blob instanceof PublicKeyRingBlob publicKeys)
 			{
-				if (blob instanceof PublicKeyRingBlob publicKeys)
-				{
-					rings.add(publicKeys.getPGPPublicKeyRing());
-				}
+				rings.add(publicKeys.getPGPPublicKeyRing());
 			}
 		}
 		return rings;
