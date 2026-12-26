@@ -37,6 +37,9 @@ ADDED:
   for a pipe, and not where the file system has no POSIX permissions (PR #466).
 - `SourceFiles.refuseAsTarget(File, File)` in `io.github.astrapi69.mystic.crypt.io` refuses a target that is the file to
   read, also under another name (PR #465).
+- `DecryptedFiles.replace(File, byte[])`, `OwnersFile.write(Path, byte[])` and `OwnersFile.update(Path, byte[])` in the
+  same package write a decrypted file and files that belong to the user alone, such as a private key; their Javadoc says
+  how each treats a file that is there (PR #461, PR #464).
 
 CHANGED:
 
@@ -49,6 +52,22 @@ CHANGED:
   the releases up to 9 among them, and any other padding. `PrivateKeyDecryptor` reads the serialized envelope of the
   releases before, `AES` content included, for input that starts with the stream magic `AC ED` and nothing else (#343,
   PR #414).
+- **Breaking:** `PrivateKeyDecryptor` reads that serialized envelope only when its cipher was created with a
+  transformation of RSA, a mode and an OAEP padding, of whatever digest. A decryptor set to another transformation
+  refuses it and names the transformation it is set to. An envelope whose content key was encrypted under another
+  padding opens with the release that wrote it. The binary envelope names its key transport and is not affected
+  (PR #460).
+- **Breaking:** `FileDecryptor`, `PBEFileDecryptor` and `PasswordFileDecryptor` write the decrypted file into a new file
+  in the directory of the target, named a dot, sixteen hex digits and `.partial`, and move it onto the target in one
+  step once the decryption succeeded. The directory has to allow creating a file. The result has the permissions
+  `rw-------`, also when it replaces a file that had others; on Windows it gets the access control list of the
+  directory. A decryption that fails leaves a file that was there before as it was; until now that file was lost. A
+  pipe or a device is refused as the target; up to 13.17 the content went into it (PR #461, PR #468).
+- **Breaking:** the commands create private keys, shares, decrypted files and key stores with the permissions
+  `rw-------`. A file that is there loses the permissions of its group and of all others when a private key, a share or
+  a decrypted file goes into it, and one that is read-only or belongs to another user is refused. A key store that is
+  changed keeps its owner, its group and its permissions. `der2pem` prints a key without writing a file in between.
+  On Windows a file gets the access control list of its directory, as before (PR #464).
 - The commands read a passphrase from standard input or from a passphrase file without making a `String` of it, and
   overwrite every buffer it went through. `hash`, `verify`, `keystore`, `checksum` and `share split` still turn it into
   one, because the call behind them takes one (PR #452).
