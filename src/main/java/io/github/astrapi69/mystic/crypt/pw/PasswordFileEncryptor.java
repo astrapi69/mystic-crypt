@@ -38,9 +38,14 @@ import org.apache.commons.io.FilenameUtils;
 import io.github.astrapi69.crypt.api.Cryptor;
 import io.github.astrapi69.crypt.api.FileEncryptor;
 import io.github.astrapi69.mystic.crypt.io.CryptoCipherInputStream;
+import io.github.astrapi69.mystic.crypt.io.SourceFiles;
 
 /**
  * The class {@link PasswordFileEncryptor} is a simple {@link FileEncryptor} implementation.
+ * <p>
+ * A file is never encrypted into itself: where the target is the file to encrypt, as the default
+ * target of a file that already ends with {@code .enc} is, it is refused with an
+ * {@link IllegalArgumentException} and stays as it is.
  *
  * @author Asterios Raptis
  * @version 1.0
@@ -48,8 +53,8 @@ import io.github.astrapi69.mystic.crypt.io.CryptoCipherInputStream;
 public class PasswordFileEncryptor implements FileEncryptor, Cryptor
 {
 
-	/** The encrypted file. */
-	private File encryptedFile;
+	/** The target this encryptor was made with, or null to name one after each file */
+	private final File encryptedFile;
 
 	/**
 	 * The normalized password.
@@ -94,23 +99,28 @@ public class PasswordFileEncryptor implements FileEncryptor, Cryptor
 	public File encrypt(final File toEncrypt) throws Exception
 	{
 		Objects.requireNonNull(toEncrypt);
-		if (encryptedFile == null)
-		{
-			final String filename = FilenameUtils.getBaseName(toEncrypt.getName());
-			encryptedFile = newEncryptedFile(toEncrypt.getParent(), filename + ".enc");
-		}
+		File target = targetOf(toEncrypt);
+		SourceFiles.refuseAsTarget(toEncrypt, target);
 		byte[] salt = PbeCipherSupport.newSalt();
 		Cipher cipher = PbeCipherSupport.newCipher(normalizedPassword, newOperationMode(), salt);
-		try (OutputStream out = new FileOutputStream(encryptedFile))
+		try (
+			CryptoCipherInputStream ciphertext = new CryptoCipherInputStream(
+				new FileInputStream(toEncrypt), cipher);
+			OutputStream out = new FileOutputStream(target))
 		{
 			out.write(salt);
-			try (CryptoCipherInputStream cis = new CryptoCipherInputStream(
-				new FileInputStream(toEncrypt), cipher))
-			{
-				cis.transferTo(out);
-			}
+			ciphertext.transferTo(out);
 		}
-		return encryptedFile;
+		return target;
+	}
+
+	/** The target this encryptor was made with, or the one named after the file to encrypt */
+	private File targetOf(final File toEncrypt)
+	{
+		return encryptedFile != null
+			? encryptedFile
+			: newEncryptedFile(toEncrypt.getParent(),
+				FilenameUtils.getBaseName(toEncrypt.getName()) + ".enc");
 	}
 
 	/**
@@ -133,10 +143,8 @@ public class PasswordFileEncryptor implements FileEncryptor, Cryptor
 	}
 
 	/**
-	 *
-	 * Factory method for creating the new decrypted {@link File} if it is not exists. This method
-	 * is invoked in the constructor from the derived classes and can be overridden so users can
-	 * provide their own version of creating the new decrypted {@link File}
+	 * Names the encrypted file of a file that is encrypted without a given target file. This method
+	 * is invoked for every such file and can be overridden to name it otherwise
 	 *
 	 * @param parent
 	 *            the parent directory

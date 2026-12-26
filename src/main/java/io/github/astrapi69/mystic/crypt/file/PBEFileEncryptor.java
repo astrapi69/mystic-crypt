@@ -51,9 +51,14 @@ import io.github.astrapi69.file.delete.DeleteFileExtensions;
 import io.github.astrapi69.mystic.crypt.core.AbstractFileEncryptor;
 import io.github.astrapi69.mystic.crypt.decorator.CryptObjectDecoratorExtensions;
 import io.github.astrapi69.mystic.crypt.io.CryptoCipherInputStream;
+import io.github.astrapi69.mystic.crypt.io.SourceFiles;
 
 /**
  * The class {@link PBEFileEncryptor} can encrypt files with the given crypt model.
+ * <p>
+ * A file is never encrypted into itself: where the target is the file to encrypt, as the default
+ * target of a file that already ends with the extension of the encrypted file is, it is refused
+ * with an {@link IllegalArgumentException} and stays as it is.
  */
 public class PBEFileEncryptor extends AbstractFileEncryptor
 {
@@ -67,8 +72,8 @@ public class PBEFileEncryptor extends AbstractFileEncryptor
 	 * only the encrypted file will be the result, otherwise both files will not be deleted
 	 */
 	private final boolean deleteFileAfterEncryption;
-	/** The encrypted file. */
-	private File encryptedFile;
+	/** The target this encryptor was made with, or null to name one after each file */
+	private final File encryptedFile;
 	/** The encrypted file extension */
 	private String encryptedFileExtension = DEFAULT_ENCRYPTED_FILE_EXTENSION;
 
@@ -214,12 +219,8 @@ public class PBEFileEncryptor extends AbstractFileEncryptor
 	@Override
 	public File encrypt(final File toEncrypt) throws Exception
 	{
-		if (encryptedFile == null)
-		{
-			final String filename = FilenameUtils.getBaseName(toEncrypt.getName());
-			encryptedFile = newEncryptedFile(toEncrypt.getParent(),
-				filename + encryptedFileExtension);
-		}
+		File target = targetOf(toEncrypt);
+		SourceFiles.refuseAsTarget(toEncrypt, target);
 		List<CryptObjectDecorator<String>> decorators = getModel().getDecorators();
 		InputStream source;
 		if (decorators != null && !decorators.isEmpty())
@@ -250,7 +251,7 @@ public class PBEFileEncryptor extends AbstractFileEncryptor
 		try (
 			CryptoCipherInputStream cis = new CryptoCipherInputStream(source,
 				getModel().getCipher());
-			OutputStream out = new FileOutputStream(encryptedFile))
+			OutputStream out = new FileOutputStream(target))
 		{
 			cis.transferTo(out);
 		}
@@ -258,14 +259,21 @@ public class PBEFileEncryptor extends AbstractFileEncryptor
 		{
 			DeleteFileExtensions.delete(toEncrypt);
 		}
-		return encryptedFile;
+		return target;
+	}
+
+	/** The target this encryptor was made with, or the one named after the file to encrypt */
+	private File targetOf(final File toEncrypt)
+	{
+		return encryptedFile != null
+			? encryptedFile
+			: newEncryptedFile(toEncrypt.getParent(),
+				FilenameUtils.getBaseName(toEncrypt.getName()) + encryptedFileExtension);
 	}
 
 	/**
-	 *
-	 * Factory method for creating the new decrypted {@link File} if it is not exists. This method
-	 * is invoked in the constructor from the derived classes and can be overridden so users can
-	 * provide their own version of creating the new decrypted {@link File}
+	 * Names the encrypted file of a file that is encrypted without a given target file. This method
+	 * is invoked for every such file and can be overridden to name it otherwise
 	 *
 	 * @param parent
 	 *            the parent directory

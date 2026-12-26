@@ -24,10 +24,8 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.security.KeyPair;
 import java.security.KeyStore;
 import java.security.cert.Certificate;
@@ -50,6 +48,7 @@ import io.github.astrapi69.crypt.data.key.CertificateExtensions;
 import io.github.astrapi69.crypt.data.key.KeyStoreExtensions;
 import io.github.astrapi69.crypt.data.key.reader.CertificateReader;
 import io.github.astrapi69.crypt.data.key.writer.CertificateWriter;
+import io.github.astrapi69.mystic.crypt.io.OwnersFile;
 import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -125,10 +124,10 @@ public class KeystoreCommand implements Runnable
 	/**
 	 * Writes the key store back to its file. Deliberately not {@code KeyStoreExtensions.store(..)}
 	 * or the {@code addAndStore*} helpers: those truncate the target in place, so a failed write
-	 * would destroy every entry. This writes to a temporary file in the same directory first and
-	 * moves it over the target atomically, so a failed write (full disk, killed process) cannot
-	 * leave a truncated store behind. The store keeps the type it was opened with, whatever that
-	 * is.
+	 * would destroy every entry. {@link OwnersFile#update} writes a new file in the same directory
+	 * first and moves it over the target atomically, so a failed write (full disk, killed process)
+	 * cannot leave a truncated store behind, and the store keeps its permissions; what of them
+	 * could not be kept is reported. It also keeps the type it was opened with, whatever that is.
 	 *
 	 * @param keyStore
 	 *            the key store to write
@@ -141,14 +140,9 @@ public class KeystoreCommand implements Runnable
 	 */
 	private static void store(KeyStore keyStore, File file, String password) throws Exception
 	{
-		File temp = File.createTempFile(file.getName() + ".", ".tmp",
-			file.getAbsoluteFile().getParentFile());
-		try (OutputStream outputStream = Files.newOutputStream(temp.toPath()))
-		{
-			keyStore.store(outputStream, password.toCharArray());
-		}
-		Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
-			StandardCopyOption.ATOMIC_MOVE);
+		ByteArrayOutputStream content = new ByteArrayOutputStream();
+		keyStore.store(content, password.toCharArray());
+		OwnersFile.update(file.toPath(), content.toByteArray()).forEach(CliSupport::report);
 	}
 
 	/**
@@ -303,7 +297,9 @@ public class KeystoreCommand implements Runnable
 				throw new IllegalArgumentException(
 					"'" + store.file + "' already exists; delete it first or choose another file.");
 			}
-			KeyStoreFactory.newKeyStore(store.file, store.type().getType(), store.password());
+			KeyStore empty = KeyStore.getInstance(store.type().getType());
+			empty.load(null, store.password().toCharArray());
+			store(empty, store.file, store.password());
 			System.out.println("created " + store.file);
 			return 0;
 		}

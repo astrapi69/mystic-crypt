@@ -92,7 +92,8 @@ import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
  *
  * The header, every byte before the ciphertext, is the additional authenticated data of the
  * content. The legacy envelope, a Java-serialized object, stays readable
- * ({@link PublishedEnvelopesStillOpenTest}); only bytes that start with its stream magic
+ * ({@link PublishedEnvelopesStillOpenTest}) by a decryptor whose RSA cipher has an OAEP padding
+ * ({@link LegacyEnvelopeKeyTransportTest}); only bytes that start with its stream magic
  * {@code AC ED} are read as one.
  */
 class KeyEnvelopeTest

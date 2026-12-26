@@ -34,15 +34,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
 
 import javax.crypto.Cipher;
 import javax.crypto.IllegalBlockSizeException;
@@ -61,7 +65,7 @@ import org.junit.jupiter.api.io.TempDir;
  * and a wrong key do through the file decryptors is measured in
  * {@code FileDecryptorsWhenTheCipherRefusesTest}; here the cases around them: a decryption the
  * cipher accepts, a ciphertext the cipher cannot even take as whole blocks, a ciphertext that
- * cannot be read, a target that cannot be opened, and a target that cannot be deleted after the
+ * cannot be read, a target that cannot be replaced, and a new file that cannot be deleted after the
  * decryption failed
  */
 class DecryptedFilesTest
@@ -106,6 +110,16 @@ class DecryptedFilesTest
 		return cipher(Cipher.ENCRYPT_MODE).doFinal(plaintext);
 	}
 
+	/** The files of the directory that a decryption writes into before it moves them */
+	private List<Path> partialFiles() throws IOException
+	{
+		try (Stream<Path> files = Files.list(directory))
+		{
+			return files.filter(file -> file.getFileName().toString().endsWith(".partial"))
+				.toList();
+		}
+	}
+
 	@Test
 	void write_ofACiphertextTheCipherAccepts_writesThePlaintext() throws Exception
 	{
@@ -115,6 +129,7 @@ class DecryptedFilesTest
 			decrypted, directory.resolve("plain.enc").toFile());
 
 		assertArrayEquals(plaintext, Files.readAllBytes(decrypted.toPath()));
+		assertEquals(List.of(), partialFiles());
 	}
 
 	/**
@@ -137,6 +152,7 @@ class DecryptedFilesTest
 		assertTrue(refusal.getMessage().startsWith(encrypted + " does not decrypt"),
 			refusal.getMessage());
 		assertFalse(decrypted.exists());
+		assertEquals(List.of(), partialFiles());
 	}
 
 	/**
@@ -175,59 +191,130 @@ class DecryptedFilesTest
 
 		assertSame(unreadable, reported);
 		assertFalse(decrypted.exists());
+		assertEquals(List.of(), partialFiles());
+	}
+
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
+	void write_toANewTarget_givesItToItsOwnerAlone() throws Exception
+	{
+		Path decrypted = directory.resolve("plain.decrypted");
+
+		DecryptedFiles.write(new ByteArrayInputStream(ciphertext()), cipher(Cipher.DECRYPT_MODE),
+			decrypted.toFile(), directory.resolve("plain.enc").toFile());
+
+		assertEquals(PosixFilePermissions.fromString("rw-------"),
+			Files.getPosixFilePermissions(decrypted));
+	}
+
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
+	void write_toAReadOnlyTarget_isRefused_andLeavesItAsItWas() throws Exception
+	{
+		Path decrypted = Files.write(directory.resolve("plain.decrypted"), new byte[] { 1, 2, 3 });
+		Files.setPosixFilePermissions(decrypted, PosixFilePermissions.fromString("r--------"));
+
+		assertThrows(AccessDeniedException.class,
+			() -> DecryptedFiles.write(new ByteArrayInputStream(ciphertext()),
+				cipher(Cipher.DECRYPT_MODE), decrypted.toFile(),
+				directory.resolve("plain.enc").toFile()));
+
+		assertArrayEquals(new byte[] { 1, 2, 3 }, Files.readAllBytes(decrypted));
+		assertEquals(List.of(), partialFiles());
+	}
+
+	@Test
+	void write_ofARefusedDecryption_leavesATargetThatWasThereAsItWas() throws Exception
+	{
+		byte[] ciphertext = ciphertext();
+		byte[] cutShort = Arrays.copyOf(ciphertext, ciphertext.length - 1);
+		Path decrypted = Files.write(directory.resolve("plain.decrypted"), new byte[] { 1, 2, 3 });
+
+		assertThrows(IOException.class,
+			() -> DecryptedFiles.write(new ByteArrayInputStream(cutShort),
+				cipher(Cipher.DECRYPT_MODE), decrypted.toFile(),
+				directory.resolve("plain.enc").toFile()));
+
+		assertArrayEquals(new byte[] { 1, 2, 3 }, Files.readAllBytes(decrypted));
+		assertEquals(List.of(), partialFiles());
+	}
+
+	@Test
+	void write_ofACiphertextStreamThatFailsUnchecked_leavesTheTargetAsItWas() throws Exception
+	{
+		IllegalStateException broken = new IllegalStateException("the stream is broken");
+		InputStream failsUnchecked = new InputStream()
+		{
+			@Override
+			public int read()
+			{
+				throw broken;
+			}
+		};
+		Path decrypted = Files.write(directory.resolve("plain.decrypted"), new byte[] { 1, 2, 3 });
+
+		IllegalStateException reported = assertThrows(IllegalStateException.class,
+			() -> DecryptedFiles.write(failsUnchecked, cipher(Cipher.DECRYPT_MODE),
+				decrypted.toFile(), directory.resolve("plain.enc").toFile()));
+
+		assertSame(broken, reported);
+		assertArrayEquals(new byte[] { 1, 2, 3 }, Files.readAllBytes(decrypted));
+		assertEquals(List.of(), partialFiles());
 	}
 
 	/**
-	 * A target that cannot be opened was never written: its exception is reported as it is, and
-	 * whatever is there, here a directory, stays
+	 * A target that cannot be replaced, here a directory, stays as it is: the exception of the move
+	 * is reported, and the new file is deleted
 	 */
 	@Test
-	void write_toATargetThatCannotBeOpened_reportsItsException_andLeavesTheTargetAlone()
+	void write_toATargetThatCannotBeReplaced_reportsItsException_andLeavesTheTargetAlone()
 		throws Exception
 	{
 		File directoryAsTarget = Files.createDirectory(directory.resolve("plain.decrypted"))
 			.toFile();
 
-		assertThrows(FileNotFoundException.class,
+		assertThrows(FileSystemException.class,
 			() -> DecryptedFiles.write(new ByteArrayInputStream(ciphertext()),
 				cipher(Cipher.DECRYPT_MODE), directoryAsTarget,
 				directory.resolve("plain.enc").toFile()));
 
 		assertTrue(directoryAsTarget.isDirectory());
+		assertEquals(List.of(), partialFiles());
 	}
 
 	/**
-	 * A failed decryption whose file cannot be deleted afterwards reports its own exception, with
-	 * the failed deletion attached as suppressed. Here the ciphertext stream replaces the file
+	 * A failed decryption whose new file cannot be deleted afterwards reports its own exception,
+	 * with the failed deletion attached as suppressed. Here the ciphertext stream replaces the file
 	 * being written by a directory that is not empty before it fails, which an open file allows
 	 * outside Windows only
 	 */
 	@Test
 	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows does not let an open file be replaced")
-	void write_whoseFileCannotBeDeletedAfterItFailed_reportsItsException_withTheDeletionSuppressed()
+	void write_whoseNewFileCannotBeDeletedAfterItFailed_reportsItsException_withTheDeletionSuppressed()
 		throws Exception
 	{
 		IOException unreadable = new IOException("the disk went away");
-		Path decrypted = directory.resolve("plain.decrypted");
-		InputStream replacesTheFile = new InputStream()
+		InputStream replacesTheNewFile = new InputStream()
 		{
 			@Override
 			public int read() throws IOException
 			{
-				Files.delete(decrypted);
-				Files.createDirectory(decrypted);
-				Files.createFile(decrypted.resolve("in-the-way"));
+				Path partial = partialFiles().get(0);
+				Files.delete(partial);
+				Files.createDirectory(partial);
+				Files.createFile(partial.resolve("in-the-way"));
 				throw unreadable;
 			}
 		};
 
 		IOException reported = assertThrows(IOException.class,
-			() -> DecryptedFiles.write(replacesTheFile, cipher(Cipher.DECRYPT_MODE),
-				decrypted.toFile(), directory.resolve("plain.enc").toFile()));
+			() -> DecryptedFiles.write(replacesTheNewFile, cipher(Cipher.DECRYPT_MODE),
+				directory.resolve("plain.decrypted").toFile(),
+				directory.resolve("plain.enc").toFile()));
 
 		assertSame(unreadable, reported);
 		assertEquals(1, reported.getSuppressed().length);
 		assertInstanceOf(DirectoryNotEmptyException.class, reported.getSuppressed()[0]);
-		assertTrue(Files.isDirectory(decrypted));
+		assertTrue(Files.isDirectory(partialFiles().get(0)));
 	}
 }

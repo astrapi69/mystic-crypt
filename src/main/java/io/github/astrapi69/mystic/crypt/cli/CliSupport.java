@@ -28,16 +28,20 @@ import java.io.File;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.EnumSet;
 import java.util.HexFormat;
 
+import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
+
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
-import io.github.astrapi69.crypt.data.key.writer.PrivateKeyWriter;
 import io.github.astrapi69.crypt.data.key.writer.PublicKeyWriter;
+import io.github.astrapi69.mystic.crypt.io.OwnersFile;
 import io.github.astrapi69.mystic.crypt.key.KeyFileWriter;
 import io.github.astrapi69.mystic.crypt.text.PrintableText;
 import picocli.CommandLine.Help.Ansi;
@@ -260,9 +264,28 @@ final class CliSupport
 	}
 
 	/**
+	 * Writes the content of a file: {@code Files::write}, or one of the ways of {@link OwnersFile}
+	 */
+	@FunctionalInterface
+	interface FileWriter
+	{
+		/**
+		 * Writes the content into the file, created where there is none
+		 *
+		 * @param file
+		 *            the file
+		 * @param content
+		 *            what the file holds afterwards
+		 * @throws IOException
+		 *             if the file cannot be written
+		 */
+		void write(Path file, byte[] content) throws IOException;
+	}
+
+	/**
 	 * Writes a private key in PEM to the given file, or prints it to stdout when {@code out} is
-	 * {@code null}. Uses the file-based PEM writer (the only exported one) via a temporary file for
-	 * the stdout case.
+	 * {@code null}. The key is in the traditional form where its algorithm has one, and in PKCS#8
+	 * otherwise.
 	 *
 	 * @param privateKey
 	 *            the private key
@@ -273,21 +296,18 @@ final class CliSupport
 	 */
 	static void writePrivateKeyPem(PrivateKey privateKey, File out) throws IOException
 	{
-		if (out != null)
+		StringWriter text = new StringWriter();
+		try (JcaPEMWriter writer = new JcaPEMWriter(text))
 		{
-			PrivateKeyWriter.writeInPemFormat(privateKey, out);
+			writer.writeObject(privateKey);
+		}
+		String pem = text.toString().replace("\r\n", "\n");
+		if (out == null)
+		{
+			System.out.print(pem);
 			return;
 		}
-		File temp = File.createTempFile("mystic-crypt-private", ".pem");
-		try
-		{
-			PrivateKeyWriter.writeInPemFormat(privateKey, temp);
-			System.out.print(Files.readString(temp.toPath(), StandardCharsets.UTF_8));
-		}
-		finally
-		{
-			Files.deleteIfExists(temp.toPath());
-		}
+		OwnersFile.write(out.toPath(), pem.getBytes(StandardCharsets.UTF_8));
 	}
 
 	/**
@@ -337,10 +357,11 @@ final class CliSupport
 
 	/**
 	 * Refuses a request for PKCS#1 that the key cannot satisfy. RSA, DSA and EC have a traditional
-	 * form of their own; the edwards and montgomery families, Diffie-Hellman and the post-quantum
-	 * families have only PKCS#8, and asking for PKCS#1 there used to produce PKCS#8 with a note
-	 * claiming otherwise. Called with the PEM the writer already produced, so the decision is read
-	 * off the result rather than predicted from the algorithm name, and before anything is written.
+	 * form of their own; RSASSA-PSS, the edwards and montgomery families, Diffie-Hellman and the
+	 * post-quantum families have only PKCS#8, and asking for PKCS#1 there used to produce PKCS#8
+	 * with a note claiming otherwise. Called with the PEM the writer already produced, so the
+	 * decision is read off the result rather than predicted from the algorithm name, and before
+	 * anything is written.
 	 *
 	 * @param privateKeyPem
 	 *            the PEM the writer produced for the key

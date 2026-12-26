@@ -54,6 +54,10 @@ import io.github.astrapi69.mystic.crypt.io.DecryptedFiles;
 
 /**
  * The class {@link PBEFileDecryptor} can decrypt files from the given crypt model bean.
+ * <p>
+ * A file is never decrypted into itself: where the target is the file to decrypt, as the default
+ * target of a file that already ends with the extension of the decrypted file is, it is refused
+ * with an {@link IllegalArgumentException} and stays as it is.
  */
 public class PBEFileDecryptor extends AbstractFileDecryptor
 {
@@ -68,7 +72,9 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 	 * deleted. A decryption that fails, one the cipher refuses among them, deletes nothing
 	 */
 	private final boolean deleteEncryptedFileAfterDecryption;
-	/** The decrypted file. */
+	/** The target this decryptor was made with, or null to name one after each encrypted file */
+	private final File givenTarget;
+	/** The decrypted file of the decryption that runs or ran last */
 	private File decryptedFile;
 	/** The decrypted file extension */
 	private String decryptedFileExtension = DEFAULT_DECRYPTED_FILE_EXTENSION;
@@ -195,6 +201,7 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 		NoSuchPaddingException, InvalidAlgorithmParameterException, UnsupportedEncodingException
 	{
 		super(model);
+		this.givenTarget = decryptedFile;
 		this.decryptedFile = decryptedFile;
 		this.decryptedFileExtension = decryptedFileExtension;
 		this.deleteEncryptedFileAfterDecryption = deleteEncryptedFileAfterDecryption;
@@ -214,10 +221,8 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 	}
 
 	/**
-	 *
-	 * Factory method for creating the new decrypted {@link File} if it is not exists. This method
-	 * is invoked in the constructor from the derived classes and can be overridden so users can
-	 * provide their own version of creating the new decrypted {@link File}
+	 * Names the decrypted file of a file that is decrypted without a given target file. This method
+	 * is invoked for every such file and can be overridden to name it otherwise
 	 *
 	 * @param parent
 	 *            the parent directory
@@ -255,11 +260,12 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 				decryptedFileString = CryptObjectDecoratorExtensions
 					.undecorateWithStringDecorator(decryptedFileString, decorators.get(i));
 			}
-			// The JDK write throws when it fails, before the encrypted original is deleted below.
+			// The write throws when it fails, before the encrypted original is deleted below.
 			// StoreFileExtensions.toFile from file-worker wrote through a PrintWriter, which
 			// swallows the IOException of a failed write: on a full disk both copies were lost
 			// (#272).
-			Files.writeString(decryptedFile.toPath(), decryptedFileString, StandardCharsets.UTF_8);
+			DecryptedFiles.replace(decryptedFile,
+				decryptedFileString.getBytes(StandardCharsets.UTF_8));
 		}
 		if (this.deleteEncryptedFileAfterDecryption)
 		{
@@ -276,7 +282,7 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 	protected void onBeforeDecrypt(final File encrypted)
 	{
 		Objects.requireNonNull(encrypted);
-		if (decryptedFile == null)
+		if (givenTarget == null)
 		{
 			final String filename = FilenameUtils.getBaseName(encrypted.getName());
 			decryptedFile = newDecryptedFile(encrypted.getParent(),
@@ -285,9 +291,10 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 	}
 
 	/**
-	 * Performs the actual decryption process, through {@link DecryptedFiles#write}: a decryption
-	 * the cipher refuses fails before the encrypted file could be deleted, and leaves no decrypted
-	 * file behind
+	 * Performs the actual decryption process, through {@link DecryptedFiles#write}: the decrypted
+	 * file is a new one that replaces a file of its name, and a decryption the cipher refuses fails
+	 * before the encrypted file could be deleted, writes no decrypted file and leaves one that was
+	 * there before as it was
 	 *
 	 * @param encrypted
 	 *            the encrypted file

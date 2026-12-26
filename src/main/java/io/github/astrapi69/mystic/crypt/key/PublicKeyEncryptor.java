@@ -134,7 +134,8 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 	 * nonce, the content encrypted with the content key, the content key encrypted with the public
 	 * key, behind a header that names the key transport and the cipher and is the additional
 	 * authenticated data of the content. Releases before 14.0 wrote a Java-serialized envelope
-	 * instead and cannot read this one; {@link PrivateKeyDecryptor} reads both.
+	 * instead and cannot read this one; {@link PrivateKeyDecryptor} reads both, the Java-serialized
+	 * one with an RSA cipher that has an OAEP padding only.
 	 * <p>
 	 * The content key is the one of the symmetric key model, so one encryptor uses the same key for
 	 * every call, each with a fresh random nonce of 96 bits. NIST SP 800-38D, section 8.3, allows

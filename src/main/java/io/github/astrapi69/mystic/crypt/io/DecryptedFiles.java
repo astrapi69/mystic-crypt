@@ -25,11 +25,11 @@
 package io.github.astrapi69.mystic.crypt.io;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.Objects;
 
@@ -38,7 +38,8 @@ import javax.crypto.CipherInputStream;
 import javax.crypto.CipherOutputStream;
 
 /**
- * Writes the decryption of a file to another file, and fails when the cipher refuses it.
+ * Writes the decryption of a file to another file, and fails when the cipher refuses it; replaces a
+ * decrypted file by one with other content.
  * <p>
  * A padded cipher checks the padding of the last block only at the end. A
  * {@link CipherOutputStream} does that check in {@link CipherOutputStream#close()}, which swallows
@@ -55,23 +56,37 @@ public final class DecryptedFiles
 	}
 
 	/**
-	 * Decrypts the given ciphertext into the given file. When the decryption fails after the file
-	 * was opened, the file is deleted, so that no part of a refused decryption is left to be taken
-	 * for the plaintext
+	 * Decrypts the given ciphertext into the given file.
+	 * <p>
+	 * The plaintext is written into a new file in the directory of the target first, named a dot, a
+	 * random part and {@code .partial}, created with the POSIX permissions {@code rw-------} where
+	 * the file system takes them, which the umask can narrow, and with the access control list the
+	 * directory passes on where it knows none, as on Windows. Once the decryption succeeded that
+	 * file is moved onto the target in one step, which replaces a file of that name, so the result
+	 * has the permissions of the new file and not those of the one it replaced. A file at the
+	 * target that is read-only is refused, a link is replaced itself. Where the target cannot be
+	 * replaced, as a directory cannot, the move fails, and the decryption with it. This assumes
+	 * that no other process renames or removes entries of the directory, or of a directory above
+	 * it, while the file is written. When the decryption fails, only the new file is deleted: a
+	 * file that was at the target before stays as it was, and where there was none there is none. A
+	 * process that ends while it decrypts leaves the new file behind, with what was decrypted so
+	 * far
 	 *
 	 * @param ciphertext
 	 *            the encrypted bytes, read to their end and closed
 	 * @param cipher
 	 *            the cipher, initialized for decryption
 	 * @param decrypted
-	 *            the file the plaintext is written to, created or overwritten
+	 *            the file the plaintext is written to, created or replaced
 	 * @param encrypted
 	 *            the file the ciphertext comes from, named in the message of a refusal
+	 * @throws IllegalArgumentException
+	 *             if the target is the encrypted file, which stays as it is
 	 * @throws IOException
 	 *             if the cipher refuses the ciphertext, with the cipher's
 	 *             {@link GeneralSecurityException} as its cause and a message that names the
-	 *             encrypted file; or if the ciphertext cannot be read or the plaintext cannot be
-	 *             written, as the stream threw it
+	 *             encrypted file; or if the ciphertext cannot be read, or the plaintext cannot be
+	 *             written or moved onto the target, as it was thrown
 	 */
 	public static void write(final InputStream ciphertext, final Cipher cipher,
 		final File decrypted, final File encrypted) throws IOException
@@ -80,7 +95,11 @@ public final class DecryptedFiles
 		Objects.requireNonNull(cipher);
 		Objects.requireNonNull(decrypted);
 		Objects.requireNonNull(encrypted);
-		OutputStream plaintextOut = new FileOutputStream(decrypted);
+		SourceFiles.refuseAsTarget(encrypted, decrypted);
+		Path target = decrypted.toPath();
+		OwnersFile.refuseReadOnly(target, LinkOption.NOFOLLOW_LINKS);
+		Path partial = OwnersFile.partialBeside(target);
+		OutputStream plaintextOut = OwnersFile.createNew(partial);
 		try
 		{
 			try (plaintextOut;
@@ -88,13 +107,41 @@ public final class DecryptedFiles
 			{
 				plaintext.transferTo(plaintextOut);
 			}
+			OwnersFile.moveOnto(partial, target);
 		}
 		catch (IOException failed)
 		{
 			IOException reported = refusalOf(failed, encrypted);
-			deleteAfter(reported, decrypted);
+			OwnersFile.deleteAfter(reported, partial);
 			throw reported;
 		}
+		catch (RuntimeException | Error failed)
+		{
+			OwnersFile.deleteAfter(failed, partial);
+			throw failed;
+		}
+	}
+
+	/**
+	 * Replaces the given decrypted file by a new one with the given content, the way {@link #write}
+	 * writes a decryption: into a new file beside it first, which is moved onto it once the content
+	 * is written, under the same conditions as there. When the content cannot be written or moved,
+	 * only the new file is deleted and the file stays as it was
+	 *
+	 * @param decrypted
+	 *            the decrypted file
+	 * @param content
+	 *            what the file holds afterwards
+	 * @throws IOException
+	 *             if the content cannot be written or moved onto the file, as it was thrown
+	 */
+	public static void replace(final File decrypted, final byte[] content) throws IOException
+	{
+		Objects.requireNonNull(decrypted);
+		Objects.requireNonNull(content);
+		Path target = decrypted.toPath();
+		OwnersFile.refuseReadOnly(target, LinkOption.NOFOLLOW_LINKS);
+		OwnersFile.newFileInPlaceOf(target, content, false);
 	}
 
 	private static IOException refusalOf(final IOException failed, final File encrypted)
@@ -107,17 +154,5 @@ public final class DecryptedFiles
 				refusal);
 		}
 		return failed;
-	}
-
-	private static void deleteAfter(final IOException reported, final File decrypted)
-	{
-		try
-		{
-			Files.deleteIfExists(decrypted.toPath());
-		}
-		catch (IOException notDeleted)
-		{
-			reported.addSuppressed(notDeleted);
-		}
 	}
 }

@@ -26,7 +26,6 @@ package io.github.astrapi69.mystic.crypt.cli;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
@@ -40,6 +39,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider;
 
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
 import io.github.astrapi69.crypt.data.factory.KeyPairFactory;
+import io.github.astrapi69.mystic.crypt.io.OwnersFile;
 import io.github.astrapi69.mystic.crypt.key.KeyFileWriter;
 import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
 import picocli.CommandLine.Command;
@@ -194,7 +194,7 @@ public class KeygenCommand implements Callable<Integer>
 		}
 		// deliberately silent: with output files the existing contract is that nothing goes to
 		// stdout, so a shell can redirect the printed form without a stray line in it
-		Files.writeString(outPrivate.toPath(), pem, StandardCharsets.UTF_8);
+		OwnersFile.write(outPrivate.toPath(), pem.getBytes(StandardCharsets.UTF_8));
 		return pem;
 	}
 

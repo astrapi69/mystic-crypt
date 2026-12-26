@@ -226,18 +226,20 @@ final class PassphraseCryptSupport
 	 *            the target file, or null to print
 	 * @param result
 	 *            the bytes to write
+	 * @param fileWriter
+	 *            how the file is written, which decides who can read it
 	 * @param printable
 	 *            how to render the bytes when they are printed rather than written
 	 * @return the line to print, or null when the result was written to the file
 	 * @throws IOException
 	 *             if the file cannot be written
 	 */
-	static String writeOutput(final File out, final byte[] result, final Printable printable)
-		throws IOException
+	static String writeOutput(final File out, final byte[] result,
+		final CliSupport.FileWriter fileWriter, final Printable printable) throws IOException
 	{
 		if (!CliSupport.isStandardOutput(out))
 		{
-			Files.write(out.toPath(), result);
+			fileWriter.write(out.toPath(), result);
 			return null;
 		}
 		return printable.render(result);
