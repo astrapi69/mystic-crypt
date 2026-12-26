@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -52,12 +53,12 @@ import io.github.astrapi69.mystic.crypt.secret.SecretSharing;
 class ShareCommandTest extends AbstractCliTest
 {
 
-	private static final String SECRET = "a secret long enough to be split";
+	private static final String SECRET = "a secret long enough to be split " + UUID.randomUUID();
 
 	private List<String> splitLines(int threshold, int shares)
 	{
-		assertEquals(0, run("share", "split", "--secret", SECRET, "-t", String.valueOf(threshold),
-			"-n", String.valueOf(shares)));
+		assertEquals(0, runWithStdin(SECRET + "\n", "share", "split", "--secret-stdin", "-t",
+			String.valueOf(threshold), "-n", String.valueOf(shares)));
 		return out.lines().filter(line -> !line.isBlank()).toList();
 	}
 
@@ -201,7 +202,8 @@ class ShareCommandTest extends AbstractCliTest
 	@Test
 	void aThresholdOfOneIsRefusedBecauseItIsNotASplit()
 	{
-		assertEquals(2, run("share", "split", "--secret", SECRET, "-t", "1", "-n", "3"));
+		assertEquals(2,
+			runWithStdin(SECRET + "\n", "share", "split", "--secret-stdin", "-t", "1", "-n", "3"));
 		assertTrue(err.contains("at least 2"),
 			"the message must say what is wrong, but was: '" + err + "'");
 	}
@@ -209,7 +211,8 @@ class ShareCommandTest extends AbstractCliTest
 	@Test
 	void moreSharesThanTheSecretHasBytesIsRefusedWithTheLibraryReason()
 	{
-		assertEquals(2, run("share", "split", "--secret", "tiny", "-t", "2", "-n", "5"));
+		assertEquals(2,
+			runWithStdin("tiny\n", "share", "split", "--secret-stdin", "-t", "2", "-n", "5"));
 		assertTrue(err.contains("secret length"),
 			"the message must explain the limit, but was: '" + err + "'");
 	}
@@ -249,7 +252,8 @@ class ShareCommandTest extends AbstractCliTest
 	@Test
 	void fewerSharesThanTheThresholdCannotEvenBeSplit()
 	{
-		assertEquals(2, run("share", "split", "--secret", SECRET, "-t", "4", "-n", "2"));
+		assertEquals(2,
+			runWithStdin(SECRET + "\n", "share", "split", "--secret-stdin", "-t", "4", "-n", "2"));
 		assertTrue(err.contains("at least the threshold"),
 			"the message must explain the relation, but was: '" + err + "'");
 	}

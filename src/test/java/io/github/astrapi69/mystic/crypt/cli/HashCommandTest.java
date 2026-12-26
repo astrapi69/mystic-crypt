@@ -42,14 +42,15 @@ class HashCommandTest extends AbstractCliTest
 	@ValueSource(strings = { "argon2id", "pbkdf2" })
 	void hashesWithEachAlgorithm(String algorithm)
 	{
-		assertEquals(0, run("hash", "--algorithm", algorithm, "--password", "secret"));
+		assertEquals(0,
+			runWithStdin(PASSWORD + "\n", "hash", "--algorithm", algorithm, "--password-stdin"));
 		assertTrue(out.strip().length() > 0, "an encoded hash must be printed");
 	}
 
 	@Test
 	void defaultAlgorithmIsArgon2id()
 	{
-		assertEquals(0, run("hash", "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "hash", "--password-stdin"));
 		assertTrue(out.contains("argon2"), "the default algorithm must be Argon2id");
 	}
 
@@ -64,9 +65,9 @@ class HashCommandTest extends AbstractCliTest
 	@Test
 	void differentPasswordsProduceDifferentHashes()
 	{
-		run("hash", "--algorithm", "pbkdf2", "--password", "a");
+		runWithStdin(PASSWORD + "-a\n", "hash", "--algorithm", "pbkdf2", "--password-stdin");
 		String first = out.strip();
-		run("hash", "--algorithm", "pbkdf2", "--password", "b");
+		runWithStdin(PASSWORD + "-b\n", "hash", "--algorithm", "pbkdf2", "--password-stdin");
 		String second = out.strip();
 		assertNotEquals(first, second);
 	}

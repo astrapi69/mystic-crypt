@@ -106,30 +106,25 @@ final class PassphraseCryptSupport
 	}
 
 	/**
-	 * Resolves the passphrase from standard input, from a prompt in a terminal or - deprecated,
-	 * with a warning - from the option value (#214)
+	 * Resolves the passphrase from standard input or from a prompt in a terminal (#214)
 	 *
-	 * @param passphrase
-	 *            the value of {@code --passphrase}, or null
 	 * @param stdin
 	 *            whether to read the passphrase from standard input
 	 * @return the passphrase, to be zeroed by the caller
 	 * @throws IllegalArgumentException
-	 *             if standard input is empty, or nothing was given and there is no terminal
+	 *             if standard input is empty, or the flag was not given and there is no terminal
 	 */
-	static char[] resolvePassphrase(final String passphrase, final boolean stdin)
+	static char[] resolvePassphrase(final boolean stdin)
 	{
-		return SecretInput.PASSPHRASE.resolve(passphrase, stdin);
+		return SecretInput.PASSPHRASE.resolve(stdin);
 	}
 
 	/**
-	 * The passphrase from its one source: the given file (first line), standard input, the
-	 * deprecated argument, or a terminal prompt. The file is what lets a script pipe the text AND
-	 * keep the passphrase off the process arguments (#291, GnuPG's --passphrase-file); a file
-	 * descriptor such as /dev/fd/3 works the same way.
+	 * The passphrase from its one source: the given file (first line), standard input or a terminal
+	 * prompt. The file is what lets a script pipe the text AND keep the passphrase off the process
+	 * arguments (#291, GnuPG's --passphrase-file); a file descriptor such as /dev/fd/3 works the
+	 * same way.
 	 *
-	 * @param passphrase
-	 *            the value of the deprecated argument, or null
 	 * @param stdin
 	 *            whether the passphrase is to be read from standard input
 	 * @param passphraseFile
@@ -139,17 +134,16 @@ final class PassphraseCryptSupport
 	 *             when two sources are given, the file is empty or unreadable, standard input is
 	 *             empty, or nothing was given and there is no terminal
 	 */
-	static char[] resolvePassphrase(final String passphrase, final boolean stdin,
-		final File passphraseFile)
+	static char[] resolvePassphrase(final boolean stdin, final File passphraseFile)
 	{
 		if (passphraseFile == null)
 		{
-			return resolvePassphrase(passphrase, stdin);
+			return resolvePassphrase(stdin);
 		}
-		if (stdin || (passphrase != null && !passphrase.isEmpty()))
+		if (stdin)
 		{
 			throw new IllegalArgumentException("the passphrase has one source: --passphrase-file"
-				+ " cannot be combined with --passphrase-stdin or --passphrase");
+				+ " cannot be combined with --passphrase-stdin");
 		}
 		return firstLineOf(passphraseFile);
 	}

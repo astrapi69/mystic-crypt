@@ -72,8 +72,8 @@ class StreamOutputTest extends AbstractCliTest
 	{
 		File plain = plainFile(tempDir);
 
-		int exitCode = run("encrypt", "--in", plain.getAbsolutePath(), "--out", "-", "--passphrase",
-			"secret");
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "encrypt", "--in", plain.getAbsolutePath(),
+			"--out", "-", "--passphrase-stdin");
 
 		assertNoDashFile();
 		assertEquals(0, exitCode, "encrypt must succeed, but stderr was: " + err);
@@ -87,11 +87,11 @@ class StreamOutputTest extends AbstractCliTest
 	{
 		File plain = plainFile(tempDir);
 		File encrypted = new File(tempDir, "encrypted.bin");
-		run("encrypt", "--in", plain.getAbsolutePath(), "--out", encrypted.getAbsolutePath(),
-			"--passphrase", "secret");
+		runWithStdin(PASSPHRASE + "\n", "encrypt", "--in", plain.getAbsolutePath(), "--out",
+			encrypted.getAbsolutePath(), "--passphrase-stdin");
 
-		int exitCode = run("decrypt", "--in", encrypted.getAbsolutePath(), "--out", "-",
-			"--passphrase", "secret");
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "decrypt", "--in",
+			encrypted.getAbsolutePath(), "--out", "-", "--passphrase-stdin");
 
 		assertNoDashFile();
 		assertEquals(0, exitCode, "decrypt must succeed, but stderr was: " + err);
@@ -134,8 +134,8 @@ class StreamOutputTest extends AbstractCliTest
 	@Test
 	void shareSplitWritesTheSharesToStandardOutput() throws Exception
 	{
-		int exitCode = run("share", "split", "--secret", "the-secret", "-t", "2", "-n", "3", "-o",
-			"-");
+		int exitCode = runWithStdin(PASSWORD + "\n", "share", "split", "--secret-stdin", "-t", "2",
+			"-n", "3", "-o", "-");
 
 		assertNoDashFile();
 		assertEquals(0, exitCode, "share split must succeed, but stderr was: " + err);
@@ -147,8 +147,8 @@ class StreamOutputTest extends AbstractCliTest
 	void shareCombineWritesTheSecretToStandardOutput(@TempDir File tempDir) throws Exception
 	{
 		File shares = new File(tempDir, "shares.txt");
-		run("share", "split", "--secret", "the-secret", "-t", "2", "-n", "3", "-o",
-			shares.getAbsolutePath());
+		runWithStdin(PASSWORD + "\n", "share", "split", "--secret-stdin", "-t", "2", "-n", "3",
+			"-o", shares.getAbsolutePath());
 		String[] lines = Files.readString(shares.toPath(), StandardCharsets.UTF_8).strip()
 			.split("\\R");
 
@@ -156,7 +156,7 @@ class StreamOutputTest extends AbstractCliTest
 
 		assertNoDashFile();
 		assertEquals(0, exitCode, "share combine must succeed, but stderr was: " + err);
-		assertEquals("the-secret", out.strip(),
+		assertEquals(PASSWORD, out.strip(),
 			"standard output must carry the secret alone, but was: " + out);
 	}
 
@@ -175,8 +175,8 @@ class StreamOutputTest extends AbstractCliTest
 		File plain = plainFile(tempDir);
 		File encrypted = new File(tempDir, "encrypted.bin");
 
-		int exitCode = run("encrypt", "--in", plain.getAbsolutePath(), "--out",
-			encrypted.getAbsolutePath(), "--passphrase", "secret");
+		int exitCode = runWithStdin(PASSPHRASE + "\n", "encrypt", "--in", plain.getAbsolutePath(),
+			"--out", encrypted.getAbsolutePath(), "--passphrase-stdin");
 
 		assertEquals(0, exitCode);
 		assertTrue(err.contains("encrypted "),

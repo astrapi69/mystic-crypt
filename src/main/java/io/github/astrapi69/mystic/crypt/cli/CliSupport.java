@@ -150,12 +150,6 @@ final class CliSupport
 		return PrintableText.neutralize(String.valueOf(text));
 	}
 
-	/** Renders a warning line: the command goes on, but the user did something to stop doing. */
-	static String warning(String message)
-	{
-		return Ansi.AUTO.string("@|yellow warning:|@ " + message);
-	}
-
 	/**
 	 * Answers whether the given output option asks for standard output
 	 * <p>

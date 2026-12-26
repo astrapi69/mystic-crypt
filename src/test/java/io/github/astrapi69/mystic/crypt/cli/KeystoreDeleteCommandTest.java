@@ -65,19 +65,19 @@ class KeystoreDeleteCommandTest extends AbstractCliTest
 		throws Exception
 	{
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(), "--type",
-			type, "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--type", type, "--password-stdin"));
 		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--type", type,
-				"--password", "secret", "--alias", "doomed", "--dname", "CN=doomed", "--algorithm",
-				"RSA"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--type", type, "--password-stdin", "--alias",
+				"doomed", "--dname", "CN=doomed", "--algorithm", "RSA"));
 		assertEquals(0,
-			run("keystore", "add-keypair", "--file", storeFile.getAbsolutePath(), "--type", type,
-				"--password", "secret", "--alias", "survivor", "--dname", "CN=survivor",
-				"--algorithm", "EC"));
+			runWithStdin(PASSWORD + "\n", "keystore", "add-keypair", "--file",
+				storeFile.getAbsolutePath(), "--type", type, "--password-stdin", "--alias",
+				"survivor", "--dname", "CN=survivor", "--algorithm", "EC"));
 
-		assertEquals(0, run("keystore", "delete", "--file", storeFile.getAbsolutePath(), "--type",
-			type, "--password", "secret", "--alias", "doomed"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "delete", "--file",
+			storeFile.getAbsolutePath(), "--type", type, "--password-stdin", "--alias", "doomed"));
 		assertTrue(out.contains("deleted 'doomed'"),
 			"stdout must confirm the deleted alias, but was: '" + out + "'");
 
@@ -85,7 +85,7 @@ class KeystoreDeleteCommandTest extends AbstractCliTest
 		KeyStore keyStore = KeyStore.getInstance(type);
 		try (InputStream inputStream = Files.newInputStream(storeFile.toPath()))
 		{
-			keyStore.load(inputStream, "secret".toCharArray());
+			keyStore.load(inputStream, PASSWORD.toCharArray());
 		}
 		assertFalse(keyStore.containsAlias("doomed"), "the deleted alias must be gone");
 		assertTrue(keyStore.containsAlias("survivor"), "the other alias must survive");
@@ -114,10 +114,10 @@ class KeystoreDeleteCommandTest extends AbstractCliTest
 	void anUnknownAliasFails(@TempDir File tempDir)
 	{
 		File storeFile = new File(tempDir, "store.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret"));
-		assertNotEquals(0, run("keystore", "delete", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret", "--alias", "no-such"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
+		assertNotEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "delete", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin", "--alias", "no-such"));
 		assertTrue(err.contains("does not exist"),
 			"the error must say the alias does not exist, but was: '" + err + "'");
 	}

@@ -29,6 +29,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 /**
  * Base for the CLI tests: runs the root command with a subcommand's arguments via
@@ -37,6 +38,12 @@ import java.nio.charset.StandardCharsets;
  */
 abstract class AbstractCliTest
 {
+
+	/** a password of this run, for the commands that hash or open a key store */
+	protected static final String PASSWORD = "password-" + UUID.randomUUID();
+
+	/** a passphrase of this run, for the commands that encrypt and decrypt */
+	protected static final String PASSPHRASE = "passphrase-" + UUID.randomUUID();
 
 	/** captured standard output of the most recent {@link #run} call */
 	protected String out;

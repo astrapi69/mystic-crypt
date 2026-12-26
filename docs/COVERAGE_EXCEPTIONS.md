@@ -163,7 +163,7 @@ The other two stay:
   capacity is `Math.max` of that and what the write needs, so it is always large enough; the mutant
   grows to exactly the need instead of doubling. That changes how often the writer copies, not what
   it holds or what it overwrites.
-- `SecretInput.terminal` (line 176, returns null), bound to the environment: the method answers null
+- `SecretInput.terminal` (line 205, returns null), bound to the environment: the method answers null
   when there is no terminal, which is every test JVM, so the mutant gives the same answer there.
   Asking for a secret on a terminal is covered by `SecretInputTest`, which hands `resolve` a stand-in
   terminal; this private accessor is the one line that needs a process attached to a real one.
@@ -225,7 +225,7 @@ earns its keep:
 without coverage of 1845, measured 2026-10-30 on `09b39502`). This section is the answer to "why not
 push those to 100% too" - worked through for every one of the remaining survivors, not asserted in
 general: the four below, and the two of #227 argued in the `mystic-crypt` section
-(`WipingCharWriter.ensureRoomFor:115`, equivalent, and `SecretInput.terminal:176`, bound to the
+(`WipingCharWriter.ensureRoomFor:115`, equivalent, and `SecretInput.terminal:205`, bound to the
 environment). It was written
 after four rounds of exactly that push: the first round (PR #69) killed everything killable and
 argued the rest was equivalent; the second round (PR #5, PR #76) went back over every argued

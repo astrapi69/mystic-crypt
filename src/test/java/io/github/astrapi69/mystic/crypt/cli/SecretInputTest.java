@@ -34,16 +34,20 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import picocli.CommandLine;
+
 /**
- * Where {@link SecretInput} takes a secret from, and in which order: standard input first, then the
- * argument that is going away (with a warning), then a prompt in a terminal - which a test JVM does
- * not have (#214)
+ * Where {@link SecretInput} takes a secret from: standard input when its flag is given, else a
+ * prompt in a terminal - which a test JVM does not have (#214) - and what it answers to the options
+ * that took a secret as an argument until 14.0 (#455)
  */
 class SecretInputTest
 {
@@ -75,24 +79,43 @@ class SecretInputTest
 	}
 
 	@Test
-	@DisplayName("standard input wins over the argument and warns about nothing")
-	void standardInput_winsOverTheArgument()
+	@DisplayName("the standard input flag takes the first line of standard input")
+	void standardInput_isTakenWithItsFlag()
 	{
 		System.setIn(new ByteArrayInputStream("from-stdin\n".getBytes(StandardCharsets.UTF_8)));
 
-		assertEquals("from-stdin", SecretInput.PASSWORD.resolveText("from-argument", true));
+		assertEquals("from-stdin", SecretInput.PASSWORD.resolveText(true));
 		assertEquals("", standardError());
 	}
 
 	@Test
-	@DisplayName("the argument still works and says on standard error that it goes away in 14.0")
-	void theArgument_works_andWarns()
+	@DisplayName("a parse error that is not about an unknown argument keeps picocli's message")
+	void anotherParseError_keepsItsMessage()
 	{
-		assertArrayEquals("secret".toCharArray(), SecretInput.PASSPHRASE.resolve("secret", false));
+		CommandLine.ParameterException missing = new CommandLine.ParameterException(
+			new CommandLine(new HashCommand()), "missing");
 
-		String warning = standardError();
-		assertTrue(warning.contains("--passphrase puts the passphrase into the process arguments")
-			&& warning.contains("--passphrase-stdin") && warning.contains("14.0"), warning);
+		assertEquals(Optional.empty(), SecretInput.refusalOfARemovedOption(missing));
+	}
+
+	@Test
+	@DisplayName("an option is only answered as removed on a command that reads that secret")
+	void aCommandWithoutTheSecret_keepsPicoclisMessage()
+	{
+		CommandLine.UnmatchedArgumentException unknown = new CommandLine.UnmatchedArgumentException(
+			new CommandLine(new HashCommand()), List.of("--secret", "value"));
+
+		assertEquals(Optional.empty(), SecretInput.refusalOfARemovedOption(unknown));
+	}
+
+	@Test
+	@DisplayName("an option whose name only starts like a removed one is another unknown option")
+	void aLongerName_isNotTheRemovedOption()
+	{
+		CommandLine.UnmatchedArgumentException unknown = new CommandLine.UnmatchedArgumentException(
+			new CommandLine(new HashCommand()), List.of("--passwords"));
+
+		assertEquals(Optional.empty(), SecretInput.refusalOfARemovedOption(unknown));
 	}
 
 	@Test
@@ -100,7 +123,7 @@ class SecretInputTest
 	void nothing_withoutATerminal_isRefused()
 	{
 		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-			() -> SecretInput.MAC_KEY.resolve(null, false));
+			() -> SecretInput.MAC_KEY.resolve(false));
 
 		assertEquals(
 			"a MAC key is required: pass --key-stdin, or run in a terminal to be asked for it",
@@ -113,7 +136,7 @@ class SecretInputTest
 	{
 		StringBuilder shownPrompt = new StringBuilder();
 
-		char[] typed = SecretInput.PASSPHRASE.resolve(null, false, "terminal",
+		char[] typed = SecretInput.PASSPHRASE.resolve(false, "terminal",
 			(terminal, format, args) -> {
 				shownPrompt.append(terminal).append(' ').append(String.format(format, args));
 				return "typed".toCharArray();
@@ -129,7 +152,7 @@ class SecretInputTest
 	void noTerminal_isNeverAsked()
 	{
 		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-			() -> SecretInput.SHARED_SECRET.resolve(null, false, null, (terminal, format, args) -> {
+			() -> SecretInput.SHARED_SECRET.resolve(false, null, (terminal, format, args) -> {
 				throw new AssertionError("asked without a terminal");
 			}));
 
@@ -139,11 +162,11 @@ class SecretInputTest
 	}
 
 	@Test
-	@DisplayName("an empty argument means: ask, as keystore -p without a value always did")
-	void anEmptyArgument_asks()
+	@DisplayName("the key store password without its flag is asked for, and refused without a terminal")
+	void theKeyStorePassword_withoutItsFlag_asks()
 	{
 		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-			() -> SecretInput.KEY_STORE_PASSWORD.resolve("", false));
+			() -> SecretInput.KEY_STORE_PASSWORD.resolve(false));
 
 		assertTrue(refused.getMessage().contains("terminal"), refused.getMessage());
 		assertEquals("", standardError());
@@ -156,7 +179,7 @@ class SecretInputTest
 		System.setIn(new ByteArrayInputStream(new byte[0]));
 
 		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-			() -> SecretInput.SHARED_SECRET.resolve(null, true));
+			() -> SecretInput.SHARED_SECRET.resolve(true));
 
 		assertEquals("no secret was provided on standard input", refused.getMessage());
 	}
@@ -168,7 +191,7 @@ class SecretInputTest
 		System.setIn(CliSupportTest.failingStdin());
 
 		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-			() -> SecretInput.PASSWORD.resolve(null, true));
+			() -> SecretInput.PASSWORD.resolve(true));
 
 		assertTrue(refused.getMessage().contains("boom"), refused.getMessage());
 	}

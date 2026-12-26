@@ -59,8 +59,8 @@ class KeystoreCreateCommandTest extends AbstractCliTest
 		throws Exception
 	{
 		File storeFile = new File(tempDir, "store-" + type + ".ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(), "--type",
-			type, "--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--type", type, "--password-stdin"));
 		assertTrue(out.contains("created " + storeFile.getAbsolutePath()),
 			"stdout must confirm the created file, but was: '" + out + "'");
 
@@ -68,7 +68,7 @@ class KeystoreCreateCommandTest extends AbstractCliTest
 		KeyStore keyStore = KeyStore.getInstance(type);
 		try (InputStream inputStream = Files.newInputStream(storeFile.toPath()))
 		{
-			keyStore.load(inputStream, "secret".toCharArray());
+			keyStore.load(inputStream, PASSWORD.toCharArray());
 		}
 		assertEquals(0, keyStore.size());
 	}
@@ -77,13 +77,13 @@ class KeystoreCreateCommandTest extends AbstractCliTest
 	void theStoreTypeDefaultsToPkcs12(@TempDir File tempDir) throws Exception
 	{
 		File storeFile = new File(tempDir, "default.ks");
-		assertEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret"));
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 
 		KeyStore keyStore = KeyStore.getInstance("PKCS12");
 		try (InputStream inputStream = Files.newInputStream(storeFile.toPath()))
 		{
-			keyStore.load(inputStream, "secret".toCharArray());
+			keyStore.load(inputStream, PASSWORD.toCharArray());
 		}
 	}
 
@@ -91,13 +91,13 @@ class KeystoreCreateCommandTest extends AbstractCliTest
 	void thePasswordCanComeFromStandardInput(@TempDir File tempDir) throws Exception
 	{
 		File storeFile = new File(tempDir, "stdin.ks");
-		assertEquals(0, runWithStdin("secret\n", "keystore", "create", "--file",
+		assertEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
 			storeFile.getAbsolutePath(), "--password-stdin"));
 
 		KeyStore keyStore = KeyStore.getInstance("PKCS12");
 		try (InputStream inputStream = Files.newInputStream(storeFile.toPath()))
 		{
-			keyStore.load(inputStream, "secret".toCharArray());
+			keyStore.load(inputStream, PASSWORD.toCharArray());
 		}
 	}
 
@@ -106,8 +106,8 @@ class KeystoreCreateCommandTest extends AbstractCliTest
 	{
 		File storeFile = new File(tempDir, "existing.ks");
 		Files.writeString(storeFile.toPath(), "do not overwrite me");
-		assertNotEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--password", "secret"));
+		assertNotEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--password-stdin"));
 		assertTrue(err.contains("already exists"),
 			"the error must say the file already exists, but was: '" + err + "'");
 		assertEquals("do not overwrite me", Files.readString(storeFile.toPath()),
@@ -120,8 +120,8 @@ class KeystoreCreateCommandTest extends AbstractCliTest
 	void unsupportedStoreTypesAreRejected(String type, @TempDir File tempDir)
 	{
 		File storeFile = new File(tempDir, "unsupported.ks");
-		assertNotEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--type", type, "--password", "secret"));
+		assertNotEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--type", type, "--password-stdin"));
 		assertTrue(err.contains("is not supported"),
 			"the error must name the unsupported type, but was: '" + err + "'");
 	}
@@ -130,8 +130,8 @@ class KeystoreCreateCommandTest extends AbstractCliTest
 	void anUnknownStoreTypeFailsAsUsageError(@TempDir File tempDir)
 	{
 		File storeFile = new File(tempDir, "unknown-type.ks");
-		assertNotEquals(0, run("keystore", "create", "--file", storeFile.getAbsolutePath(),
-			"--type", "NOPE", "--password", "secret"));
+		assertNotEquals(0, runWithStdin(PASSWORD + "\n", "keystore", "create", "--file",
+			storeFile.getAbsolutePath(), "--type", "NOPE", "--password-stdin"));
 	}
 
 	@Test
