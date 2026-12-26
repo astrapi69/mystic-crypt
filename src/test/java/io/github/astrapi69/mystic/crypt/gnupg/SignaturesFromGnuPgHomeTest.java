@@ -345,6 +345,25 @@ class SignaturesFromGnuPgHomeTest
 				"0123456789ABCDEF0123456789ABCDEF01234567", new char[0]));
 	}
 
+	/**
+	 * A file to sign that is not there is refused as such, before the home is read: the home here
+	 * is not there either, and the refusal names the file, not the home
+	 */
+	@Test
+	void aFileToSignThatIsNotThere_isRefused_beforeTheHomeIsRead() throws Exception
+	{
+		Path missingFile = directory.resolve("no-such-plugin.zip");
+		Path missingHome = directory.resolve("no-home");
+		Path signature = directory.resolve("no-such-plugin.zip.asc");
+
+		IOException refused = assertThrows(IOException.class,
+			() -> OpenPgpSigner.signDetachedFromGnuPgHome(missingFile, signature, missingHome,
+				"0123456789ABCDEF0123456789ABCDEF01234567", new char[0]));
+
+		assertEquals(missingFile + " is not a file", refused.getMessage());
+		assertFalse(Files.exists(signature));
+	}
+
 	@Test
 	void theLookups_findTheKeyBySubkeyOrPrimary_andTheSecretFileOnlyWhereItIs() throws Exception
 	{

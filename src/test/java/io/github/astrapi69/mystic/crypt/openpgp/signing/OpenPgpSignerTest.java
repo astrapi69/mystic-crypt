@@ -39,6 +39,7 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
 import java.security.UnrecoverableKeyException;
@@ -73,6 +74,8 @@ import org.bouncycastle.openpgp.operator.PGPContentSignerBuilder;
 import org.bouncycastle.openpgp.operator.PGPContentVerifierBuilderProvider;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -313,6 +316,56 @@ class OpenPgpSignerTest
 		assertTrue(verified(plugin, signature, protectedKey).valid());
 	}
 
+	/** A signature is public: a new one gets the mode any other new file gets in its directory */
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
+	void signDetached_givesANewSignatureTheModeOfANewFile() throws Exception
+	{
+		Path plugin = plugin();
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		Set<PosixFilePermission> modeOfANewFile = modeOfANewFile();
+
+		OpenPgpSigner.signDetached(plugin, signature, secretKeyFile(protectedKey),
+			subkeyFingerprintsOf(protectedKey).get(0), PASSPHRASE.clone(), now());
+
+		assertEquals(modeOfANewFile, Files.getPosixFilePermissions(signature));
+	}
+
+	/**
+	 * A signature that replaces one only its owner could read gets the mode of a new file too, not
+	 * the mode of the one it replaces
+	 */
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
+	void signDetached_givesAReplacingSignatureTheModeOfANewFile_notTheModeOfTheOldOne()
+		throws Exception
+	{
+		Path plugin = plugin();
+		Path signature = Files.writeString(directory.resolve("checksum-plugin-1.0.0.zip.asc"),
+			"an older signature that no longer matches\n");
+		Files.setPosixFilePermissions(signature, Set.of(PosixFilePermission.OWNER_READ));
+		Set<PosixFilePermission> modeOfANewFile = modeOfANewFile();
+
+		OpenPgpSigner.signDetached(plugin, signature, secretKeyFile(protectedKey),
+			subkeyFingerprintsOf(protectedKey).get(0), PASSPHRASE.clone(), now());
+
+		assertEquals(modeOfANewFile, Files.getPosixFilePermissions(signature));
+		assertTrue(verified(plugin, signature, protectedKey).valid());
+	}
+
+	/**
+	 * The mode a file created now in the test's directory gets: what the umask of this process
+	 * leaves of the mode a new file is asked for. The file is removed again
+	 */
+	private Set<PosixFilePermission> modeOfANewFile() throws IOException
+	{
+		Path aNewFile = directory.resolve("a-new-file");
+		Files.newOutputStream(aNewFile).close();
+		Set<PosixFilePermission> mode = Files.getPosixFilePermissions(aNewFile);
+		Files.delete(aNewFile);
+		return mode;
+	}
+
 	/**
 	 * The file is written first in the signature's directory, named a dot, the random part and
 	 * {@code .partial}; it is removed when the move into place fails, and the failure of the move
@@ -504,6 +557,63 @@ class OpenPgpSignerTest
 	}
 
 	/**
+	 * A key that does not count now, named in the refusal for what it is
+	 *
+	 * @param name
+	 *            the case, as the test report names it
+	 * @param key
+	 *            makes the key whose first signing subkey is named
+	 * @param refusal
+	 *            the message expected, made from the key
+	 */
+	record NotCounted(String name, KeyMaker key, Function<OpenPGPKey, String> refusal) {
+
+		@Override
+		public String toString()
+		{
+			return name;
+		}
+	}
+
+	static Stream<NotCounted> keysThatDoNotCount()
+	{
+		return Stream.of(
+			new NotCounted("a revoked subkey",
+				() -> ThrowawayOpenPgpKeys.withRevokedSigningSubkey(
+					ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(SIGNER, MADE),
+					RevocationReasonTags.KEY_RETIRED, NOW.minus(1, ChronoUnit.DAYS)),
+				key -> "the subkey " + subkeyFingerprintsOf(key).get(0) + " is revoked"),
+			new NotCounted("a subkey of a revoked primary key",
+				() -> ThrowawayOpenPgpKeys.revoked(
+					ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(SIGNER, MADE),
+					RevocationReasonTags.KEY_RETIRED, NOW.minus(1, ChronoUnit.DAYS)),
+				key -> "the primary key " + ThrowawayOpenPgpKeys.fingerprintOf(key)
+					+ " is revoked"));
+	}
+
+	/**
+	 * The refusal names the key that does not count: the subkey when it is the subkey, the primary
+	 * key when it is the primary key, each with its own fingerprint
+	 */
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("keysThatDoNotCount")
+	void signDetached_namesTheKeyThatDoesNotCount_asThePrimaryKeyOrTheSubkey(
+		final NotCounted notCounted) throws Exception
+	{
+		OpenPGPKey key = notCounted.key().make();
+		Path secretKeys = secretKeyFile(key);
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		Path plugin = plugin();
+		String subkey = subkeyFingerprintsOf(key).get(0);
+
+		InvalidKeyException refused = assertThrows(InvalidKeyException.class, () -> OpenPgpSigner
+			.signDetached(plugin, signature, secretKeys, subkey, PASSPHRASE.clone(), now()));
+
+		assertEquals(notCounted.refusal().apply(key), refused.getMessage());
+		assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
+	}
+
+	/**
 	 * What the implementation of OpenPGP still refuses once every check has passed is handed on as
 	 * a refusal of the key, with the implementation's own words. No key is known that Bouncy
 	 * Castle's own implementation refuses there, so a test implementation does
@@ -656,6 +766,28 @@ class OpenPgpSignerTest
 			.signDetached(plugin, signature, tooLarge, subkey, PASSPHRASE.clone(), now()));
 
 		assertTrue(refused.getMessage().contains("more than a secret key file is read with"),
+			refused.getMessage());
+		assertFalse(Files.exists(signature));
+	}
+
+	/**
+	 * A secret key file of exactly the largest size is read, not refused for its size: what it
+	 * holds decides, here that it holds no key
+	 */
+	@Test
+	void signDetached_readsASecretKeyFileOfExactlyTheLargestSize() throws Exception
+	{
+		Path plugin = plugin();
+		Path largest = Files.write(directory.resolve("signer-secret.asc"), new byte[1024 * 1024]);
+		Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+		String subkey = subkeyFingerprintsOf(protectedKey).get(0);
+
+		IOException refused = assertThrows(IOException.class, () -> OpenPgpSigner
+			.signDetached(plugin, signature, largest, subkey, PASSPHRASE.clone(), now()));
+
+		assertFalse(refused.getMessage().contains("more than a secret key file is read with"),
+			refused.getMessage());
+		assertTrue(refused.getMessage().contains("holds no OpenPGP secret key"),
 			refused.getMessage());
 		assertFalse(Files.exists(signature));
 	}
