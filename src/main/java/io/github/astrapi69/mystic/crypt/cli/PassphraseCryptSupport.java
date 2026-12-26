@@ -24,7 +24,6 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
-import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -159,19 +158,19 @@ final class PassphraseCryptSupport
 	{
 		try
 		{
-			String firstLine;
-			try (InputStream in = new BufferedInputStream(
-				Files.newInputStream(passphraseFile.toPath())))
+			char[] firstLine;
+			// without a BufferedInputStream, whose buffer would keep the passphrase
+			try (InputStream in = Files.newInputStream(passphraseFile.toPath()))
 			{
 				firstLine = InputLimit.ofThisJvm().firstLine(in,
 					CliSupport.printable(passphraseFile.getPath()));
 			}
-			if (firstLine == null || firstLine.isEmpty())
+			if (firstLine == null || firstLine.length == 0)
 			{
 				throw new IllegalArgumentException(
 					"the passphrase file is empty: " + passphraseFile.getPath());
 			}
-			return firstLine.toCharArray();
+			return firstLine;
 		}
 		catch (IOException exception)
 		{

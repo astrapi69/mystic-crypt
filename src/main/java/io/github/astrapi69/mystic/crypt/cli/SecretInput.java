@@ -105,7 +105,7 @@ record SecretInput(String argument, String stdinFlag, String what) {
 	{
 		if (fromStandardInput)
 		{
-			return firstLineOfStandardInput().toCharArray();
+			return firstLineOfStandardInput();
 		}
 		if (value != null && !value.isEmpty())
 		{
@@ -143,11 +143,11 @@ record SecretInput(String argument, String stdinFlag, String what) {
 			+ " goes away in 14.0.");
 	}
 
-	private String firstLineOfStandardInput()
+	private char[] firstLineOfStandardInput()
 	{
 		try
 		{
-			String line = InputLimit.ofThisJvm().firstLine(System.in, "standard input");
+			char[] line = InputLimit.ofThisJvm().firstLine(System.in, "standard input");
 			if (line == null)
 			{
 				throw new IllegalArgumentException(
