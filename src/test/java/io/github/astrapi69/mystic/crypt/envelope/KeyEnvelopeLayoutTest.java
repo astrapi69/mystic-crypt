@@ -121,6 +121,21 @@ class KeyEnvelopeLayoutTest
 		assertArrayEquals(CIPHERTEXT, envelope.ciphertext());
 	}
 
+	@Test
+	@DisplayName("an envelope cut anywhere before its ciphertext is refused, never read past its end")
+	void read_refusesAnEnvelopeCutAnywhereBeforeItsCiphertext()
+	{
+		byte[] header = KeyEnvelope.header(KeyTransport.RSA_OAEP_SHA256, EnvelopeCipher.AES_GCM,
+			filler(32, 0x5A), filler(12, 0x3C));
+
+		for (int length = 0; length <= header.length; length++)
+		{
+			byte[] cut = Arrays.copyOf(header, length);
+			assertThrows(IllegalArgumentException.class, () -> KeyEnvelope.read(cut),
+				"cut to " + length + " of the header's " + header.length + " bytes");
+		}
+	}
+
 	@ParameterizedTest(name = "an encrypted key of {0} bytes")
 	@ValueSource(ints = { 0, 65536 })
 	@DisplayName("an encrypted key the two length bytes cannot store is refused")

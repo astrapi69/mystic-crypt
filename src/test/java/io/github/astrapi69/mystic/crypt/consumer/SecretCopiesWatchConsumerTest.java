@@ -93,6 +93,32 @@ class SecretCopiesWatchConsumerTest
 		assertArrayEquals(new char[chars.length], chars);
 	}
 
+	/**
+	 * On a thread of its own, because a block that did not give up its thread would hand the
+	 * watching on to the next one there: a test after another one on the same thread would then see
+	 * nothing wrong
+	 */
+	@Test
+	@DisplayName("after the first block of a thread nothing is shown any more")
+	void afterTheFirstBlockOfAThread_nothingIsShown() throws InterruptedException
+	{
+		List<Object> shown = new ArrayList<>();
+		byte[] outside = "outside".getBytes(StandardCharsets.UTF_8);
+
+		Thread fresh = new Thread(() -> {
+			try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+			{
+				holdAndClose("inside".getBytes(StandardCharsets.UTF_8), "inside".toCharArray());
+			}
+			holdAndClose(outside, new char[0]);
+		});
+		fresh.start();
+		fresh.join();
+
+		assertEquals(2, shown.size(), "only the copies of the block were shown: " + shown);
+		assertArrayEquals(new byte[outside.length], outside);
+	}
+
 	@Test
 	@DisplayName("blocks nest: the innermost one watches, and closing it gives the watching back")
 	void nestedBlocks_theInnermostWatches_andClosingItGivesTheWatchingBack()

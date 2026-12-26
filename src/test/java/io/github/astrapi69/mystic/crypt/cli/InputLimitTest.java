@@ -159,7 +159,8 @@ class InputLimitTest extends AbstractCliTest
 			"sign --algorithm ed25519 --key NO_KEY --in LARGE --signature OUT",
 			"verify-signature --algorithm ed25519 --key NO_KEY --in LARGE --signature SMALL",
 			"verify-signature --algorithm ed25519 --key NO_KEY --in SMALL --signature LARGE",
-			"share split --file LARGE -t 2 -n 3 -o OUT", "convert -i LARGE --describe" })
+			"share split --file LARGE -t 2 -n 3 -o OUT", "share combine --file LARGE -o OUT",
+			"keyx send --recipient LARGE -o OUT", "convert -i LARGE --describe" })
 	@DisplayName("a file over the largest array is refused before it is read")
 	void aFileOverTheLargestArray_isRefusedBeforeItIsRead(String commandLine, @TempDir File tempDir)
 		throws Exception
