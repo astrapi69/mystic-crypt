@@ -26,10 +26,15 @@ package io.github.astrapi69.mystic.crypt.openpgp.signing;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
 import java.security.UnrecoverableKeyException;
@@ -63,6 +68,7 @@ import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 
 import io.github.astrapi69.mystic.crypt.gnupg.GnuPgHome;
+import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 
 /**
  * Makes a detached OpenPGP signature over a file, armored, as {@code gpg --armor --detach-sign}
@@ -103,6 +109,13 @@ public final class OpenPgpSigner
 	private static final Pattern FULL_FINGERPRINT = Pattern.compile("[0-9A-F]{40}");
 
 	private static final HexFormat UPPER_CASE_HEX = HexFormat.of().withUpperCase();
+
+	/**
+	 * How many random bytes the name the signature is written under first carries, as 16 hex
+	 * digits: the name is a dot, those digits and {@code .partial}, 25 characters whatever the
+	 * signature is called
+	 */
+	private static final int RANDOM_PART_BYTES = 8;
 
 	/** How much of the signed file is read at a time when its signature is checked */
 	private static final int VERIFY_BUFFER_SIZE = 8192;
@@ -534,23 +547,114 @@ public final class OpenPgpSigner
 	}
 
 	/**
-	 * Writes the signature beside its place first and moves it there, so that a failed write leaves
-	 * neither a half signature nor an older one gone. The file is created as any other file of the
-	 * user, a signature being public
+	 * Writes the signature into a new file beside its place first and moves it there, so that a
+	 * failed write leaves neither a half signature nor an older one gone
 	 */
 	private static void write(final Path signature, final String armored) throws IOException
 	{
-		Path partial = signature.resolveSibling(signature.getFileName() + ".partial");
+		write(signature, armored, HexFormat.of().formatHex(SecretRandom.bytes(RANDOM_PART_BYTES)),
+			OpenPgpSigner::moveIntoPlace);
+	}
+
+	/**
+	 * Writes the signature into a new file in the directory of its place, named a dot, the given
+	 * random part and {@code .partial}, and moves it there with the given move. The file written
+	 * first is removed again only when the write or the move failed, and the failure is what is
+	 * thrown. A signature is public, so the file gets the permissions any other new file of the
+	 * user gets there: the mode the umask leaves, or the access the directory hands on
+	 *
+	 * @param signature
+	 *            where the signature goes
+	 * @param armored
+	 *            the signature, ASCII armored
+	 * @param randomPart
+	 *            the random part of the name it is written under first
+	 * @param move
+	 *            how the written file is moved into place
+	 * @throws IOException
+	 *             when the armored text is not ASCII, before any file is created, or when the file
+	 *             cannot be created, written or moved
+	 */
+	static void write(final Path signature, final String armored, final String randomPart,
+		final Move move) throws IOException
+	{
+		byte[] bytes = asciiOf(armored);
+		Path written = signature.resolveSibling("." + randomPart + ".partial");
+		OutputStream out = Files.newOutputStream(written, StandardOpenOption.CREATE_NEW,
+			StandardOpenOption.WRITE);
 		try
 		{
-			Files.writeString(partial, armored, StandardCharsets.US_ASCII);
-			Files.move(partial, signature, StandardCopyOption.REPLACE_EXISTING,
-				StandardCopyOption.ATOMIC_MOVE);
+			try (out)
+			{
+				out.write(bytes);
+			}
+			move.move(written, signature);
 		}
-		finally
+		catch (IOException | RuntimeException | Error notMoved)
 		{
-			Files.deleteIfExists(partial);
+			removeAfterAFailure(written, notMoved);
+			throw notMoved;
 		}
+	}
+
+	/**
+	 * How a written signature is moved into its place: a parameter of
+	 * {@link #write(Path, String, String, Move)} so that a test can watch the step
+	 */
+	@FunctionalInterface
+	interface Move
+	{
+
+		/**
+		 * Moves the written file into its place
+		 *
+		 * @param written
+		 *            the file the signature was written into
+		 * @param signature
+		 *            where the signature goes
+		 * @throws IOException
+		 *             when it cannot be moved; the file is then not moved
+		 */
+		void move(Path written, Path signature) throws IOException;
+	}
+
+	/**
+	 * Moves the written file into its place in one step: what is there is replaced at once or not
+	 * at all
+	 */
+	private static void moveIntoPlace(final Path written, final Path signature) throws IOException
+	{
+		Files.move(written, signature, StandardCopyOption.REPLACE_EXISTING,
+			StandardCopyOption.ATOMIC_MOVE);
+	}
+
+	/**
+	 * Removes the file written first after the write or the move failed; a removal that fails too
+	 * is added to that failure rather than taking its place
+	 */
+	private static void removeAfterAFailure(final Path written, final Throwable failure)
+	{
+		try
+		{
+			Files.deleteIfExists(written);
+		}
+		catch (IOException notRemoved)
+		{
+			failure.addSuppressed(notRemoved);
+		}
+	}
+
+	/**
+	 * The armored text as ASCII, refused when a character of it is not ASCII rather than written
+	 * with a replacement
+	 */
+	private static byte[] asciiOf(final String armored) throws CharacterCodingException
+	{
+		ByteBuffer encoded = StandardCharsets.US_ASCII.newEncoder()
+			.encode(CharBuffer.wrap(armored));
+		byte[] bytes = new byte[encoded.remaining()];
+		encoded.get(bytes);
+		return bytes;
 	}
 
 	private static void requireFile(final Path file) throws IOException
