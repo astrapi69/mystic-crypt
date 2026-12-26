@@ -50,7 +50,7 @@ JDK 21) instead of carrying Bouncy Castle fallbacks for what the JDK already pro
 
 ## Installation
 
-Latest release on Maven Central: 13.17
+Latest release on Maven Central: 14.0
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.astrapi69/mystic-crypt.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.astrapi69/mystic-crypt)
 
@@ -58,7 +58,7 @@ Latest release on Maven Central: 13.17
 
 ```toml
 [versions]
-mystic-crypt-version = "13.17"
+mystic-crypt-version = "14.0"
 
 [libraries]
 mystic-crypt = { module = "io.github.astrapi69:mystic-crypt", version.ref = "mystic-crypt-version" }
@@ -74,7 +74,7 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation "io.github.astrapi69:mystic-crypt:13.17"
+    implementation "io.github.astrapi69:mystic-crypt:14.0"
 }
 ```
 
@@ -84,7 +84,7 @@ dependencies {
 <dependency>
     <groupId>io.github.astrapi69</groupId>
     <artifactId>mystic-crypt</artifactId>
-    <version>13.17</version>
+    <version>14.0</version>
 </dependency>
 ```
 
@@ -214,7 +214,7 @@ involved, and, just as importantly, what is deliberately *not* implemented and w
 The published `-all` artifact is a runnable uber-jar:
 
 ```shell
-java -jar mystic-crypt-13.17-all.jar --help
+java -jar mystic-crypt-14.0-all.jar --help
 ```
 
 | Command | Description |
@@ -248,8 +248,8 @@ accounts can read that file, with the command that changes it. It is a remark: t
 code and the file stay the same.
 
 ```shell
-java -jar mystic-crypt-13.17-all.jar hash --password-stdin < password.txt
-java -jar mystic-crypt-13.17-all.jar checksum --algorithm SHA-256 build.gradle
+java -jar mystic-crypt-14.0-all.jar hash --password-stdin < password.txt
+java -jar mystic-crypt-14.0-all.jar checksum --algorithm SHA-256 build.gradle
 ```
 
 ## Documentation
