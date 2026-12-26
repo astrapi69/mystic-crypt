@@ -26,8 +26,6 @@ package io.github.astrapi69.mystic.crypt.pw;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.OutputStream;
 import java.text.Normalizer;
 import java.util.Objects;
 
@@ -38,6 +36,7 @@ import org.apache.commons.io.FilenameUtils;
 import io.github.astrapi69.crypt.api.Cryptor;
 import io.github.astrapi69.crypt.api.FileEncryptor;
 import io.github.astrapi69.mystic.crypt.io.CryptoCipherInputStream;
+import io.github.astrapi69.mystic.crypt.io.EncryptedFiles;
 import io.github.astrapi69.mystic.crypt.io.SourceFiles;
 
 /**
@@ -45,7 +44,8 @@ import io.github.astrapi69.mystic.crypt.io.SourceFiles;
  * <p>
  * A file is never encrypted into itself: where the target is the file to encrypt, as the default
  * target of a file that already ends with {@code .enc} is, it is refused with an
- * {@link IllegalArgumentException} and stays as it is.
+ * {@link IllegalArgumentException} and stays as it is. How the encrypted file is written, and what
+ * happens to one that is there, says {@link EncryptedFiles#write}.
  *
  * @author Asterios Raptis
  * @version 1.0
@@ -103,13 +103,13 @@ public class PasswordFileEncryptor implements FileEncryptor, Cryptor
 		SourceFiles.refuseAsTarget(toEncrypt, target);
 		byte[] salt = PbeCipherSupport.newSalt();
 		Cipher cipher = PbeCipherSupport.newCipher(normalizedPassword, newOperationMode(), salt);
-		try (
-			CryptoCipherInputStream ciphertext = new CryptoCipherInputStream(
-				new FileInputStream(toEncrypt), cipher);
-			OutputStream out = new FileOutputStream(target))
+		try (CryptoCipherInputStream ciphertext = new CryptoCipherInputStream(
+			new FileInputStream(toEncrypt), cipher))
 		{
-			out.write(salt);
-			ciphertext.transferTo(out);
+			EncryptedFiles.write(target, encryptedOut -> {
+				encryptedOut.write(salt);
+				ciphertext.transferTo(encryptedOut);
+			});
 		}
 		return target;
 	}

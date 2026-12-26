@@ -40,6 +40,8 @@ ADDED:
 - `DecryptedFiles.replace(File, byte[])`, `OwnersFile.write(Path, byte[])` and `OwnersFile.update(Path, byte[])` in the
   same package write a decrypted file and files that belong to the user alone, such as a private key; their Javadoc says
   how each treats a file that is there (PR #461, PR #464).
+- `EncryptedFiles.write(File, EncryptedFiles.Content)` in the same package writes an encrypted file beside its target
+  first and moves it onto the target once it is complete (PR #469).
 
 CHANGED:
 
@@ -63,6 +65,11 @@ CHANGED:
   `rw-------`, also when it replaces a file that had others; on Windows it gets the access control list of the
   directory. A decryption that fails leaves a file that was there before as it was; until now that file was lost. A
   pipe or a device is refused as the target; up to 13.17 the content went into it (PR #461, PR #468).
+- **Breaking:** `FileEncryptor`, `PBEFileEncryptor`, `PasswordFileEncryptor` and `GenericObjectEncryptor` write the
+  encrypted file the same way, so the directory of the target has to allow creating a file. An encryption that fails
+  leaves a file that was there before as it was; until now that file was cut short. A new encrypted file has the
+  permissions of any new file, and one that replaces another file gets the permissions of that file. A pipe or a device
+  as the target is still written into (PR #469).
 - **Breaking:** the commands create private keys, shares, decrypted files and key stores with the permissions
   `rw-------`. A file that is there loses the permissions of its group and of all others when a private key, a share or
   a decrypted file goes into it, and one that is read-only or belongs to another user is refused. A key store that is
