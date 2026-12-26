@@ -10,7 +10,7 @@ development line is in it.
 
 SECURITY:
 
-- Fixes a security issue; its advisory follows once this release is on Maven Central.
+- Fixes a security issue; its advisory follows once this release is on Maven Central (GHSA-9x9x-cg77-4wr9).
 
 ADDED:
 
