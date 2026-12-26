@@ -1,4 +1,13 @@
+// A release tag is signed with the release key, named by its fingerprint and not left to git, which would
+// take whatever key it finds for the tagger's address. The format is named too: with gpg.format=ssh in a
+// git configuration, git ignores the fingerprint and signs with an SSH key. The fingerprint is the primary
+// key's, written without "!": gpg then signs with the signing subkey, and the primary key stays offline.
+// Where that key is missing or gpg cannot ask for its passphrase, git makes no tag at all: a release is not
+// tagged unsigned instead. ReleaseConsistencyTest compares the fingerprint with the one the README gives.
+def releaseKey = providers.gradleProperty('releaseKeyFingerprint')
+
 tasks.register('tagRelease', Exec) {
-    description = "Tags the current head with the project's version."
-    commandLine 'git', 'tag', '-a', "RELEASE-${project.version}", '-m', "New release in version ${project.version}"
+    description = "Tags the current head with the project's version, signed with the release key."
+    commandLine 'git', '-c', 'gpg.format=openpgp', 'tag', '--sign', '--local-user', releaseKey.get(),
+        "RELEASE-${project.version}", '-m', "New release in version ${project.version}"
 }

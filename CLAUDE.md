@@ -41,7 +41,7 @@ what those targets run.
                            #   git checkout -- src/test/resources/crypt/test.txt)
 ./gradlew nmcpPublishAllPublicationsToCentralPortal   # Central upload (USER_MANAGED;
                            # needs CENTRAL_PORTAL_TOKEN_USERNAME/PASSWORD env)
-./gradlew tagRelease       # RELEASE-X tag (tag push triggers publish.yml!)
+./gradlew tagRelease       # RELEASE-X tag, signed with the release key (tag push triggers publish.yml!)
 ```
 
 `make pitest` restores `src/test/resources/crypt/test.txt` itself and keeps PIT's
