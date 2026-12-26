@@ -67,9 +67,10 @@ CHANGED:
   pipe or a device is refused as the target; up to 13.17 the content went into it (PR #461, PR #468).
 - **Breaking:** `FileEncryptor`, `PBEFileEncryptor`, `PasswordFileEncryptor` and `GenericObjectEncryptor` write the
   encrypted file the same way, so the directory of the target has to allow creating a file. An encryption that fails
-  leaves a file that was there before as it was; until now that file was cut short. A new encrypted file has the
-  permissions of any new file, and one that replaces another file gets the permissions of that file. A pipe or a device
-  as the target is still written into (PR #469).
+  leaves a file that was there before as it was; until now that file was cut short. The encrypted file belongs to the
+  user and has the group and the permissions of any new file, and where it replaces a file, no permission that file did
+  not have; until now it kept the owner, the group and the permissions. A pipe or a device is refused as the target; up
+  to 13.17 the content went into it (PR #469, PR #470).
 - **Breaking:** the commands create private keys, shares, decrypted files and key stores with the permissions
   `rw-------`. A file that is there loses the permissions of its group and of all others when a private key, a share or
   a decrypted file goes into it, and one that is read-only or belongs to another user is refused. A key store that is
