@@ -37,6 +37,7 @@ import java.nio.file.Path;
 import java.nio.file.SecureDirectoryStream;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributes;
@@ -231,6 +232,28 @@ public final class OwnersFile
 		if (Files.isRegularFile(file, links) && !Files.isWritable(file))
 		{
 			throw new AccessDeniedException(file.toString(), null, "the file is read-only");
+		}
+	}
+
+	/**
+	 * Refuses what is neither a file nor a directory, such as a pipe or a device, which a move onto
+	 * its name would replace by a file. A link counts as itself and is not refused
+	 *
+	 * @param file
+	 *            the name
+	 * @throws FileSystemException
+	 *             if something like that is there
+	 * @throws IOException
+	 *             if the file system cannot tell what is there
+	 */
+	static void refusePipeOrDevice(final Path file) throws IOException
+	{
+		if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) && Files
+			.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther())
+		{
+			throw new FileSystemException(file.toString(), null,
+				"neither a file nor a directory, but something like a pipe or a device, which the"
+					+ " decrypted file would replace: give the name of a file");
 		}
 	}
 
