@@ -43,9 +43,10 @@ import io.github.astrapi69.crypt.data.model.AesRsaCryptModel;
 /**
  * Envelopes the way the releases before 14.0 wrote them, built by hand: a Java-serialized
  * {@link AesRsaCryptModel} that holds the content key, encrypted with the public key under
- * {@code RSA/ECB/OAEPWithSHA1AndMGF1Padding}, beside the content, with its nonce in front for an
- * AEAD cipher and no additional authenticated data. The tests of the legacy path build their
- * envelopes here so that they do not depend on what {@link PublicKeyEncryptor} writes today (#343).
+ * {@code RSA/ECB/OAEPWithSHA1AndMGF1Padding} or under the transformation a test names, beside the
+ * content, with its nonce in front for an AEAD cipher and no additional authenticated data. The
+ * tests of the legacy path build their envelopes here so that they do not depend on what
+ * {@link PublicKeyEncryptor} writes today (#343).
  */
 public final class LegacyEnvelopes
 {
@@ -71,8 +72,29 @@ public final class LegacyEnvelopes
 	public static byte[] encryptedKey(final PublicKey publicKey, final SecretKey contentKey)
 		throws GeneralSecurityException
 	{
-		Cipher keyCipher = CipherFactory.newCipher(
-			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm());
+		return encryptedKey(publicKey,
+			KeyPairWithModeAndPaddingAlgorithm.RSA_ECB_OAEPWithSHA1AndMGF1Padding.getAlgorithm(),
+			contentKey);
+	}
+
+	/**
+	 * The content key, encrypted with the public key under the given transformation, as a release
+	 * before 14.0 encrypted it whose encryptor was set to that transformation
+	 *
+	 * @param publicKey
+	 *            the public key
+	 * @param keyTransformation
+	 *            the transformation of the RSA cipher
+	 * @param contentKey
+	 *            the content key
+	 * @return the encrypted content key
+	 * @throws GeneralSecurityException
+	 *             if the key cannot be encrypted
+	 */
+	public static byte[] encryptedKey(final PublicKey publicKey, final String keyTransformation,
+		final SecretKey contentKey) throws GeneralSecurityException
+	{
+		Cipher keyCipher = CipherFactory.newCipher(keyTransformation);
 		keyCipher.init(Cipher.ENCRYPT_MODE, publicKey);
 		return keyCipher.doFinal(contentKey.getEncoded());
 	}
@@ -116,8 +138,42 @@ public final class LegacyEnvelopes
 	public static byte[] sealed(final PublicKey publicKey, final String transformation,
 		final SecretKey contentKey, final byte[] content) throws GeneralSecurityException
 	{
+		return SerializationUtils.serialize(
+			of(publicKey, contentKey, encryptedContent(transformation, contentKey, content)));
+	}
+
+	/**
+	 * The serialized envelope of the given content, like
+	 * {@link #sealed(PublicKey, String, SecretKey, byte[])}, with its content key encrypted under
+	 * the given transformation of the RSA cipher instead of the default of the releases before 14.0
+	 *
+	 * @param keyTransformation
+	 *            the transformation of the RSA cipher the content key is encrypted under
+	 * @param publicKey
+	 *            the public key the content key is encrypted with
+	 * @param transformation
+	 *            the transformation of the content, as the releases before 14.0 named it
+	 * @param contentKey
+	 *            the content key
+	 * @param content
+	 *            the content
+	 * @return the serialized envelope, starting with the stream magic {@code AC ED}
+	 * @throws GeneralSecurityException
+	 *             if the content or the content key cannot be encrypted
+	 */
+	public static byte[] sealedUnder(final String keyTransformation, final PublicKey publicKey,
+		final String transformation, final SecretKey contentKey, final byte[] content)
+		throws GeneralSecurityException
+	{
+		return SerializationUtils
+			.serialize(new AesRsaCryptModel(encryptedKey(publicKey, keyTransformation, contentKey),
+				encryptedContent(transformation, contentKey, content)));
+	}
+
+	private static byte[] encryptedContent(final String transformation, final SecretKey contentKey,
+		final byte[] content) throws GeneralSecurityException
+	{
 		Cipher contentCipher = Cipher.getInstance(transformation);
-		byte[] encryptedContent;
 		if ("AES/GCM/NoPadding".equalsIgnoreCase(transformation)
 			|| "ChaCha20-Poly1305".equalsIgnoreCase(transformation))
 		{
@@ -127,13 +183,9 @@ public final class LegacyEnvelopes
 				"AES/GCM/NoPadding".equalsIgnoreCase(transformation)
 					? new GCMParameterSpec(128, nonce)
 					: new IvParameterSpec(nonce));
-			encryptedContent = ArrayUtils.addAll(nonce, contentCipher.doFinal(content));
+			return ArrayUtils.addAll(nonce, contentCipher.doFinal(content));
 		}
-		else
-		{
-			contentCipher.init(Cipher.ENCRYPT_MODE, contentKey);
-			encryptedContent = contentCipher.doFinal(content);
-		}
-		return SerializationUtils.serialize(of(publicKey, contentKey, encryptedContent));
+		contentCipher.init(Cipher.ENCRYPT_MODE, contentKey);
+		return contentCipher.doFinal(content);
 	}
 }

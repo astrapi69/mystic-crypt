@@ -186,8 +186,9 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	 * the releases before 14.0, recognized by the stream magic {@code AC ED} and read through the
 	 * allow-list {@link #ENVELOPE}, or else the binary envelope of version 1 that it writes since
 	 * 14.0 (#343). Bytes that start with neither magic are refused by name and never reach the
-	 * deserialization; bytes that start with {@code AC ED} are read as a stream, and if they are no
-	 * envelope the stream's own exception says why.
+	 * deserialization; bytes that start with {@code AC ED} are read as a stream by a decryptor
+	 * whose RSA cipher has an OAEP padding, and if they are no envelope the stream's own exception
+	 * says why.
 	 * <p>
 	 * Either way the content cipher is the one this decryptor was created with, compared without
 	 * regard to case. A binary envelope names its cipher and its key transport, and one that names
@@ -195,9 +196,21 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	 * is refused before anything is decrypted, so a caller who expects an authenticated cipher is
 	 * never handed content that was not authenticated. The legacy envelope names neither: its
 	 * content key is decrypted with the cipher of the model and its content with the configured
-	 * cipher, as every release before 14.0 read it. The array that holds the decrypted content key
-	 * is overwritten once the content is decrypted; the copy the {@link SecretKeySpec} takes of it
-	 * for the cipher stays, since the JCA gives no way to destroy it.
+	 * cipher, as every release before 14.0 read it, but only when the cipher of the model was
+	 * created with a transformation of RSA, a mode and an OAEP padding, of whatever digest: the
+	 * provider sets its parameters there, as it did for those releases, where the binary envelope
+	 * sets its own. So the spelling of the transformation is part of the key transport there. With
+	 * Bouncy Castle registered behind the JDK's providers, as this library registers it, the JDK
+	 * answers {@code RSA/ECB/OAEPWithSHA-256AndMGF1Padding} and masks with MGF1 over SHA-1, and
+	 * Bouncy Castle answers {@code RSA/ECB/OAEPWithSHA256AndMGF1Padding} and masks with MGF1 over
+	 * SHA-256. Both are read, and they are two transports: for a legacy envelope whose content key
+	 * was encrypted under one of these two, the decryption of the content key under the other
+	 * fails. A decryptor whose cipher was created with any other transformation refuses a legacy
+	 * envelope by name before it reads it; an envelope whose content key a release before 14.0
+	 * encrypted under another padding is opened with that release. The array that holds the
+	 * decrypted content key is overwritten once the content is decrypted; the copy the
+	 * {@link SecretKeySpec} takes of it for the cipher stays, since the JCA gives no way to destroy
+	 * it.
 	 *
 	 * @param encrypted
 	 *            the envelope
@@ -207,7 +220,8 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 	 * @throws IllegalArgumentException
 	 *             if the bytes start with neither magic, or the header of the binary envelope is
 	 *             damaged, truncated, of a newer version or names another content cipher or key
-	 *             transport, with a message that says which
+	 *             transport, or the bytes start with the stream magic and the cipher of the model
+	 *             is no RSA cipher with an OAEP padding, with a message that says which
 	 * @throws Exception
 	 *             if the content key or the content cannot be decrypted: a
 	 *             {@link java.security.GeneralSecurityException} such as a
@@ -273,24 +287,64 @@ public class PrivateKeyDecryptor extends AbstractDecryptor<Cipher, PrivateKey, b
 
 	/**
 	 * Decrypts the Java-serialized envelope of the releases before 14.0: its content key with the
-	 * configured key transport, its content with {@link #decryptLegacyContent(SecretKey, byte[])}
+	 * RSA cipher of the model, which has to have an OAEP padding, its content with
+	 * {@link #decryptLegacyContent(SecretKey, byte[])}
 	 *
 	 * @param encrypted
 	 *            the serialized envelope
 	 * @return the decrypted bytes
+	 * @throws IllegalArgumentException
+	 *             if the cipher of the model is no RSA cipher with an OAEP padding
 	 * @throws Exception
 	 *             if the envelope holds a type outside {@link #ENVELOPE} or cannot be decrypted
 	 */
 	private byte[] decryptLegacyEnvelope(final byte[] encrypted) throws Exception
 	{
+		Cipher keyCipher = requireAnRsaOaepCipher();
 		AesRsaCryptModel cryptData = readEnvelope(encrypted);
 		try (SecretCopies copies = SecretCopies.open())
 		{
-			byte[] decryptedKey = copies
-				.hold(getModel().getCipher().doFinal(cryptData.getEncryptedKey()));
+			byte[] decryptedKey = copies.hold(keyCipher.doFinal(cryptData.getEncryptedKey()));
 			return decryptLegacyContent(new SecretKeySpec(decryptedKey, CONTENT_KEY_ALGORITHM),
 				cryptData.getSymmetricKeyEncryptedObject());
 		}
+	}
+
+	/**
+	 * The cipher of the model, which decrypts the content key of a legacy envelope, when it is an
+	 * RSA cipher with an OAEP padding; any other cipher is refused, before the envelope is read.
+	 * The envelope names no key transport, so the transport is checked on the cipher itself, by the
+	 * transformation it was created with, and the cipher that was checked is the one the caller
+	 * decrypts with
+	 *
+	 * @return the cipher of the model
+	 * @throws IllegalArgumentException
+	 *             if the cipher of the model is no RSA cipher with an OAEP padding
+	 */
+	private Cipher requireAnRsaOaepCipher()
+	{
+		Cipher keyCipher = getModel().getCipher();
+		String configured = String.valueOf(keyCipher.getAlgorithm());
+		if (!isRsaOaep(configured))
+		{
+			throw new IllegalArgumentException("a key envelope of the releases before 14.0 is read"
+				+ " with an RSA-OAEP key transport only, but this decryptor is set to "
+				+ configured);
+		}
+		return keyCipher;
+	}
+
+	/**
+	 * Whether a transformation names RSA with an OAEP padding: the algorithm {@code RSA}, any mode
+	 * and a padding that starts with {@code OAEP}, each compared without regard to case, as the JCA
+	 * compares the parts of a transformation. The padding is everything after the second slash,
+	 * since a digest such as {@code SHA-512/256} brings a slash of its own
+	 */
+	private static boolean isRsaOaep(final String transformation)
+	{
+		String[] parts = transformation.split("/", 3);
+		return parts.length == 3 && "RSA".equalsIgnoreCase(parts[0].trim())
+			&& parts[2].trim().regionMatches(true, 0, "OAEP", 0, 4);
 	}
 
 	/**
