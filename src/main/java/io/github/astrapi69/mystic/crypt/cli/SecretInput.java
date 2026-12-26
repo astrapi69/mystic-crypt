@@ -64,16 +64,23 @@ record SecretInput(String stdinFlag, String what) {
 
 	/**
 	 * The spellings of the options that took a secret as an argument until 14.0, by the standard
-	 * input flag of the commands that had them
+	 * input flag of the commands that had them. A list, not a map: {@code -p} was the short name of
+	 * both the password and the passphrase, and the first entry that matches gives the answer, so
+	 * the order has to be the same in every run
 	 */
-	private static final Map<String, List<String>> REMOVED_OPTIONS = Map.of(PASSWORD.stdinFlag(),
-		List.of("--password", "-p"), PASSPHRASE.stdinFlag(), List.of("--passphrase", "-p"),
-		MAC_KEY.stdinFlag(), List.of("--key"), SHARED_SECRET.stdinFlag(), List.of("--secret"));
+	private static final List<Map.Entry<String, List<String>>> REMOVED_OPTIONS = List.of(
+		Map.entry(PASSWORD.stdinFlag(), List.of("--password", "-p")),
+		Map.entry(PASSPHRASE.stdinFlag(), List.of("--passphrase", "-p")),
+		Map.entry(MAC_KEY.stdinFlag(), List.of("--key")),
+		Map.entry(SHARED_SECRET.stdinFlag(), List.of("--secret")));
 
 	/**
 	 * The answer to a parse error caused by an option that took a secret as an argument until 14.0.
 	 * picocli's own message quotes every argument it could not use, so it would write the secret of
-	 * a script made for 13.x into its log; this one names the option and nothing beside it
+	 * a script made for 13.x into its log; this one names the option and nothing beside it. It
+	 * answers the command that reads the secret and every command above it, since an option given
+	 * before the subcommand, as in {@code keystore --password VALUE create}, is a parse error of
+	 * the command above
 	 *
 	 * @param exception
 	 *            what picocli could not parse
@@ -86,9 +93,9 @@ record SecretInput(String stdinFlag, String what) {
 			return Optional.empty();
 		}
 		CommandSpec command = exception.getCommandLine().getCommandSpec();
-		for (Map.Entry<String, List<String>> removed : REMOVED_OPTIONS.entrySet())
+		for (Map.Entry<String, List<String>> removed : REMOVED_OPTIONS)
 		{
-			if (command.findOption(removed.getKey()) == null)
+			if (!readsFromStandardInput(command, removed.getKey()))
 			{
 				continue;
 			}
@@ -105,6 +112,21 @@ record SecretInput(String stdinFlag, String what) {
 			}
 		}
 		return Optional.empty();
+	}
+
+	/**
+	 * Whether the command or one of its subcommands, at any depth, has the standard input flag
+	 *
+	 * @param command
+	 *            the command picocli could not parse
+	 * @param stdinFlag
+	 *            the flag, for example {@code --password-stdin}
+	 * @return true when the command or a subcommand has it
+	 */
+	private static boolean readsFromStandardInput(final CommandSpec command, final String stdinFlag)
+	{
+		return command.findOption(stdinFlag) != null || command.subcommands().values().stream()
+			.anyMatch(subcommand -> readsFromStandardInput(subcommand.getCommandSpec(), stdinFlag));
 	}
 
 	/** A short option also takes its value attached to it, as in {@code -pVALUE} */

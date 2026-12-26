@@ -178,23 +178,19 @@ class SecretsAreNotArgumentsTest extends AbstractCliTest
 
 	/**
 	 * The key store password option belonged to the subcommands of {@code keystore}; given to
-	 * {@code keystore} itself, before the subcommand, picocli answers it with its own message,
-	 * which quotes the value
+	 * {@code keystore} itself, before the subcommand, it is a parse error of {@code keystore},
+	 * answered like the same option after the subcommand
 	 */
 	@ParameterizedTest(name = "keystore {0} before create")
 	@MethodSource("removedOptionsBeforeTheSubcommand")
-	@DisplayName("a removed option given to keystore before its subcommand is answered by picocli, with its value")
-	void aRemovedOptionBeforeTheSubcommand_isAnsweredByPicocli(final String option,
-		final String[] spelling)
+	@DisplayName("a removed option given to keystore before its subcommand is unknown, and its value is not printed")
+	void aRemovedOptionBeforeTheSubcommand_isRefused(final String option, final String[] spelling)
 	{
 		List<String> arguments = new ArrayList<>(List.of("keystore"));
 		arguments.addAll(List.of(spelling));
 		arguments.addAll(List.of("create", "--file", fresh("store") + ".p12"));
 
-		assertEquals(2, run(arguments.toArray(String[]::new)), err);
-
-		assertTrue(err.startsWith("Unknown option"), err);
-		assertTrue(err.contains(SECRET), err);
+		assertRefused(option, arguments.toArray(String[]::new));
 	}
 
 	/** A removed option is a usage error that names the option and never the value beside it */
