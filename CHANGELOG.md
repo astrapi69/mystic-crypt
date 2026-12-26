@@ -8,6 +8,10 @@ A minor release, cut from 13.16: `sign-openpgp` signs several files with one pas
 refuse a file whose padding the cipher refuses instead of returning it without its last block. Nothing of the 14.0
 development line is in it.
 
+SECURITY:
+
+- Fixes a security issue; its advisory follows once this release is on Maven Central.
+
 ADDED:
 
 - `sign-openpgp` signs several files with one passphrase: `--in` may be given more than once, each signature is written
