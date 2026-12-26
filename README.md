@@ -294,6 +294,14 @@ subkey also the `Subkey fingerprint`. Both have to be the ones above. The warnin
 not certified with a trusted signature" only says that you have not marked the key as trusted in your
 own keyring; the fingerprints are what to compare.
 
+From 14.0 on the release tags of this repository are signed with the same key:
+
+```sh
+git verify-tag RELEASE-14.0
+```
+
+The answer and the fingerprints to compare are the same. The tags up to 13.17 carry no signature.
+
 ## Releasing
 
 What a release consists of, in the order it is run:
@@ -313,9 +321,11 @@ What a release consists of, in the order it is run:
 3. **The consumers, against the candidate**: `./gradlew publishToMavenLocal`, then lethenon and
    mystic-crypt-ui built with `-PuseMavenLocal` and the version pointed at the candidate. The
    local candidate is deleted from `~/.m2` afterwards, so it cannot stand in for the published one.
-4. **Tag the merge commit** with `./gradlew tagRelease`, which names it `RELEASE-X.Y`, and push the
-   tag. The publish workflow uploads to the Central Portal, where the maintainer releases it. A
-   pushed tag is never moved or deleted; a failed run is fixed on the branch and re-run.
+4. **Tag the merge commit** with `./gradlew tagRelease`, which names it `RELEASE-X.Y` and signs it
+   with the release key, so the maintainer runs it where that key is and types its passphrase; without
+   the key there is no tag. `git verify-tag RELEASE-X.Y` says `Good signature`; then push the tag.
+   The publish workflow uploads to the Central Portal, where the maintainer releases it. A pushed tag
+   is never moved or deleted; a failed run is fixed on the branch and re-run.
 5. **Verify on Central**, with the artifacts downloaded inside the command that checks them: the
    jar, pom, `-sources.jar`, `-javadoc.jar`, and `gpg --verify` on the `.asc`.
 6. **GitHub release** from the CHANGELOG entry, and the project page on `gh-pages` in a pull
