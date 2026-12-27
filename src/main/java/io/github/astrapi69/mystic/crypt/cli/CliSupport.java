@@ -34,6 +34,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HexFormat;
 
@@ -65,7 +66,7 @@ final class CliSupport
 
 	/**
 	 * Parses a {@link KeyPairGeneratorAlgorithm} from a user string, accepting either dashes or
-	 * underscores (e.g. {@code ML-KEM-768} or {@code ML_KEM_768}).
+	 * underscores (e.g. {@code ML-KEM-768} or {@code ML_KEM_768}) and any letter case.
 	 *
 	 * @param value
 	 *            the algorithm name
@@ -75,16 +76,12 @@ final class CliSupport
 	 */
 	static KeyPairGeneratorAlgorithm parseKeyPairAlgorithm(String value)
 	{
-		try
-		{
-			return KeyPairGeneratorAlgorithm.valueOf(value.trim().toUpperCase().replace('-', '_'));
-		}
-		catch (IllegalArgumentException exception)
-		{
-			throw new IllegalArgumentException("unknown key algorithm '" + value
-				+ "'. Use one of the KeyPairGeneratorAlgorithm names, e.g. RSA, X25519, X448, "
-				+ "ML_KEM_768, ML_DSA_65.");
-		}
+		String name = value.trim().replace('-', '_');
+		return Arrays.stream(KeyPairGeneratorAlgorithm.values())
+			.filter(algorithm -> algorithm.name().equalsIgnoreCase(name)).findFirst()
+			.orElseThrow(() -> new IllegalArgumentException("unknown key algorithm '" + value
+				+ "'. Use one of the KeyPairGeneratorAlgorithm names, e.g. RSA, Ed25519, X25519, "
+				+ "X448, ML_KEM_768, ML_DSA_65."));
 	}
 
 	/** Whether the given key algorithm is initialized with a classical key size. */

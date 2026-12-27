@@ -37,12 +37,14 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.KeyPair;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
@@ -108,10 +110,22 @@ class CliSupportTest
 
 	@ParameterizedTest
 	@CsvSource({ "RSA,RSA", "rsa,RSA", "ML-KEM-768,ML_KEM_768", "ml_dsa_65,ML_DSA_65",
-			"X25519,X25519" })
+			"X25519,X25519", "Ed25519,Ed25519", "ED25519,Ed25519", "ed448,Ed448" })
 	void parseKeyPairAlgorithmAcceptsDashesAndCase(String input, KeyPairGeneratorAlgorithm expected)
 	{
 		assertEquals(expected, CliSupport.parseKeyPairAlgorithm(input));
+	}
+
+	@ParameterizedTest
+	@EnumSource
+	void parseKeyPairAlgorithmFindsEveryAlgorithmInAnySpelling(KeyPairGeneratorAlgorithm algorithm)
+	{
+		String name = algorithm.name();
+		for (String spelling : new String[] { name, name.toUpperCase(Locale.ROOT),
+				name.toLowerCase(Locale.ROOT), name.replace('_', '-') })
+		{
+			assertEquals(algorithm, CliSupport.parseKeyPairAlgorithm(spelling), spelling);
+		}
 	}
 
 	@Test

@@ -80,8 +80,8 @@ public class KeygenCommand implements Callable<Integer>
 	}
 
 	@Option(names = { "-a", "--algorithm" }, defaultValue = "RSA", //
-		description = "Key algorithm, e.g. RSA, EC, X25519, X448, ML-KEM-768, ML-DSA-65 "
-			+ "(dashes or underscores accepted; default: RSA).")
+		description = "Key algorithm, e.g. RSA, EC, Ed25519, X25519, X448, ML-KEM-768, "
+			+ "ML-DSA-65 (dashes or underscores accepted; default: RSA).")
 	String algorithm;
 
 	@Option(names = { "-s", "--size" }, defaultValue = "2048", //
