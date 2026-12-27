@@ -9,7 +9,7 @@ REPO = "https://github.com/astrapi69/mystic-crypt"
 DESCRIPTION = ("Java cryptography library: AES-GCM, Ed25519, X25519, ML-KEM and ML-DSA, "
                "PEM/PKCS#8 and OpenPGP key reading, Argon2id. Requires JDK 25.")
 TITLE = "mystic-crypt: Java encryption, signature and key library"
-VERSION = "13.13"
+VERSION = "14.0"
 
 FAQ = [
  ("Which Java version does mystic-crypt need?",
@@ -25,10 +25,12 @@ FAQ = [
  ("How safe is decrypting Java objects since 13.8?",
   "Objects decrypted by PrivateKeyDecryptor, PrivateKeyGenericDecryptor and GenericObjectDecryptor pass an ObjectInputFilter. "
   "It admits only the classes the caller names, String by default, and bounds depth, references, array length and size. "
-  "Callers that decrypt other types name them in the constructors that take a class collection. Java serialization is still the format; replacing it is a later step."),
+  "Callers that decrypt other types name them in the constructors that take a class collection. "
+  "Since 14.0 PublicKeyEncryptor writes a binary envelope and no Java-serialized object any more; PrivateKeyDecryptor reads both, and an earlier release cannot read the new one. "
+  "The two generic decryptors still read Java serialization."),
  ("Can I pass a password on the command line?",
-  "The commands read secrets from standard input with their -stdin option, or ask for them in a terminal without echo. "
-  "Passing a secret as an argument still works in 13.x, prints a warning, and is removed in 14.0."),
+  "No. The commands read secrets from standard input with their -stdin option, or ask for them in a terminal without echo. "
+  "The options that took a secret as an argument were removed in 14.0."),
  ("How do I verify a release?",
   "Import the signing key, then run gpg --verify on the .asc file next to the jar. The fingerprints to compare are in the Security section of this page."),
  ("Does the library or this page send data anywhere?",
@@ -282,9 +284,10 @@ java -jar mystic-crypt-{VERSION}-all.jar checksum --algorithm SHA-256 build.grad
               <tr><td><code>der2pem</code></td><td>Convert a DER-encoded private key to PEM</td></tr>
               <tr><td><code>cert</code></td><td>Create a self-signed X.509 certificate</td></tr>
               <tr><td><code>keystore</code></td><td>Manage a PKCS12, JKS or JCEKS key store: list, create, add-keypair, import-cert, export-cert, delete</td></tr>
-              <tr><td><code>sign</code></td><td>Sign a file or stdin with an Ed25519, ML-DSA or SLH-DSA private key (PEM)</td></tr>
+              <tr><td><code>sign</code></td><td>Sign a file or stdin with an Ed25519, ML-DSA, SLH-DSA, RSA, ECDSA or DSA private key (PEM or DER)</td></tr>
               <tr><td><code>verify-signature</code></td><td>Verify such a signature; exit code 0 = valid, 1 = invalid, 2 = error</td></tr>
               <tr><td><code>verify-openpgp</code></td><td>Verify a detached OpenPGP signature (.asc) over a file against a public key or a KEYS file, and say which key signed; exit code 0 = valid, 1 = not valid, 2 = error</td></tr>
+              <tr><td><code>sign-openpgp</code></td><td>Make a detached OpenPGP signature (.asc) over one or more files with exactly the key named by its full fingerprint, from a secret key file or a GnuPG home; exit code 0 = written, 1 = the key cannot sign, 2 = error</td></tr>
               <tr><td><code>obfuscate</code> / <code>disentangle</code></td><td>Obfuscate text with a substitution map, and recover it</td></tr>
               <tr><td><code>encrypt</code> / <code>decrypt</code></td><td>Encrypt a file or a text with a passphrase (AES-GCM, PBKDF2-HMAC-SHA256), and decrypt it again</td></tr>
               <tr><td><code>share</code></td><td>Split a secret into shares and combine them back (Shamir secret sharing)</td></tr>
@@ -309,7 +312,7 @@ java -jar mystic-crypt-{VERSION}-all.jar checksum --algorithm SHA-256 build.grad
       <div class="wrap">
         <h2>Security</h2>
         <p>Report a vulnerability through GitHub's private vulnerability reporting, not as a public issue.
-          <a href="{REPO}/blob/develop/SECURITY.md">SECURITY.md</a> names the supported lines (currently 13.x)
+          <a href="{REPO}/blob/develop/SECURITY.md">SECURITY.md</a> names the supported line (currently 14.x)
           and what happens after a report.</p>
 
         <h3>Known advisories and fixes</h3>
@@ -323,11 +326,15 @@ java -jar mystic-crypt-{VERSION}-all.jar checksum --algorithm SHA-256 build.grad
           these values come from the JDK's <code>SecureRandom</code> directly, and the library no longer depends on
           randomizer at runtime. Key generation was not affected: it always used the JDK's source.</p>
 
+        <p>Every published advisory is on the
+          <a href="{REPO}/security/advisories">advisories page</a>, and SECURITY.md sums each one up.</p>
+
         <h3>Verify a release signature</h3>
         <p>Since 13.6 the releases are signed by a signing subkey. Import the key once, then verify the signature
           next to the jar:</p>
         <pre><code>gpg --keyserver hkps://keys.openpgp.org --recv-keys 5B2FA6B11E298BC09287F423D8C403518C49CA75
 gpg --verify mystic-crypt-{VERSION}.jar.asc mystic-crypt-{VERSION}.jar</code></pre>
+        <p>Since 14.0 the release tag is signed with the same key: <code>git verify-tag RELEASE-{VERSION}</code>.</p>
         <p>The primary key fingerprint must be <code>5B2F A6B1 1E29 8BC0 9287 F423 D8C4 0351 8C49 CA75</code>,
           and for a release signed by the subkey its fingerprint must be
           <code>6D67 F844 2A6F CC96 BD7C 1B5E 9FCF 7C97 10E2 BD8D</code>.
@@ -365,7 +372,7 @@ gpg --verify mystic-crypt-{VERSION}.jar.asc mystic-crypt-{VERSION}.jar</code></p
       <div class="wrap">
         <h2>Quality</h2>
         <p>The release gate is 100% branch coverage plus PIT mutation testing, and every uncovered line and
-          surviving mutant has a stated reason. The measured numbers, with the commit they were measured on,
+          surviving mutant is named with the reason. The measured numbers, with the commit they were measured on,
           are in <a href="{REPO}/blob/develop/docs/TESTING.md">docs/TESTING.md</a>.</p>
       </div>
     </section>

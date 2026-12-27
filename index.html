@@ -43,7 +43,7 @@
     "name": "Asterios Raptis",
     "url": "https://github.com/astrapi69"
   },
-  "version": "13.13",
+  "version": "14.0",
   "sameAs": "https://central.sonatype.com/artifact/io.github.astrapi69/mystic-crypt",
   "keywords": [
     "Java",
@@ -89,7 +89,7 @@
       "name": "How safe is decrypting Java objects since 13.8?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Objects decrypted by PrivateKeyDecryptor, PrivateKeyGenericDecryptor and GenericObjectDecryptor pass an ObjectInputFilter. It admits only the classes the caller names, String by default, and bounds depth, references, array length and size. Callers that decrypt other types name them in the constructors that take a class collection. Java serialization is still the format; replacing it is a later step."
+        "text": "Objects decrypted by PrivateKeyDecryptor, PrivateKeyGenericDecryptor and GenericObjectDecryptor pass an ObjectInputFilter. It admits only the classes the caller names, String by default, and bounds depth, references, array length and size. Callers that decrypt other types name them in the constructors that take a class collection. Since 14.0 PublicKeyEncryptor writes a binary envelope and no Java-serialized object any more; PrivateKeyDecryptor reads both, and an earlier release cannot read the new one. The two generic decryptors still read Java serialization."
       }
     },
     {
@@ -97,7 +97,7 @@
       "name": "Can I pass a password on the command line?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "The commands read secrets from standard input with their -stdin option, or ask for them in a terminal without echo. Passing a secret as an argument still works in 13.x, prints a warning, and is removed in 14.0."
+        "text": "No. The commands read secrets from standard input with their -stdin option, or ask for them in a terminal without echo. The options that took a secret as an argument were removed in 14.0."
       }
     },
     {
@@ -239,7 +239,7 @@
         <p class="lead">Encryption, password hashing, digital signatures, key agreement and post-quantum
           algorithms for Java 25, built on the JDK and Bouncy Castle. It reads PEM and PKCS#8 keys and
           OpenPGP key homes, and it ships a command line tool.</p>
-        <p class="meta-line">Current release 13.13 on Maven Central. License: MIT.</p>
+        <p class="meta-line">Current release 14.0 on Maven Central. License: MIT.</p>
         <div class="badges">
           <a href="https://central.sonatype.com/artifact/io.github.astrapi69/mystic-crypt">Maven Central</a>
           <a href="https://github.com/astrapi69/mystic-crypt">Source on GitHub</a>
@@ -258,24 +258,24 @@
       <div class="wrap">
         <h2>Getting started</h2>
         <p>Requires JDK 25 or newer, at build and at runtime. Add the library with the current release
-          13.13 from Maven Central.</p>
+          14.0 from Maven Central.</p>
 
         <h3>Gradle</h3>
         <pre><code>dependencies {
-    implementation "io.github.astrapi69:mystic-crypt:13.13"
+    implementation "io.github.astrapi69:mystic-crypt:14.0"
 }</code></pre>
 
         <h3>Maven</h3>
         <pre><code>&lt;dependency&gt;
     &lt;groupId&gt;io.github.astrapi69&lt;/groupId&gt;
     &lt;artifactId&gt;mystic-crypt&lt;/artifactId&gt;
-    &lt;version&gt;13.13&lt;/version&gt;
+    &lt;version&gt;14.0&lt;/version&gt;
 &lt;/dependency&gt;</code></pre>
 
         <h3>Command line</h3>
         <p>The published <code>-all</code> jar runs the command line tool. Pass secrets through standard input
           rather than as arguments, because an argument is visible to other processes and lands in the shell history:</p>
-        <pre><code>java -jar mystic-crypt-13.13-all.jar hash --password-stdin &lt; password.txt</code></pre>
+        <pre><code>java -jar mystic-crypt-14.0-all.jar hash --password-stdin &lt; password.txt</code></pre>
       </div>
     </section>
 
@@ -383,9 +383,9 @@ SecretKey received = MlKemKeyExchange.decapsulate(recipient.getPrivate(),
       <div class="wrap">
         <h2>Command line</h2>
         <p>The published <code>-all</code> artifact is a runnable jar:</p>
-        <pre><code>java -jar mystic-crypt-13.13-all.jar --help
-java -jar mystic-crypt-13.13-all.jar hash --password-stdin &lt; password.txt
-java -jar mystic-crypt-13.13-all.jar checksum --algorithm SHA-256 build.gradle</code></pre>
+        <pre><code>java -jar mystic-crypt-14.0-all.jar --help
+java -jar mystic-crypt-14.0-all.jar hash --password-stdin &lt; password.txt
+java -jar mystic-crypt-14.0-all.jar checksum --algorithm SHA-256 build.gradle</code></pre>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Command</th><th>Description</th></tr></thead>
@@ -398,9 +398,10 @@ java -jar mystic-crypt-13.13-all.jar checksum --algorithm SHA-256 build.gradle</
               <tr><td><code>der2pem</code></td><td>Convert a DER-encoded private key to PEM</td></tr>
               <tr><td><code>cert</code></td><td>Create a self-signed X.509 certificate</td></tr>
               <tr><td><code>keystore</code></td><td>Manage a PKCS12, JKS or JCEKS key store: list, create, add-keypair, import-cert, export-cert, delete</td></tr>
-              <tr><td><code>sign</code></td><td>Sign a file or stdin with an Ed25519, ML-DSA or SLH-DSA private key (PEM)</td></tr>
+              <tr><td><code>sign</code></td><td>Sign a file or stdin with an Ed25519, ML-DSA, SLH-DSA, RSA, ECDSA or DSA private key (PEM or DER)</td></tr>
               <tr><td><code>verify-signature</code></td><td>Verify such a signature; exit code 0 = valid, 1 = invalid, 2 = error</td></tr>
               <tr><td><code>verify-openpgp</code></td><td>Verify a detached OpenPGP signature (.asc) over a file against a public key or a KEYS file, and say which key signed; exit code 0 = valid, 1 = not valid, 2 = error</td></tr>
+              <tr><td><code>sign-openpgp</code></td><td>Make a detached OpenPGP signature (.asc) over one or more files with exactly the key named by its full fingerprint, from a secret key file or a GnuPG home; exit code 0 = written, 1 = the key cannot sign, 2 = error</td></tr>
               <tr><td><code>obfuscate</code> / <code>disentangle</code></td><td>Obfuscate text with a substitution map, and recover it</td></tr>
               <tr><td><code>encrypt</code> / <code>decrypt</code></td><td>Encrypt a file or a text with a passphrase (AES-GCM, PBKDF2-HMAC-SHA256), and decrypt it again</td></tr>
               <tr><td><code>share</code></td><td>Split a secret into shares and combine them back (Shamir secret sharing)</td></tr>
@@ -424,9 +425,9 @@ java -jar mystic-crypt-13.13-all.jar checksum --algorithm SHA-256 build.gradle</
         <h3>Is mystic-crypt post-quantum?</h3>
         <p>Yes. It includes ML-KEM (FIPS 203), ML-DSA (FIPS 204) and SLH-DSA (FIPS 205), and a hybrid X25519 plus ML-KEM combiner. ML-KEM and ML-DSA are provided by the JDK since JDK 24; this library runs on JDK 25 at the earliest, and there they work without Bouncy Castle registered. SLH-DSA is not in the JDK and needs Bouncy Castle registered as a security provider. The project does not claim FIPS 140 validation for any module.</p>
         <h3>How safe is decrypting Java objects since 13.8?</h3>
-        <p>Objects decrypted by PrivateKeyDecryptor, PrivateKeyGenericDecryptor and GenericObjectDecryptor pass an ObjectInputFilter. It admits only the classes the caller names, String by default, and bounds depth, references, array length and size. Callers that decrypt other types name them in the constructors that take a class collection. Java serialization is still the format; replacing it is a later step.</p>
+        <p>Objects decrypted by PrivateKeyDecryptor, PrivateKeyGenericDecryptor and GenericObjectDecryptor pass an ObjectInputFilter. It admits only the classes the caller names, String by default, and bounds depth, references, array length and size. Callers that decrypt other types name them in the constructors that take a class collection. Since 14.0 PublicKeyEncryptor writes a binary envelope and no Java-serialized object any more; PrivateKeyDecryptor reads both, and an earlier release cannot read the new one. The two generic decryptors still read Java serialization.</p>
         <h3>Can I pass a password on the command line?</h3>
-        <p>The commands read secrets from standard input with their -stdin option, or ask for them in a terminal without echo. Passing a secret as an argument still works in 13.x, prints a warning, and is removed in 14.0.</p>
+        <p>No. The commands read secrets from standard input with their -stdin option, or ask for them in a terminal without echo. The options that took a secret as an argument were removed in 14.0.</p>
         <h3>How do I verify a release?</h3>
         <p>Import the signing key, then run gpg --verify on the .asc file next to the jar. The fingerprints to compare are in the Security section of this page.</p>
         <h3>Does the library or this page send data anywhere?</h3>
@@ -438,7 +439,7 @@ java -jar mystic-crypt-13.13-all.jar checksum --algorithm SHA-256 build.gradle</
       <div class="wrap">
         <h2>Security</h2>
         <p>Report a vulnerability through GitHub's private vulnerability reporting, not as a public issue.
-          <a href="https://github.com/astrapi69/mystic-crypt/blob/develop/SECURITY.md">SECURITY.md</a> names the supported lines (currently 13.x)
+          <a href="https://github.com/astrapi69/mystic-crypt/blob/develop/SECURITY.md">SECURITY.md</a> names the supported line (currently 14.x)
           and what happens after a report.</p>
 
         <h3>Known advisories and fixes</h3>
@@ -452,11 +453,15 @@ java -jar mystic-crypt-13.13-all.jar checksum --algorithm SHA-256 build.gradle</
           these values come from the JDK's <code>SecureRandom</code> directly, and the library no longer depends on
           randomizer at runtime. Key generation was not affected: it always used the JDK's source.</p>
 
+        <p>Every published advisory is on the
+          <a href="https://github.com/astrapi69/mystic-crypt/security/advisories">advisories page</a>, and SECURITY.md sums each one up.</p>
+
         <h3>Verify a release signature</h3>
         <p>Since 13.6 the releases are signed by a signing subkey. Import the key once, then verify the signature
           next to the jar:</p>
         <pre><code>gpg --keyserver hkps://keys.openpgp.org --recv-keys 5B2FA6B11E298BC09287F423D8C403518C49CA75
-gpg --verify mystic-crypt-13.13.jar.asc mystic-crypt-13.13.jar</code></pre>
+gpg --verify mystic-crypt-14.0.jar.asc mystic-crypt-14.0.jar</code></pre>
+        <p>Since 14.0 the release tag is signed with the same key: <code>git verify-tag RELEASE-14.0</code>.</p>
         <p>The primary key fingerprint must be <code>5B2F A6B1 1E29 8BC0 9287 F423 D8C4 0351 8C49 CA75</code>,
           and for a release signed by the subkey its fingerprint must be
           <code>6D67 F844 2A6F CC96 BD7C 1B5E 9FCF 7C97 10E2 BD8D</code>.
@@ -494,7 +499,7 @@ gpg --verify mystic-crypt-13.13.jar.asc mystic-crypt-13.13.jar</code></pre>
       <div class="wrap">
         <h2>Quality</h2>
         <p>The release gate is 100% branch coverage plus PIT mutation testing, and every uncovered line and
-          surviving mutant has a stated reason. The measured numbers, with the commit they were measured on,
+          surviving mutant is named with the reason. The measured numbers, with the commit they were measured on,
           are in <a href="https://github.com/astrapi69/mystic-crypt/blob/develop/docs/TESTING.md">docs/TESTING.md</a>.</p>
       </div>
     </section>
