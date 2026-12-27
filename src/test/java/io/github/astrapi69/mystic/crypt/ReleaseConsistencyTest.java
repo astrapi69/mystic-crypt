@@ -93,8 +93,8 @@ class ReleaseConsistencyTest
 	private static final Pattern RELEASE_HEADING = Pattern.compile("^Version (\\d+(?:\\.\\d+)+)$",
 		Pattern.MULTILINE);
 
-	private static final Pattern PRIMARY_KEY_IN_README = Pattern
-		.compile("signed with the OpenPGP key\\s+```text\\s+([0-9A-F ]+)");
+	private static final Pattern SIGNING_SUBKEY_IN_README = Pattern
+		.compile("signed by its signing subkey\\s+```text\\s+([0-9A-F ]+)");
 
 	private static final Pattern ARTIFACT_NAME = Pattern
 		.compile("rootProject\\.name\\s*=\\s*'([^']+)'");
@@ -126,16 +126,17 @@ class ReleaseConsistencyTest
 	}
 
 	/**
-	 * A reader checks a release tag against the key the README names, so {@code tagRelease} has to
-	 * sign with that key and no other
+	 * A reader checks a release tag against the signing subkey the README names, so
+	 * {@code tagRelease} has to sign with that subkey and no other. Without the exclamation mark
+	 * gpg takes the newest signing subkey of the key, whichever fingerprint it is given.
 	 */
 	@Test
-	void readme_namesTheKeyTheReleaseTagsAreSignedWith() throws IOException
+	void readme_namesTheSubkeyTheReleaseTagsAreSignedWith() throws IOException
 	{
-		Matcher named = PRIMARY_KEY_IN_README.matcher(Files.readString(README));
-		assertTrue(named.find(), "README does not name the primary key of the releases");
+		Matcher named = SIGNING_SUBKEY_IN_README.matcher(Files.readString(README));
+		assertTrue(named.find(), "README does not name the signing subkey of the releases");
 
-		assertEquals(named.group(1).replaceAll("\\s", ""),
+		assertEquals(named.group(1).replaceAll("\\s", "") + "!",
 			gradleProperties().getProperty("releaseKeyFingerprint"));
 	}
 

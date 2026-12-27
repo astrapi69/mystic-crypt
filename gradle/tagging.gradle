@@ -1,9 +1,11 @@
 // A release tag is signed with the release key, named by its fingerprint and not left to git, which would
 // take whatever key it finds for the tagger's address. The format is named too: with gpg.format=ssh in a
-// git configuration, git ignores the fingerprint and signs with an SSH key. The fingerprint is the primary
-// key's, written without "!": gpg then signs with the signing subkey, and the primary key stays offline.
-// Where that key is missing or gpg cannot ask for its passphrase, git makes no tag at all: a release is not
-// tagged unsigned instead. ReleaseConsistencyTest compares the fingerprint with the one the README gives.
+// git configuration, git ignores the fingerprint and signs with an SSH key. The fingerprint is the signing
+// subkey's, followed by "!": without it gpg takes the newest signing subkey of the key, whichever
+// fingerprint it is given, and the key also has a subkey that signs the plugins of mystic-crypt-ui. The
+// primary key stays offline. Where that subkey is missing or gpg cannot ask for its passphrase, git makes no
+// tag at all: a release is not tagged unsigned instead. ReleaseConsistencyTest compares the fingerprint with
+// the one the README gives. A renewed subkey is a new fingerprint, here and in the README.
 def releaseKey = providers.gradleProperty('releaseKeyFingerprint')
 
 tasks.register('tagRelease', Exec) {
