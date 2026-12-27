@@ -24,12 +24,15 @@
  */
 package io.github.astrapi69.mystic.crypt.key;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.PublicKey;
 import java.util.Arrays;
 
@@ -39,6 +42,7 @@ import javax.crypto.SecretKey;
 import org.junit.jupiter.api.Test;
 
 import io.github.astrapi69.crypt.api.algorithm.AesAlgorithm;
+import io.github.astrapi69.crypt.data.factory.CipherFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.key.reader.PublicKeyReader;
 import io.github.astrapi69.crypt.data.model.CryptModel;
@@ -118,6 +122,30 @@ public class PublicKeyEncryptorTest
 
 		byte[] encrypted = encryptor.encrypt(longString.getBytes(StandardCharsets.UTF_8));
 		assertNotNull(encrypted);
+	}
+
+	/**
+	 * The cipher the model hands out is ready to encrypt under the public key: what it encrypts
+	 * opens with the private key of the pair
+	 *
+	 * @throws Exception
+	 *             is thrown if any error occurs
+	 */
+	@Test
+	public void theCipherOfTheModel_encryptsUnderThePublicKey() throws Exception
+	{
+		KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+		generator.initialize(2048);
+		KeyPair keyPair = generator.generateKeyPair();
+		byte[] message = "a message".getBytes(StandardCharsets.UTF_8);
+
+		CryptModel<Cipher, PublicKey, byte[]> model = new PublicKeyEncryptor(keyPair.getPublic())
+			.getModel();
+		byte[] encrypted = model.getCipher().doFinal(message);
+
+		Cipher decrypting = CipherFactory.newCipher(model.getAlgorithm().getAlgorithm());
+		decrypting.init(Cipher.DECRYPT_MODE, keyPair.getPrivate());
+		assertArrayEquals(message, decrypting.doFinal(encrypted));
 	}
 
 	/**

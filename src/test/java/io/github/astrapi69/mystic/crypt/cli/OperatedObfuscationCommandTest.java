@@ -164,6 +164,7 @@ class OperatedObfuscationCommandTest extends AbstractCliTest
 	{
 		return java.util.stream.Stream.of(
 			new MalformedRuleCase("a=:UPPERCASE", "the replacement was ''"),
+			new MalformedRuleCase("=x", "names one character before '=', as in a=x, but named ''"),
 			new MalformedRuleCase("a=x:@0", "'' is not an operation"),
 			new MalformedRuleCase("a=x:UPPERCASE@", "but one was ''"));
 	}

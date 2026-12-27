@@ -59,6 +59,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * {@link OwnersFile} on the default file system, and on a zip file system, which knows no POSIX
@@ -223,16 +224,18 @@ class OwnersFileTest
 		assertEquals("rw-------", permissionsOf(file));
 	}
 
-	@Test
+	@ParameterizedTest
+	@ValueSource(strings = { "r--------", "r--r--r--" })
 	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
-	void write_ofAReadOnlyFile_isRefused_andLeavesItAsItWas() throws Exception
+	void write_ofAReadOnlyFile_isRefused_andLeavesItAsItWas(final String permissions)
+		throws Exception
 	{
-		Path file = givenFile("r--------");
+		Path file = givenFile(permissions);
 
 		assertThrows(AccessDeniedException.class, () -> OwnersFile.write(file, CONTENT));
 
 		assertArrayEquals(BEFORE, Files.readAllBytes(file));
-		assertEquals("r--------", permissionsOf(file));
+		assertEquals(permissions, permissionsOf(file));
 		assertEquals(1, entries());
 	}
 

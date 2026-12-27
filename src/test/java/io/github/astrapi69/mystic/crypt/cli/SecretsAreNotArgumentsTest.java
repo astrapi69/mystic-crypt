@@ -193,6 +193,17 @@ class SecretsAreNotArgumentsTest extends AbstractCliTest
 		assertRefused(option, arguments.toArray(String[]::new));
 	}
 
+	/** No subcommand of {@code share} reads a MAC key, so nothing there can point to its flag */
+	@Test
+	@DisplayName("an option that no subcommand of the command ever had gets no hint to a flag that is not there")
+	void anOptionTheSubcommandsNeverHad_isNotAnsweredAsARemovedOne()
+	{
+		assertEquals(2, run("share", "--key", "value", "split", "-t", "2", "-n", "3"), err);
+
+		assertTrue(err.startsWith("Unknown options: '--key', 'value'"), err);
+		assertFalse(err.contains("--key-stdin"), err);
+	}
+
 	/** A removed option is a usage error that names the option and never the value beside it */
 	private void assertRefused(final String option, final String[] arguments)
 	{

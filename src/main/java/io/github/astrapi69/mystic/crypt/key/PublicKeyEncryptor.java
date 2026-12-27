@@ -223,7 +223,7 @@ public class PublicKeyEncryptor extends AbstractEncryptor<Cipher, PublicKey, byt
 		InvalidKeyException, InvalidAlgorithmParameterException, UnsupportedEncodingException
 	{
 		final Cipher cipher = CipherFactory.newCipher(algorithm);
-		cipher.init(Cipher.PUBLIC_KEY, key);
+		cipher.init(Cipher.ENCRYPT_MODE, key);
 		return cipher;
 	}
 

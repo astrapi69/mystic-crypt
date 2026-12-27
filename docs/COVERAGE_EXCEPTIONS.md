@@ -2,7 +2,7 @@
 
 Every line, branch and mutant that the suites do not cover or kill, with the reason. Companion to
 [TESTING.md](TESTING.md); measured on the same trees as the numbers there (2026-08-26; the
-`mystic-crypt` section again on 2026-12-26, commit `a21cde4c`). The
+`mystic-crypt` section again on 2026-12-27, commit `5164c4f5`). The
 "equivalent mutant" judgements are reasoning from the source, checked by an adversarial
 verification stage that tried to construct a distinguishing test for each one - not a formal proof,
 except where noted below as verified by bytecode inspection (`javap -c`) or exhaustive fuzzing,
@@ -12,8 +12,7 @@ A mutant is listed here only if a test that kills it was actually attempted and 
 explained why it cannot work. "Hard to test" is not a reason; "the mutated instruction pushes the
 same constant it just discarded" is. And a survivor is listed here only after checking it is not
 actually dead code in disguise - see ["Why not literal 100%"](#why-not-literal-100) for what that
-check found. One group is an exception and says so: the mutants under "Test written, not in this
-release" have no argument, since a test does kill them.
+check found.
 
 ## `crypt-api`
 
@@ -50,7 +49,7 @@ reset digest). Removing the guards killed the mutants and simplified the method 
 (PR #5). See ["Why not literal 100%"](#why-not-literal-100) for how the remaining three were told
 apart from those two.
 
-## `mystic-crypt` - 6 lines / 0 branches uncovered; 22 mutants not detected of 2530
+## `mystic-crypt` - 6 lines / 0 branches uncovered; 10 mutants not detected of 2533
 
 Uncovered lines:
 
@@ -179,24 +178,6 @@ The other two stay:
   `OwnersFileTest.giveTo_ofAnOwnerAndAGroupTheUserMayNotSet_saysSo_andGivesTheGroupNothing` hands
   `giveTo` the owner and the group of a file of the system.
 
-**Test written, not in this release:**
-
-12 survivors have no argument, because a test that kills them exists: it was written in
-[#459](https://github.com/astrapi69/mystic-crypt/pull/459), where each was run against its mutation by hand
-and failed, and it is merged after 14.0. What each showed:
-
-| Mutant | Why no test noticed |
-|---|---|
-| `KeyExchangeCommand.readEnvelope` (95), `ShareCommand.readShares` (238): the size check removed | no test gave `keyx send` or `share combine` a file over the limit |
-| `ObfuscationRuleSupport.convert` (125): `< 0` as `<= 0` | no test for the message for a rule like `=x` |
-| `SecretInput.readsFromStandardInput` (129): always true for a command with subcommands | no test gave a command an option that none of its subcommands ever had |
-| `SignOpenPgpCommand.call` (166, 168): the overwriting of the passphrase removed, and its condition negated | no test could see it; the passphrase has to go through `SecretCopies` for that, so this one changes the command as well |
-| `KeyEnvelope.read` (201): `+ 1` as `- 1` in a length check | no envelope was cut exactly before the length of its nonce |
-| `KeyFileExpression.token` (233): `<` as `<=` | the check is redundant, an entry that ends in a token is refused with the same message without it, and goes |
-| `OwnersFile.write` (117): the check for a read-only file removed | the file system refuses the write as well, and the test used a file whose permissions show no difference |
-| `PublicKeyEncryptor.newCipher` (226, 227): `init` removed, null returned | nothing used the cipher that `getModel()` hands out |
-| `SecretCopies` watch (252): `ThreadLocal.remove` removed | a watch that an earlier test left open on the same thread hid it |
-
 **Security-relevant, not testable from outside:** no entries. A wipe is never argued as equivalent
 here: a missing one leaves a secret in memory longer. It is made observable through `SecretCopies`,
 and only where that is impossible does it go into this category, with the reason.
@@ -250,13 +231,13 @@ earns its keep:
 
 ## Why not literal 100%
 
-`crypt-api` and `crypt-data` are at 100.0%. `mystic-crypt` is at 99.1% (21 survivors and 1 mutant
-without coverage of 2530, measured 2026-12-26 on `a21cde4c`). This section is the answer to "why not
+`crypt-api` and `crypt-data` are at 100.0%. `mystic-crypt` is at 99.6% (9 survivors and 1 mutant
+without coverage of 2533, measured 2026-12-27 on `5164c4f5`). This section is the answer to "why not
 push those to 100% too" - worked through for every survivor that is argued to stay, not asserted in
 general: the ones below, and the six argued in the `mystic-crypt` section alone
 (`WipingCharWriter.ensureRoomFor:115` and `OpenPgpSignatures.armored:500`, equivalent;
 `SecretInput.terminal:227`, `OwnersFile:350` and `:159` and `KeystoreCommand.store:145`,
-bound to the environment). The 12 with a written test are not part of it. It was written
+bound to the environment). It was written
 after four rounds of exactly that push: the first round (PR #69) killed everything killable and
 argued the rest was equivalent; the second round (PR #5, PR #76) went back over every argued
 survivor a second time and found seven that were not equivalent at all, but dead code that

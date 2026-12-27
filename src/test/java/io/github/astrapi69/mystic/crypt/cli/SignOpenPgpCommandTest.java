@@ -24,6 +24,7 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,8 +35,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
 
 import org.bouncycastle.bcpg.PublicKeyPacket;
@@ -44,10 +47,13 @@ import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome;
 import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSignatureMade;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * The {@code sign-openpgp} subcommand. The exit code is the contract: 0 when the signature was
@@ -117,6 +123,28 @@ class SignOpenPgpCommandTest extends AbstractCliTest
 			out);
 		assertEquals(0, run("verify-openpgp", "--in", plugin, "--signature", plugin + ".asc",
 			"--key", publicKeyFile()), out + err);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({ "a passphrase that opens the key, '', 0", "a wrong passphrase, -wrong, 1" })
+	void thePassphrase_isOverwritten_whetherTheKeySignsOrNot(final String what, final String ending,
+		final int expectedExitCode) throws Exception
+	{
+		String passphrase = PASSPHRASE + ending;
+		List<Object> overwritten = new ArrayList<>();
+
+		int exitCode;
+		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		{
+			exitCode = runWithStdin(passphrase + "\n", "sign-openpgp", "--in", plugin(),
+				"--secret-key", secretKeyFile(), "--key", subkey, "--passphrase-stdin");
+		}
+
+		assertEquals(expectedExitCode, exitCode, err);
+		List<char[]> passphrases = overwritten.stream().filter(char[].class::isInstance)
+			.map(char[].class::cast).filter(copy -> copy.length == passphrase.length()).toList();
+		assertEquals(1, passphrases.size(), "the passphrase the command holds");
+		assertArrayEquals(new char[passphrase.length()], passphrases.get(0));
 	}
 
 	@Test

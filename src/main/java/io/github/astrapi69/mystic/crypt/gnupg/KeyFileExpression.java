@@ -230,8 +230,7 @@ public final class KeyFileExpression
 		throws IOException
 	{
 		int end = from;
-		while (end < entry.length()
-			&& (end == from ? TOKEN_START : TOKEN_PART).indexOf(entry.charAt(end)) >= 0)
+		while ((end == from ? TOKEN_START : TOKEN_PART).indexOf(entry.charAt(end)) >= 0)
 		{
 			end++;
 		}
