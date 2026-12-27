@@ -168,7 +168,7 @@ final class InputLimit
 	 */
 	byte[] readAll(final File in) throws IOException
 	{
-		if ("-".equals(in.getPath()))
+		if (CliSupport.isStandardInput(in))
 		{
 			return readAll(System.in, "standard input");
 		}

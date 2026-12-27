@@ -51,7 +51,7 @@ class KeygenCommandTest extends AbstractCliTest
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "X25519", "X448", "ML-KEM-768", "ML-DSA-65" })
+	@ValueSource(strings = { "X25519", "X448", "Ed25519", "Ed448", "ML-KEM-768", "ML-DSA-65" })
 	void generatesModernAlgorithmKeyPair(String algorithm)
 	{
 		assertEquals(0, run("keygen", "--algorithm", algorithm));
@@ -70,6 +70,27 @@ class KeygenCommandTest extends AbstractCliTest
 		assertTrue(Files.readString(privateFile.toPath()).contains("PRIVATE KEY"));
 		assertTrue(Files.readString(publicFile.toPath()).contains("PUBLIC KEY"));
 		assertTrue(out.isBlank(), "with output files nothing goes to stdout");
+	}
+
+	@Test
+	void anEd25519KeyPairSignsAndVerifies(@TempDir File tempDir) throws Exception
+	{
+		File privateFile = new File(tempDir, "priv.pem");
+		File publicFile = new File(tempDir, "pub.pem");
+		File document = new File(tempDir, "document.txt");
+		File signature = new File(tempDir, "document.sig");
+		Files.writeString(document.toPath(), "a document");
+
+		assertEquals(0, run("keygen", "--algorithm", "Ed25519", "--out-private",
+			privateFile.getAbsolutePath(), "--out-public", publicFile.getAbsolutePath()), err);
+		assertEquals(0,
+			run("sign", "--algorithm", "Ed25519", "--key", privateFile.getAbsolutePath(), "--in",
+				document.getAbsolutePath(), "--signature", signature.getAbsolutePath()),
+			err);
+		assertEquals(0,
+			run("verify-signature", "--algorithm", "Ed25519", "--key", publicFile.getAbsolutePath(),
+				"--in", document.getAbsolutePath(), "--signature", signature.getAbsolutePath()),
+			err);
 	}
 
 	@Test

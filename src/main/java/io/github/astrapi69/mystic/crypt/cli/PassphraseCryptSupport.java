@@ -174,25 +174,37 @@ final class PassphraseCryptSupport
 	}
 
 	/**
-	 * Rejects the one option combination that cannot work: two options that both want to consume
+	 * Rejects the option combinations that cannot work: two options that both want to consume
 	 * standard input. Without this the second read silently returns nothing and the user is left
 	 * guessing why the passphrase was empty.
 	 *
+	 * @param in
+	 *            the file to read, {@code -} for standard input, or null
 	 * @param textStdin
 	 *            whether the text is to be read from standard input
 	 * @param passphraseStdin
 	 *            whether the passphrase is to be read from standard input
 	 * @throws IllegalArgumentException
-	 *             if both are set
+	 *             if the passphrase and the input are both to be read from standard input
 	 */
-	static void requireOnlyOneStandardInputReader(final boolean textStdin,
+	static void requireOnlyOneStandardInputReader(final File in, final boolean textStdin,
 		final boolean passphraseStdin)
 	{
-		if (textStdin && passphraseStdin)
+		if (!passphraseStdin)
+		{
+			return;
+		}
+		if (textStdin)
 		{
 			throw new IllegalArgumentException(
 				"--text-stdin and --passphrase-stdin both read standard input, so they cannot be "
 					+ "combined: pass the passphrase with --passphrase-file, or the text with --text");
+		}
+		if (CliSupport.isStandardInput(in))
+		{
+			throw new IllegalArgumentException(
+				"--in - and --passphrase-stdin both read standard input, so they cannot be "
+					+ "combined: pass the passphrase with --passphrase-file, or name a file for --in");
 		}
 	}
 
