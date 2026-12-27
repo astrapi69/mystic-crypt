@@ -78,7 +78,8 @@ public class EncryptCommand implements Callable<Integer>
 	{
 		try
 		{
-			PassphraseCryptSupport.requireOnlyOneStandardInputReader(textStdin, passphraseStdin);
+			PassphraseCryptSupport.requireOnlyOneStandardInputReader(in, textStdin,
+				passphraseStdin);
 			byte[] plain = PassphraseCryptSupport.readInput(in, text, textStdin);
 			char[] resolvedPassphrase = PassphraseCryptSupport.resolvePassphrase(passphraseStdin,
 				passphraseFile);

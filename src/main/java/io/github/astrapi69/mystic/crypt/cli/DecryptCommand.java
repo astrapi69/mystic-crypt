@@ -83,7 +83,8 @@ public class DecryptCommand implements Callable<Integer>
 	{
 		try
 		{
-			PassphraseCryptSupport.requireOnlyOneStandardInputReader(textStdin, passphraseStdin);
+			PassphraseCryptSupport.requireOnlyOneStandardInputReader(in, textStdin,
+				passphraseStdin);
 			byte[] encrypted = readEncrypted();
 			char[] resolvedPassphrase = PassphraseCryptSupport.resolvePassphrase(passphraseStdin,
 				passphraseFile);
