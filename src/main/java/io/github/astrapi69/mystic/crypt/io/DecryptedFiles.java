@@ -100,7 +100,7 @@ public final class DecryptedFiles
 		Objects.requireNonNull(encrypted);
 		SourceFiles.refuseAsTarget(encrypted, decrypted);
 		Path target = decrypted.toPath();
-		OwnersFile.refusePipeOrDevice(target);
+		OwnersFile.refusePipeOrDevice(target, "decrypted");
 		OwnersFile.refuseReadOnly(target, LinkOption.NOFOLLOW_LINKS);
 		Path partial = OwnersFile.partialBeside(target);
 		OutputStream plaintextOut = OwnersFile.createNew(partial);
@@ -144,7 +144,7 @@ public final class DecryptedFiles
 		Objects.requireNonNull(decrypted);
 		Objects.requireNonNull(content);
 		Path target = decrypted.toPath();
-		OwnersFile.refusePipeOrDevice(target);
+		OwnersFile.refusePipeOrDevice(target, "decrypted");
 		OwnersFile.refuseReadOnly(target, LinkOption.NOFOLLOW_LINKS);
 		OwnersFile.newFileInPlaceOf(target, content, false);
 	}

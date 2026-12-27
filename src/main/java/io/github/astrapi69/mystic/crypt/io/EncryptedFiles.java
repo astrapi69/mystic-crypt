@@ -30,9 +30,8 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Objects;
 
 /**
@@ -68,19 +67,19 @@ public final class EncryptedFiles
 	 * <p>
 	 * The content is written into a new file in the directory of the target first, named a dot, a
 	 * random part and {@code .partial}. Once all of it is written that file is moved onto the
-	 * target in one step, which replaces a file of that name. Where there was a file, the new one
-	 * gets its owner, its group and its POSIX permissions; an owner the user may not set is left
-	 * out, and so is a group, which gets no permissions then. Where there was none, it gets the
-	 * permissions the umask leaves a new file. Where the file system knows no POSIX permissions, as
-	 * on Windows, it gets the access control list the directory passes on.
+	 * target in one step, which replaces a file of that name. The new file belongs to the user and
+	 * has the group and the permissions of any new file, so those the umask leaves; where it
+	 * replaces a file, it gets no POSIX permission which that file did not have. Where the file
+	 * system knows no POSIX permissions, as on Windows, it gets the access control list the
+	 * directory passes on.
 	 * <p>
-	 * A file at the target that is read-only is refused, a link is replaced itself. Where the
-	 * target cannot be replaced, as a directory cannot, the move fails, and the encryption with it.
-	 * What is neither a file nor a directory, such as a pipe, is not replaced: the content goes
-	 * into it. This assumes that no other process renames or removes entries of the directory, or
-	 * of a directory above it, while the file is written. When the encryption fails, only the new
-	 * file is deleted: a file that was at the target before stays as it was, and where there was
-	 * none there is none. A process that ends while it encrypts leaves the new file behind
+	 * A file at the target that is read-only is refused, and so is what is neither a file nor a
+	 * directory, such as a pipe; a link is replaced itself. Where the target cannot be replaced, as
+	 * a directory cannot, the move fails, and the encryption with it. This assumes that no other
+	 * process renames or removes entries of the directory, or of a directory above it, while the
+	 * file is written. When the encryption fails, only the new file is deleted: a file that was at
+	 * the target before stays as it was, and where there was none there is none. A process that
+	 * ends while it encrypts leaves the new file behind
 	 *
 	 * @param encrypted
 	 *            the file the content is written to, created or replaced
@@ -99,53 +98,16 @@ public final class EncryptedFiles
 
 	static void write(final Path target, final Content content) throws IOException
 	{
-		BasicFileAttributes there = Files.exists(target, LinkOption.NOFOLLOW_LINKS)
-			? attributesOf(target)
-			: null;
-		if (there != null && there.isOther())
-		{
-			writeInto(target, content);
-			return;
-		}
+		OwnersFile.refusePipeOrDevice(target, "encrypted");
 		OwnersFile.refuseReadOnly(target, LinkOption.NOFOLLOW_LINKS);
-		writeNewFileInPlaceOf(target, content,
-			there instanceof PosixFileAttributes replaced && replaced.isRegularFile()
-				? replaced
-				: null);
-	}
-
-	/** Writes the content into what is there and is no file, such as a pipe */
-	private static void writeInto(final Path target, final Content content) throws IOException
-	{
-		try (OutputStream encryptedOut = Files.newOutputStream(target, StandardOpenOption.WRITE,
-			LinkOption.NOFOLLOW_LINKS))
-		{
-			content.writeTo(encryptedOut);
-		}
-	}
-
-	/**
-	 * Writes the content into a new file beside the target and moves it onto the target
-	 *
-	 * @param replaced
-	 *            whose owner, group and permissions the new file gets, null for those of a new
-	 *            file. They are given to it once it is written, until then it is for its owner
-	 *            alone
-	 */
-	private static void writeNewFileInPlaceOf(final Path target, final Content content,
-		final PosixFileAttributes replaced) throws IOException
-	{
 		Path partial = OwnersFile.partialBeside(target);
-		OutputStream encryptedOut = OwnersFile.createBeside(target, partial, replaced != null);
+		OutputStream encryptedOut = OwnersFile.createBeside(target, partial,
+			permissionsOfAFileAt(target));
 		try
 		{
 			try (encryptedOut)
 			{
 				content.writeTo(encryptedOut);
-			}
-			if (replaced != null)
-			{
-				OwnersFile.giveTo(partial, replaced);
 			}
 			OwnersFile.moveOnto(partial, target);
 		}
@@ -156,11 +118,17 @@ public final class EncryptedFiles
 		}
 	}
 
-	/** What is at the target itself, a link and not the file it names */
-	private static BasicFileAttributes attributesOf(final Path target) throws IOException
+	/**
+	 * What the new file is created with, of which the umask takes away what it does from every new
+	 * file: the permissions of the file at the target, and nothing where there is none. A link is
+	 * no file here
+	 */
+	private static FileAttribute<?>[] permissionsOfAFileAt(final Path target) throws IOException
 	{
-		return OwnersFile.knowsPosixPermissions(target)
-			? Files.readAttributes(target, PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS)
-			: Files.readAttributes(target, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		return Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
+			&& OwnersFile.knowsPosixPermissions(target)
+				? new FileAttribute<?>[] { PosixFilePermissions.asFileAttribute(
+					Files.getPosixFilePermissions(target, LinkOption.NOFOLLOW_LINKS)) }
+				: new FileAttribute<?>[0];
 	}
 }

@@ -26,14 +26,12 @@ package io.github.astrapi69.mystic.crypt.io;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
@@ -41,13 +39,16 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
@@ -110,27 +111,44 @@ class EncryptedFilesTest
 			permissionsOf(encrypted));
 	}
 
+	/**
+	 * A new file never has a permission the umask takes away, and here none that the file it
+	 * replaces did not have
+	 */
 	@ParameterizedTest
-	@ValueSource(strings = { "rw-------", "rw-rw-rw-", "rwxr-x---" })
+	@ValueSource(strings = { "rw-------", "rw-r--r--", "rwxr-x---", "rw-rw-rw-", "rwxrwxrwx" })
 	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
-	void write_ofAFileThatIsThere_replacesTheContent_andKeepsThePermissions(
-		final String permissions) throws Exception
+	void write_ofAFileThatIsThere_keepsOfItsPermissionsWhatTheUmaskLeaves(final String permissions)
+		throws Exception
 	{
 		Path encrypted = givenFile(permissions);
 
 		write(encrypted);
 
 		assertArrayEquals(CONTENT, Files.readAllBytes(encrypted));
-		assertEquals(permissions, permissionsOf(encrypted));
+		assertEquals(leftByTheUmaskOf(permissions), permissionsOf(encrypted));
 		assertEquals(1, entries());
 	}
 
-	/** While it is written, the file that takes the place of another one is for its owner alone */
-	@Test
-	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
-	void write_ofAFileThatIsThere_leavesItAsItWas_untilTheContentIsWritten() throws Exception
+	/** A new directory shows what the umask leaves of all permissions */
+	private String leftByTheUmaskOf(final String permissions) throws IOException
 	{
-		Path encrypted = givenFile("rw-------");
+		Path everything = Files.createDirectory(directory.resolve("everything"));
+		Set<PosixFilePermission> left = PosixFilePermissions.fromString(permissions);
+		left.retainAll(Files.getPosixFilePermissions(everything));
+		Files.delete(everything);
+		return PosixFilePermissions.toString(left);
+	}
+
+	/** The new file has its permissions from the start, nothing is changed about it afterwards */
+	@ParameterizedTest
+	@ValueSource(strings = { "rw-------", "rw-r--r--" })
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
+	void write_ofAFileThatIsThere_leavesItAsItWas_untilTheContentIsWritten(final String permissions)
+		throws Exception
+	{
+		Path encrypted = givenFile(permissions);
+		String expected = leftByTheUmaskOf(permissions);
 
 		EncryptedFiles.write(encrypted.toFile(), encryptedOut -> {
 			encryptedOut.write(CONTENT);
@@ -139,7 +157,7 @@ class EncryptedFilesTest
 			{
 				Path partial = files.filter(file -> !file.equals(encrypted)).findFirst()
 					.orElseThrow();
-				assertEquals("rw-------", permissionsOf(partial));
+				assertEquals(expected, permissionsOf(partial));
 			}
 		});
 
@@ -248,28 +266,23 @@ class EncryptedFilesTest
 		}
 	}
 
+	/** A pipe is refused before anything is encrypted: a move would put a file in its place */
 	@Test
+	@Timeout(value = 1, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "there is no mkfifo")
-	void write_ofAPipe_writesIntoIt() throws Exception
+	void write_ofAPipe_isRefused_andLeavesThePipe() throws Exception
 	{
 		Path pipe = directory.resolve("pipe");
 		assertEquals(0,
 			new ProcessBuilder("mkfifo", pipe.toString()).inheritIO().start().waitFor());
-		CompletableFuture<byte[]> read = CompletableFuture.supplyAsync(() -> {
-			try
-			{
-				return Files.readAllBytes(pipe);
-			}
-			catch (IOException notRead)
-			{
-				throw new UncheckedIOException(notRead);
-			}
-		});
 
-		write(pipe);
+		FileSystemException refused = assertThrows(FileSystemException.class, () -> write(pipe));
 
-		assertArrayEquals(CONTENT, read.get(1, TimeUnit.MINUTES));
-		assertFalse(Files.isRegularFile(pipe));
+		assertEquals(
+			pipe + ": neither a file nor a directory, but something like a pipe or a"
+				+ " device, which the encrypted file would replace: give the name of a file",
+			refused.getMessage());
+		assertTrue(Files.readAttributes(pipe, BasicFileAttributes.class).isOther());
 		assertEquals(1, entries());
 	}
 

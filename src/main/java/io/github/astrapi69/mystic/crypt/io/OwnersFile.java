@@ -177,7 +177,7 @@ public final class OwnersFile
 		final boolean keepsPermissions) throws IOException
 	{
 		Path partial = partialBeside(target);
-		OutputStream contentOut = createBeside(target, partial, true);
+		OutputStream contentOut = createBeside(target, partial, attributesOf(partial));
 		try
 		{
 			try (contentOut)
@@ -241,19 +241,21 @@ public final class OwnersFile
 	 *
 	 * @param file
 	 *            the name
+	 * @param kind
+	 *            what kind of file would replace it, a word for the message
 	 * @throws FileSystemException
 	 *             if something like that is there
 	 * @throws IOException
 	 *             if the file system cannot tell what is there
 	 */
-	static void refusePipeOrDevice(final Path file) throws IOException
+	static void refusePipeOrDevice(final Path file, final String kind) throws IOException
 	{
 		if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) && Files
 			.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther())
 		{
 			throw new FileSystemException(file.toString(), null,
-				"neither a file nor a directory, but something like a pipe or a device, which the"
-					+ " decrypted file would replace: give the name of a file");
+				"neither a file nor a directory, but something like a pipe or a device, which the "
+					+ kind + " file would replace: give the name of a file");
 		}
 	}
 
@@ -290,22 +292,20 @@ public final class OwnersFile
 	 *            the target
 	 * @param partial
 	 *            the new file
-	 * @param forItsOwnerAlone
-	 *            whether the new file is created the way {@link #createNew} does it, or with the
-	 *            permissions every new file gets
+	 * @param given
+	 *            the permissions the new file is created with, nothing for those every new file
+	 *            gets
 	 * @return the stream that writes the content of the new file, to be closed by the caller
 	 * @throws FileSystemException
 	 *             if the new file cannot be created
 	 */
 	static OutputStream createBeside(final Path target, final Path partial,
-		final boolean forItsOwnerAlone) throws IOException
+		final FileAttribute<?>... given) throws IOException
 	{
 		try
 		{
-			return forItsOwnerAlone
-				? createNew(partial)
-				: Files.newOutputStream(partial, StandardOpenOption.CREATE_NEW,
-					StandardOpenOption.WRITE);
+			return Channels.newOutputStream(Files.newByteChannel(partial,
+				Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), given));
 		}
 		catch (FileSystemException refused)
 		{
