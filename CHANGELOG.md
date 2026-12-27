@@ -10,7 +10,8 @@ marked **Breaking** say what a caller has to change.
 
 SECURITY:
 
-- Security fixes; their advisories are published after this release.
+- Security fixes; their advisories are published after this release (GHSA-5j32-45m9-432x, GHSA-mg47-494x-9hwq,
+  GHSA-293c-4ccq-p56h, GHSA-257p-cmp5-rw4j).
 
 ADDED:
 
