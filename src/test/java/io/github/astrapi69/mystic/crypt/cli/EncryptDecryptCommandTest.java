@@ -41,6 +41,8 @@ import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.astrapi69.mystic.crypt.pw.PassphraseCryptor;
 import io.github.astrapi69.mystic.crypt.pw.PassphraseEnvelope;
@@ -240,6 +242,25 @@ class EncryptDecryptCommandTest extends AbstractCliTest
 			"the message must name both options, but was: '" + err + "'");
 		assertTrue(err.contains("--passphrase-file"),
 			"the message must name the way out (#291), but was: '" + err + "'");
+	}
+
+	/** the data of {@code --in -} and the passphrase want the same standard input */
+	@ParameterizedTest
+	@ValueSource(strings = { "encrypt", "decrypt" })
+	void aFileFromStandardInputAndThePassphraseFromItAreRefusedTogether(String command,
+		@TempDir File tempDir)
+	{
+		File target = new File(tempDir, "never-written");
+
+		int exitCode = runWithStdin(PASSPHRASE + "\nsomething\n", command, "--in", "-", "--out",
+			target.getAbsolutePath(), "--passphrase-stdin");
+
+		assertEquals(2, exitCode);
+		assertTrue(
+			err.contains("--in - and --passphrase-stdin both read standard input")
+				&& err.contains("--passphrase-file"),
+			"the message must name both options and the way out, but was: " + err);
+		assertFalse(target.exists(), "nothing may be written");
 	}
 
 	@Test

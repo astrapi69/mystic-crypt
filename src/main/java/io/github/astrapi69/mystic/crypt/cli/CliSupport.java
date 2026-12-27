@@ -171,6 +171,19 @@ final class CliSupport
 	}
 
 	/**
+	 * Answers whether the given input option asks for standard input, which is what the
+	 * conventional {@code -} says
+	 *
+	 * @param in
+	 *            the value of the input option, may be null when the option was left out
+	 * @return true if the input is to come from standard input
+	 */
+	static boolean isStandardInput(final File in)
+	{
+		return in != null && "-".equals(in.getPath());
+	}
+
+	/**
 	 * Reports what happened, on standard error
 	 * <p>
 	 * A remark about the result is not the result. It goes to the other stream so that standard
@@ -249,7 +262,7 @@ final class CliSupport
 	 */
 	static InputStream openData(File in) throws IOException
 	{
-		if ("-".equals(in.getPath()))
+		if (isStandardInput(in))
 		{
 			return new FilterInputStream(System.in)
 			{
