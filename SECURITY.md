@@ -81,6 +81,29 @@ id alone, in the CHANGELOG ("Releasing" in the README has the steps).
 
 Published so far:
 
+- [GHSA-5j32-45m9-432x](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-5j32-45m9-432x):
+  up to 13.17, `PrivateKeyDecryptor` decrypted with whatever RSA transformation
+  its model names, PKCS #1 v1.5 padding included, so a service set to it that
+  decrypts envelopes of others and lets them tell the failures apart was a
+  padding oracle; RSA-OAEP, the default, is not affected; fixed in 14.0, which
+  reads the envelopes of earlier releases with RSA-OAEP only.
+- [GHSA-mg47-494x-9hwq](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-mg47-494x-9hwq):
+  up to 13.17, `FileDecryptor`, `PasswordFileDecryptor` and `PBEFileDecryptor`
+  wrote the plaintext through a link, or into a file or a pipe, that someone
+  else had placed at the name of the target; fixed in 14.0, which writes a new
+  file that only its owner can read and moves it onto the name: a link there is
+  replaced, not the file it points to, and a pipe is refused.
+- [GHSA-293c-4ccq-p56h](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-293c-4ccq-p56h):
+  from 11.0.0 up to 13.17, the command line created the files that hold a
+  private key, a key store, a share, a rebuilt secret or a decrypted file with
+  the permissions the umask leaves, so other accounts could read them; fixed in
+  14.0, which creates them for their owner alone. A file an earlier release
+  wrote keeps its permissions: run `chmod 600` on it.
+- [GHSA-257p-cmp5-rw4j](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-257p-cmp5-rw4j):
+  up to 13.17, `FileEncryptor`, `PBEFileEncryptor`, `PasswordFileEncryptor` and
+  `GenericObjectEncryptor` wrote through a link at the name of the target, so
+  the file it pointed to was overwritten with the encrypted content; fixed in
+  14.0, which replaces the link and not the file it points to.
 - [GHSA-9x9x-cg77-4wr9](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-9x9x-cg77-4wr9):
   in 13.16, `OpenPgpSigner` and `sign-openpgp` wrote a signature first to
   `<signature>.partial` and followed a symbolic link placed there, so the file
