@@ -18,7 +18,8 @@ not when a version number moves.
 
 | Version | Supported          | Required JDK | Needs crypt-data |
 |---------|--------------------|--------------|------------------|
-| 13.x    | :white_check_mark: | 25 and above | 12.3             |
+| 14.x    | :white_check_mark: | 25 and above | 13.4             |
+| 13.x    | :x:                | 25 and above | 12.3 - 13.3.2    |
 | 12.x    | :x:                | 25 and above | 12.0.0 - 12.2    |
 | 11.x    | :x:                | 25 and above | 11.0.0 - 11.2    |
 | 9.x     | :x:                | 17 and above | 9.4              |
@@ -80,6 +81,19 @@ id alone, in the CHANGELOG ("Releasing" in the README has the steps).
 
 Published so far:
 
+- [GHSA-9x9x-cg77-4wr9](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-9x9x-cg77-4wr9):
+  in 13.16, `OpenPgpSigner` and `sign-openpgp` wrote a signature first to
+  `<signature>.partial` and followed a symbolic link placed there, so the file
+  the link pointed to was overwritten with the signature; fixed in 13.17, which
+  writes to a new file with a random name and refuses one that exists.
+- [GHSA-vm3w-xf28-mwg6](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-vm3w-xf28-mwg6):
+  from 11.0.0 up to 13.13, the command line read an argument that starts with
+  `@` as an argument file, so a file name someone else chose could add
+  arguments to a command; fixed in 13.14, which reads no argument files.
+- [GHSA-frqm-98qr-67jw](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-frqm-98qr-67jw):
+  from 11.0.0 up to 13.13, the parse errors and warnings of the command line
+  quoted an argument with its control characters; fixed in 13.14, which prints
+  `?` in place of each.
 - [GHSA-qmg9-6hvp-3942](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-qmg9-6hvp-3942):
   from 11.0.0 up to 13.12, the command line printed control characters from
   exception messages, file names, key stores, key rings and key exchange
@@ -108,7 +122,7 @@ Published so far:
 
 Besides the library jar, each release publishes `mystic-crypt-<version>-all.jar`,
 a runnable uber-jar for the command line tool. It contains every runtime
-dependency: in 13.0 that is 9296 entries under `org/bouncycastle/` beside 431
+dependency: in 14.0 that is 8475 entries under `org/bouncycastle/` beside 505
 under `io/github/astrapi69/crypt/` and `io/github/astrapi69/mystic/`. Both
 numbers count every entry under the package, not only `.class` files, and are
 read off the built `-all.jar` at release time - the counting method is written
@@ -143,11 +157,9 @@ seen.
 
 This library never implements cryptographic primitives itself - ciphers, hashes,
 signatures, key derivation and random generation all come from the JDK or from
-Bouncy Castle, and the code here only orchestrates them. One exception, until
-#241 is released: salts, GCM nonces and generated passwords are still drawn
-through randomizer rather than straight from `java.security.SecureRandom`
-(GHSA-rmpr-hqmh-r8gp above). Keys never were. A flaw in a primitive itself
-belongs to whoever implements it:
+Bouncy Castle, and the code here only orchestrates them. Salts, GCM nonces, IVs
+and generated passwords come straight from `java.security.SecureRandom` since
+13.9 (#241). A flaw in a primitive itself belongs to whoever implements it:
 
 - the JDK: <https://openjdk.org/groups/vulnerability/report>
 - Bouncy Castle: <https://github.com/bcgit/bc-java/security/policy>
@@ -173,8 +185,9 @@ So that a report can start from what is known rather than from zero:
 - **Dependabot security updates** are enabled.
 - Test key material is generated at test runtime and never committed, so nothing
   in this repository is a real key.
-- Every uncovered line and every surviving mutant is argued case by case in
-  [docs/COVERAGE_EXCEPTIONS.md](docs/COVERAGE_EXCEPTIONS.md), with the measured
+- Every uncovered line and every surviving mutant is named in
+  [docs/COVERAGE_EXCEPTIONS.md](docs/COVERAGE_EXCEPTIONS.md), with the argument
+  why it stays or the pull request that brings its test, and with the measured
   numbers and the commit they were taken on in
   [docs/TESTING.md](docs/TESTING.md). A gap in the tests is a documented
   decision rather than an accident.

@@ -268,6 +268,7 @@ public class KeyExchangeCommand implements Runnable
 			try
 			{
 				KeyExchangeSupport.Party party = KeyExchangeSupport.partyFrom(readEnvelope(key));
+				KeyFileWarning.report(key);
 				SecretKey sharedSecret = KeyExchangeSupport.decapsulate(party,
 					readEnvelope(handshake));
 				System.out.println("algorithm: " + party.algorithm());

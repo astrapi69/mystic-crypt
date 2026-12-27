@@ -26,7 +26,6 @@ package io.github.astrapi69.mystic.crypt.file;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
 import java.io.UnsupportedEncodingException;
@@ -42,9 +41,12 @@ import javax.crypto.NoSuchPaddingException;
 
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.mystic.crypt.core.AbstractObjectEncryptor;
+import io.github.astrapi69.mystic.crypt.io.EncryptedFiles;
 
 /**
- * The class {@link GenericObjectEncryptor} can encrypt files with the given crypt model.
+ * The class {@link GenericObjectEncryptor} can encrypt files with the given crypt model. How the
+ * encrypted file is written, and what happens to one that is there, says
+ * {@link EncryptedFiles#write}.
  *
  * @param <T>
  *            the generic type of the object to encrypt
@@ -148,13 +150,15 @@ public class GenericObjectEncryptor<T, D> extends AbstractObjectEncryptor<T, D>
 	{
 		Objects.requireNonNull(toEncrypt);
 		Cipher cipher = getModel().getCipher();
-		try (
-			CipherOutputStream cipherOutputStream = new CipherOutputStream(
-				new BufferedOutputStream(new FileOutputStream(this.encryptedFile)), cipher);
-			ObjectOutputStream outputStream = new ObjectOutputStream(cipherOutputStream);)
-		{
-			outputStream.writeObject(toEncrypt);
-		}
+		EncryptedFiles.write(encryptedFile, encryptedOut -> {
+			try (
+				CipherOutputStream cipherOutputStream = new CipherOutputStream(
+					new BufferedOutputStream(encryptedOut), cipher);
+				ObjectOutputStream outputStream = new ObjectOutputStream(cipherOutputStream))
+			{
+				outputStream.writeObject(toEncrypt);
+			}
+		});
 	}
 
 	@Override

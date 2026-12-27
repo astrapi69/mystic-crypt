@@ -28,6 +28,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -64,13 +65,13 @@ public final class DecryptedFiles
 	 * directory passes on where it knows none, as on Windows. Once the decryption succeeded that
 	 * file is moved onto the target in one step, which replaces a file of that name, so the result
 	 * has the permissions of the new file and not those of the one it replaced. A file at the
-	 * target that is read-only is refused, a link is replaced itself. Where the target cannot be
-	 * replaced, as a directory cannot, the move fails, and the decryption with it. This assumes
-	 * that no other process renames or removes entries of the directory, or of a directory above
-	 * it, while the file is written. When the decryption fails, only the new file is deleted: a
-	 * file that was at the target before stays as it was, and where there was none there is none. A
-	 * process that ends while it decrypts leaves the new file behind, with what was decrypted so
-	 * far
+	 * target that is read-only is refused, and so is what is neither a file nor a directory, such
+	 * as a pipe or a device; a link is replaced itself. Where the target cannot be replaced, as a
+	 * directory cannot, the move fails, and the decryption with it. This assumes that no other
+	 * process renames or removes entries of the directory, or of a directory above it, while the
+	 * file is written. When the decryption fails, only the new file is deleted: a file that was at
+	 * the target before stays as it was, and where there was none there is none. A process that
+	 * ends while it decrypts leaves the new file behind, with what was decrypted so far
 	 *
 	 * @param ciphertext
 	 *            the encrypted bytes, read to their end and closed
@@ -82,6 +83,8 @@ public final class DecryptedFiles
 	 *            the file the ciphertext comes from, named in the message of a refusal
 	 * @throws IllegalArgumentException
 	 *             if the target is the encrypted file, which stays as it is
+	 * @throws FileSystemException
+	 *             if the target is read-only, or neither a file nor a directory
 	 * @throws IOException
 	 *             if the cipher refuses the ciphertext, with the cipher's
 	 *             {@link GeneralSecurityException} as its cause and a message that names the
@@ -97,6 +100,7 @@ public final class DecryptedFiles
 		Objects.requireNonNull(encrypted);
 		SourceFiles.refuseAsTarget(encrypted, decrypted);
 		Path target = decrypted.toPath();
+		OwnersFile.refusePipeOrDevice(target, "decrypted");
 		OwnersFile.refuseReadOnly(target, LinkOption.NOFOLLOW_LINKS);
 		Path partial = OwnersFile.partialBeside(target);
 		OutputStream plaintextOut = OwnersFile.createNew(partial);
@@ -140,6 +144,7 @@ public final class DecryptedFiles
 		Objects.requireNonNull(decrypted);
 		Objects.requireNonNull(content);
 		Path target = decrypted.toPath();
+		OwnersFile.refusePipeOrDevice(target, "decrypted");
 		OwnersFile.refuseReadOnly(target, LinkOption.NOFOLLOW_LINKS);
 		OwnersFile.newFileInPlaceOf(target, content, false);
 	}

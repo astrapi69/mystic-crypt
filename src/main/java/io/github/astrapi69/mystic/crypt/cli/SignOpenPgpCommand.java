@@ -142,6 +142,10 @@ public class SignOpenPgpCommand implements Callable<Integer>
 				Path target = signatureOf(file);
 				System.out.println(signedLine(target, sign(file.toPath(), target, passphrase)));
 			}
+			if (keySource.secretKey != null)
+			{
+				KeyFileWarning.report(keySource.secretKey);
+			}
 			return 0;
 		}
 		catch (GeneralSecurityException refused)

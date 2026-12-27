@@ -37,6 +37,7 @@ import java.nio.file.Path;
 import java.nio.file.SecureDirectoryStream;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributes;
@@ -176,7 +177,7 @@ public final class OwnersFile
 		final boolean keepsPermissions) throws IOException
 	{
 		Path partial = partialBeside(target);
-		OutputStream contentOut = createBeside(target, partial);
+		OutputStream contentOut = createBeside(target, partial, attributesOf(partial));
 		try
 		{
 			try (contentOut)
@@ -234,6 +235,30 @@ public final class OwnersFile
 		}
 	}
 
+	/**
+	 * Refuses what is neither a file nor a directory, such as a pipe or a device, which a move onto
+	 * its name would replace by a file. A link counts as itself and is not refused
+	 *
+	 * @param file
+	 *            the name
+	 * @param kind
+	 *            what kind of file would replace it, a word for the message
+	 * @throws FileSystemException
+	 *             if something like that is there
+	 * @throws IOException
+	 *             if the file system cannot tell what is there
+	 */
+	static void refusePipeOrDevice(final Path file, final String kind) throws IOException
+	{
+		if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) && Files
+			.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther())
+		{
+			throw new FileSystemException(file.toString(), null,
+				"neither a file nor a directory, but something like a pipe or a device, which the "
+					+ kind + " file would replace: give the name of a file");
+		}
+	}
+
 	/** A new name in the directory of the target: a dot, a random part and {@code .partial} */
 	static Path partialBeside(final Path target)
 	{
@@ -259,13 +284,28 @@ public final class OwnersFile
 		}
 	}
 
-	/** Names the target in the message of a refusal, since nobody chose the name of the new file */
-	private static OutputStream createBeside(final Path target, final Path partial)
-		throws IOException
+	/**
+	 * Creates the new file beside the target. A refusal names the target in its message, since
+	 * nobody chose the name of the new file
+	 *
+	 * @param target
+	 *            the target
+	 * @param partial
+	 *            the new file
+	 * @param given
+	 *            the permissions the new file is created with, nothing for those every new file
+	 *            gets
+	 * @return the stream that writes the content of the new file, to be closed by the caller
+	 * @throws FileSystemException
+	 *             if the new file cannot be created
+	 */
+	static OutputStream createBeside(final Path target, final Path partial,
+		final FileAttribute<?>... given) throws IOException
 	{
 		try
 		{
-			return createNew(partial);
+			return Channels.newOutputStream(Files.newByteChannel(partial,
+				Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), given));
 		}
 		catch (FileSystemException refused)
 		{
@@ -371,9 +411,15 @@ public final class OwnersFile
 		return Channels.newOutputStream(Files.newByteChannel(file, options, attributesOf(file)));
 	}
 
+	/** Whether the file system of the file has POSIX permissions, which Windows has not */
+	static boolean knowsPosixPermissions(final Path file)
+	{
+		return file.getFileSystem().supportedFileAttributeViews().contains("posix");
+	}
+
 	private static FileAttribute<?>[] attributesOf(final Path file)
 	{
-		return file.getFileSystem().supportedFileAttributeViews().contains("posix")
+		return knowsPosixPermissions(file)
 			? new FileAttribute<?>[] {
 					PosixFilePermissions.asFileAttribute(READ_AND_WRITTEN_BY_ITS_OWNER) }
 			: new FileAttribute<?>[0];

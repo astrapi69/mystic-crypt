@@ -112,7 +112,8 @@ public class SignCommand implements Callable<Integer>
 	}
 
 	/**
-	 * Reads the signing key, accepting PEM and DER alike.
+	 * Reads the signing key, accepting PEM and DER alike, and says so when other accounts can read
+	 * its file.
 	 * <p>
 	 * The classical families, and a DER file of any family, go through {@link KeyFileReader}, which
 	 * decodes with the same Bouncy Castle provider that signs and reads DER from its PKCS#8
@@ -127,11 +128,11 @@ public class SignCommand implements Callable<Integer>
 	{
 		try
 		{
-			if (Signatures.isClassical(algorithm) || !KeyFileReader.isPem(key))
-			{
-				return KeyFileReader.readPrivateKey(key, keyFactoryAlgorithm);
-			}
-			return PrivateKeyReader.readPemPrivateKey(key, keyFactoryAlgorithm);
+			PrivateKey privateKey = Signatures.isClassical(algorithm) || !KeyFileReader.isPem(key)
+				? KeyFileReader.readPrivateKey(key, keyFactoryAlgorithm)
+				: PrivateKeyReader.readPemPrivateKey(key, keyFactoryAlgorithm);
+			KeyFileWarning.report(key);
+			return privateKey;
 		}
 		catch (Exception exception)
 		{

@@ -1,6 +1,163 @@
 ## Change log
 ----------------------
 
+Version 14.0
+---------------
+
+A major release: the public key encryption writes a binary envelope of its own instead of a Java-serialized object, no
+command takes a secret as an argument any more, and what earlier releases deprecated for removal is gone. The entries
+marked **Breaking** say what a caller has to change.
+
+SECURITY:
+
+- Security fixes; their advisories are published after this release.
+
+ADDED:
+
+- `Signatures.sign(String, PrivateKey, InputStream)` and `Signatures.verify(String, PublicKey, InputStream, byte[])`
+  sign and verify a stream: RSA, EC (ECDSA) and DSA read it in blocks of 8 KiB, Ed25519, ML-DSA and SLH-DSA read it
+  whole, since their providers take the whole message (#384, PR #406).
+- `SecretCopies.watch(Consumer<Object>)` lets a test outside the library watch: until the `SecretCopies.Watch` handle
+  it returns is closed, every copy a `SecretCopies` of the current thread held is shown to the watcher when that
+  holder closes, already overwritten. A consumer that routes its own copies of secret material through `SecretCopies`
+  can so assert from its own tests that each one was overwritten, without a second parameter in its methods. Blocks
+  nest, a handle is closed in the reverse order it was opened and on the thread that opened it, and the watcher never
+  sees a secret (#416, PR #418).
+- `SeedDerivation.Node` is an `AutoCloseable`: `close()` overwrites the private key and the chain code the node holds,
+  and a closed node refuses `privateKey()` and `chainCode()` with an `IllegalStateException` instead of handing out
+  zeros. A caller that keeps a node without closing it compiles and behaves as before (#422, PR #423).
+- `PassphraseFileFormat.seal(byte[], char[])` seals content with a passphrase in `MCFILE`, the one format the family
+  writes, and `encrypt` seals through it. Every `decrypt` since `MCFILE` reads what it writes; `MCFILE1`, which the file
+  encryption window of mystic-crypt-ui wrote, and `MCRYPT` stay readable through `open` and are not written. The
+  passphrase is read and left as it was; an empty or null one is refused (astrapi69/mystic-crypt-ui#983, PR #424).
+- A command that reads a private key or a key store says on standard error when other accounts can read the file, with
+  the command that changes it: `warning: other accounts can read 'keys.p12' (rw-r--r--); to keep it to yourself run:
+  chmod 600 'keys.p12'`. It is a remark: standard output, the exit code and the file stay the same. It is given by
+  `keystore`, `sign`, `sign-openpgp --secret-key`, `keyx receive`, and by `convert` and `der2pem` for a private key; not
+  for a pipe, and not where the file system has no POSIX permissions (PR #466).
+- `SourceFiles.refuseAsTarget(File, File)` in `io.github.astrapi69.mystic.crypt.io` refuses a target that is the file to
+  read, also under another name (PR #465).
+- `DecryptedFiles.replace(File, byte[])`, `OwnersFile.write(Path, byte[])` and `OwnersFile.update(Path, byte[])` in the
+  same package write a decrypted file and files that belong to the user alone, such as a private key; their Javadoc says
+  how each treats a file that is there (PR #461, PR #464).
+- `EncryptedFiles.write(File, EncryptedFiles.Content)` in the same package writes an encrypted file beside its target
+  first and moves it onto the target once it is complete (PR #469).
+
+CHANGED:
+
+- **Breaking:** `PublicKeyEncryptor` writes a binary key envelope instead of a Java-serialized `AesRsaCryptModel`: magic
+  `MCKE`, a version, the key transport, the content cipher, the lengths, the encrypted content key, the nonce and the
+  ciphertext, the header authenticated by the content cipher. The key transport is RSA-OAEP with SHA-1 (1) or SHA-256
+  (2), each with MGF1 over the same hash and its parameters set by the envelope, not by the provider; the content cipher
+  is AES/GCM/NoPadding (1) or ChaCha20-Poly1305 (2). An earlier release cannot read an envelope that 14.0 wrote, so
+  data written under 14.0 does not go back to 13.x. The encryptor refuses any other content cipher, the bare `AES` of
+  the releases up to 9 among them, and any other padding. `PrivateKeyDecryptor` reads the serialized envelope of the
+  releases before, `AES` content included, for input that starts with the stream magic `AC ED` and nothing else (#343,
+  PR #414).
+- **Breaking:** `PrivateKeyDecryptor` reads that serialized envelope only when its cipher was created with a
+  transformation of RSA, a mode and an OAEP padding, of whatever digest. A decryptor set to another transformation
+  refuses it and names the transformation it is set to. An envelope whose content key was encrypted under another
+  padding opens with the release that wrote it. The binary envelope names its key transport and is not affected
+  (PR #460).
+- **Breaking:** `FileDecryptor`, `PBEFileDecryptor` and `PasswordFileDecryptor` write the decrypted file into a new file
+  in the directory of the target, named a dot, sixteen hex digits and `.partial`, and move it onto the target in one
+  step once the decryption succeeded. The directory has to allow creating a file. The result has the permissions
+  `rw-------`, also when it replaces a file that had others; on Windows it gets the access control list of the
+  directory. A decryption that fails leaves a file that was there before as it was; until now that file was lost. A
+  pipe or a device is refused as the target; up to 13.17 the content went into it (PR #461, PR #468).
+- **Breaking:** `FileEncryptor`, `PBEFileEncryptor`, `PasswordFileEncryptor` and `GenericObjectEncryptor` write the
+  encrypted file the same way, so the directory of the target has to allow creating a file. An encryption that fails
+  leaves a file that was there before as it was; until now that file was cut short. The encrypted file belongs to the
+  user and has the group and the permissions of any new file, and where it replaces a file, no permission that file did
+  not have; until now it kept the owner, the group and the permissions. A pipe or a device is refused as the target; up
+  to 13.17 the content went into it (PR #469, PR #470).
+- **Breaking:** the commands create private keys, shares, decrypted files and key stores with the permissions
+  `rw-------`. A file that is there loses the permissions of its group and of all others when a private key, a share or
+  a decrypted file goes into it, and one that is read-only or belongs to another user is refused. A key store that is
+  changed keeps its owner, its group and its permissions. `der2pem` prints a key without writing a file in between.
+  On Windows a file gets the access control list of its directory, as before (PR #464).
+- The commands read a passphrase from standard input or from a passphrase file without making a `String` of it, and
+  overwrite every buffer it went through. `hash`, `verify`, `keystore`, `checksum` and `share split` still turn it into
+  one, because the call behind them takes one (PR #452).
+- `sign` and `verify-signature` read an RSA, EC or DSA input, a file or standard input, in blocks and take an input of
+  any size; for Ed25519, ML-DSA and SLH-DSA the limit of 13.15 stays, and each command's `--help` says which algorithms
+  have none. The description of `verify-signature` names RSA, ECDSA and DSA, which it has always verified (#384,
+  PR #406).
+- `FileEncryptor`, `PBEFileEncryptor`, `PasswordFileEncryptor` and their decryptors copy a file through the cipher in
+  blocks; until now they made one call for every byte. The bytes written are the same (PR #432).
+- `SeedDerivation.derive` overwrites what it computes on the way: each HMAC digest, each child's input, which holds its
+  parent's key, and every node above the one it returns; `keyPairOf` closes the node it takes the key from. A path
+  with a negative index is refused before anything is computed. Out of reach stay the copies the JDK makes inside
+  `Mac`, `SecretKeySpec` and the key specs (#422, PR #423).
+- The release tag is signed with the release key, the one that signs the artifacts on Maven Central: `git verify-tag
+  RELEASE-14.0` checks it once the key is imported, see "Verifying the release signatures" in the README. The tags up to
+  13.17 are not signed (PR #451).
+- crypt-data 13.4 instead of 13.3.2. The family libraries and Bouncy Castle, commons-lang3 and guava it moves to are
+  the versions this library already declared, so no other dependency moves with it (PR #419).
+- Gradle 9.9.4, japicmp 1.0.0, test-results-complete 1.1 and version-catalog-update 1.1.3 for the build (PR #442).
+
+FIXED:
+
+- `encrypt(File)` of `FileEncryptor`, `PBEFileEncryptor` and `PasswordFileEncryptor`, and `decrypt(File)` of their
+  decryptors, could destroy a file when the object was made without a target file (PR #465):
+  - `encrypt(File)` of a file that already ends with `.enc`, or with the extension given to `PBEFileEncryptor`: the file
+    was its own target, was emptied before it was read, and the call ended without an error. `decrypt(File)` of a file
+    that ends with `.decrypted` wrote onto itself the same way. Now both are refused with an `IllegalArgumentException`,
+    also for a target that was given, and the file stays as it is. Since 5.0.0 for `FileEncryptor` and `FileDecryptor`,
+    since 7.7 for the other four.
+  - A second call on the same object wrote onto the result of the first one, since the first name was kept. Now every
+    file gets a result of its own. Since the same releases.
+  - `PasswordFileEncryptor.encrypt(File)` of a file that is not there emptied an existing encrypted file. Since 10.1.
+  - The commands `encrypt` and `decrypt` do not use these classes.
+- `keygen --format pkcs1` and `convert --to pkcs1` refuse an RSASSA-PSS key with exit code 2 and write nothing, as
+  they do for every key without a PKCS#1 form. Until now they wrote it under `RSA PRIVATE KEY`, which reads back as a
+  plain RSA key: PKCS#1 holds only the RSA numbers. Ask for `pkcs8`, or leave the format out (PR #463).
+- The readers of serialized data (`FilteredDeserialization`, through it `PrivateKeyDecryptor`,
+  `PrivateKeyGenericDecryptor` and `GenericObjectDecryptor`) refuse a type outside the allow-list before a class loader
+  is asked for it; until now the JDK loaded the class first and the filter refused it afterwards. A type that does not
+  exist is refused with an `InvalidClassException` instead of ending in a `ClassNotFoundException`, and `allowing()`
+  refuses a list with two classes of one name (#343, PR #410).
+- A serialized null: `FilteredDeserialization.deserialize` refuses it with an `InvalidObjectException` instead of a
+  `NullPointerException`; `PrivateKeyGenericDecryptor.decrypt` reads an encrypted null back as null again, as the
+  releases 8 to 13.7 did; `PrivateKeyDecryptor.decrypt` refuses a stream that holds null in the place of the envelope or
+  of one of its parts with an `InvalidObjectException` that names the part (PR #413).
+- `FilteredDeserialization.deserialize` refuses a stream that holds a value of another type than the field it stands
+  for with an `InvalidObjectException` that keeps the `ClassCastException` as its cause. Until now the
+  `ClassCastException` reached the caller: `PrivateKeyDecryptor.decrypt` ended in it for a legacy envelope with a
+  string or another envelope in the place of one of its two byte arrays, although its Javadoc names an `IOException`
+  for such bytes (PR #420).
+- `PublicKeyEncryptor.encrypt` encrypts whatever operation mode the symmetric key model names: up to 13.17 it
+  initialized the content cipher with that mode, so a model built without one, or one that named `DECRYPT_MODE`,
+  `WRAP_MODE` or `UNWRAP_MODE`, made every call fail with an exception that did not say why (PR #415).
+- A keybox of a GnuPG home that is damaged, cut off or half written ends in an `IOException` that names the file and
+  keeps the cause, in `GnuPgHome.read`, `certificateOf` and `secretKeyFileOf`; until now Bouncy Castle's parser threw
+  an unchecked exception through all three. `release-key status` and `sign-openpgp` print that text, with exit code 2
+  as before (#440, PR #449).
+- When a file changes between the two passes in which `OpenPgpSigner` signs it and checks the signature, the answer is
+  an `IOException` that says so, and `sign-openpgp` ends in exit code 2; until now the refusal blamed the key, with
+  exit code 1. No signature was or is written in that case (PR #450).
+
+REMOVED:
+
+- **Breaking:** no command of the command line takes a secret as an argument any more; the options deprecated in 13.9
+  are removed. `checksum --key` gives way to `--key-stdin`; `encrypt` and `decrypt` `-p`/`--passphrase` to
+  `--passphrase-stdin` or `--passphrase-file`; `hash --password` and `verify --password` to `--password-stdin`;
+  `keystore -p`/`--password` to `--password-stdin`; `share split --secret` to `--secret-stdin`. Without one of these
+  the command asks in a terminal. A removed option ends in exit code 2, and the message names the option but not the
+  value given with it (#455, PR #458).
+- **Breaking:** `ObfuscatorExtensions.disentangle(List<KeyValuePair<Character, ObfuscationOperationRule<Character,
+  Character>>>, String)`, deprecated for removal since 13.10. Use `disentangle(Map, String)`, with
+  `KeyValuePair.toMap(rules)` where a list of pairs is at hand. With it the last use of the archived silly-bean library
+  goes: the library no longer depends on it, and the module no longer `requires transitive
+  io.github.astrapisixtynine.silly.bean`; a consumer that uses silly-bean's types declares it itself (#278, PR #386).
+- **Breaking:** `ObfuscatorExtensions.inverse(BiMap)` and `ObfuscatorExtensions.disentangleImproved(BiMap, String)`,
+  deprecated for removal since 13.15. `inverse(BiMap)` cannot invert a chain of rules, and `disentangleImproved` was
+  its only use. Use `disentangle(BiMap, String)`, which reverses the rules without inverting them and handles chains
+  (#295, PR #409).
+- **Breaking:** `io.github.astrapi69.mystic.crypt.ssl.KeyStoreExtensions`, a deprecated copy of crypt-data's
+  `io.github.astrapi69.crypt.data.key.KeyStoreExtensions` with the same ten methods. Use crypt-data's class, whose
+  methods have the same names; no consumer in the family used the copy (#456, PR #457).
+
 Version 13.17
 ---------------
 

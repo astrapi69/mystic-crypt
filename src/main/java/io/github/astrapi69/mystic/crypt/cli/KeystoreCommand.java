@@ -203,7 +203,8 @@ public class KeystoreCommand implements Runnable
 		}
 
 		/**
-		 * Opens the key store file with the resolved type and password.
+		 * Opens the key store file with the resolved type and password, and says so when other
+		 * accounts can read the file.
 		 *
 		 * @return the loaded key store
 		 * @throws Exception
@@ -211,7 +212,9 @@ public class KeystoreCommand implements Runnable
 		 */
 		KeyStore open() throws Exception
 		{
-			return KeyStoreFactory.loadKeyStore(file, type().getType(), password());
+			KeyStore keyStore = KeyStoreFactory.loadKeyStore(file, type().getType(), password());
+			KeyFileWarning.report(file);
+			return keyStore;
 		}
 	}
 
