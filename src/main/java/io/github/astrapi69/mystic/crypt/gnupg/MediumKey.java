@@ -27,19 +27,22 @@ package io.github.astrapi69.mystic.crypt.gnupg;
 import java.time.Instant;
 
 /**
- * One key's copies on an offline medium, found by the long key id their file names start with
+ * One key's copies on an offline medium, found by the long key id their file names start with, or
+ * by the name {@code release-key} and the key they hold
  *
  * @param keyId
- *            the long key id of the primary key, as the file names write it, in upper case
+ *            the long key id of the primary key, in upper case; {@code release-key} when the copies
+ *            are named so and none could be read
  * @param fingerprint
  *            the primary key's fingerprint, read from the secret or public copy; empty when neither
  *            could be read
  * @param secret
  *            what the secret copy holds for the primary key
  * @param publicCopy
- *            whether {@code <keyid>-public.asc} is there
+ *            whether a public copy, {@code <keyid>-public.asc}, is there
  * @param revocationCertificate
- *            what {@code <keyid>-revoke.asc} holds, judged against the primary key
+ *            what the revocation certificate, {@code <keyid>-revoke.asc}, holds, judged against the
+ *            primary key
  * @param expires
  *            when the primary key expires, {@code null} for never or when it could not be read
  */

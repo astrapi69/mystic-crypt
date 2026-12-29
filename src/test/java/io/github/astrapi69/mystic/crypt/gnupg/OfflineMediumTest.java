@@ -442,6 +442,120 @@ class OfflineMediumTest
 		assertEquals(MediumSecret.NONE, keys.get(0).secret());
 	}
 
+	/** The copies named after the release key's subkeys, which the key id is read from */
+	private static void writeReleaseKey(final Path medium, final String name, final byte[] content)
+		throws IOException
+	{
+		Files.write(medium.resolve("release-key-" + name + ".asc"), content);
+	}
+
+	@Test
+	@DisplayName("copies named release-key are one key, named by the key they hold, and one secret copy with the primary key is enough")
+	void copiesNamedReleaseKey_areOneKey_namedByTheKeyTheyHold() throws IOException
+	{
+		Path medium = medium("release-key");
+		writeReleaseKey(medium, "plugin-subkey-secret", secretAfter);
+		writeReleaseKey(medium, "primary-secret", secretBefore);
+		writeReleaseKey(medium, "secret", secretAfter);
+		writeReleaseKey(medium, "public", publicCopy);
+		writeReleaseKey(medium, "revoke", revocation);
+
+		List<MediumKey> keys = OfflineMedium.read(medium).keys();
+
+		assertEquals(1, keys.size());
+		MediumKey key = keys.get(0);
+		assertEquals(keyId, key.keyId());
+		assertEquals(fingerprint, key.fingerprint());
+		assertEquals(MediumSecret.PRIMARY, key.secret());
+		assertTrue(key.publicCopy());
+		assertEquals(RevocationCertificate.VALID, key.revocationCertificate());
+		assertTrue(key.expires() != null, "the key was made to expire in two years");
+	}
+
+	@Test
+	@DisplayName("a stub counts when the other secret copy cannot be read")
+	void aStubBesideAnUnreadableSecretCopy_isAStub() throws IOException
+	{
+		Path medium = medium("release-key-stub");
+		writeReleaseKey(medium, "primary-secret", "not an exported key".getBytes());
+		writeReleaseKey(medium, "release-subkey-secret", secretAfter);
+
+		MediumKey key = OfflineMedium.read(medium).keys().get(0);
+
+		assertEquals(MediumSecret.STUB, key.secret());
+		assertEquals(keyId, key.keyId());
+		assertFalse(key.publicCopy());
+		assertEquals(RevocationCertificate.ABSENT, key.revocationCertificate());
+	}
+
+	@Test
+	@DisplayName("the public copy names the release key when its secret copy cannot be read")
+	void thePublicCopyNamedReleaseKey_namesTheKey() throws IOException
+	{
+		Path medium = medium("release-key-public");
+		writeReleaseKey(medium, "secret", "not an exported key".getBytes());
+		writeReleaseKey(medium, "public", publicCopy);
+
+		MediumKey key = OfflineMedium.read(medium).keys().get(0);
+
+		assertEquals(keyId, key.keyId());
+		assertEquals(fingerprint, key.fingerprint());
+		assertEquals(MediumSecret.UNREADABLE, key.secret());
+	}
+
+	@Test
+	@DisplayName("copies named release-key that cannot be read are reported under that name, not passed over")
+	void unreadableCopiesNamedReleaseKey_areReportedUnderThatName() throws IOException
+	{
+		Path medium = medium("release-key-unreadable");
+		writeReleaseKey(medium, "secret", "not an exported key".getBytes());
+
+		List<MediumKey> keys = OfflineMedium.read(medium).keys();
+
+		assertEquals(List.of(new MediumKey("release-key", "", MediumSecret.UNREADABLE, false,
+			RevocationCertificate.NOT_VALID, null)), keys);
+	}
+
+	@Test
+	@DisplayName("copies named by the key id and copies named release-key of the same key are one key")
+	void bothWaysToNameACopy_ofTheSameKey_areOneKey() throws IOException
+	{
+		Path medium = medium("both-names");
+		write(medium, "secret", secretAfter);
+		writeReleaseKey(medium, "primary-secret", secretBefore);
+		writeReleaseKey(medium, "public", publicCopy);
+
+		List<MediumKey> keys = OfflineMedium.read(medium).keys();
+
+		assertEquals(1, keys.size());
+		assertEquals(MediumSecret.PRIMARY, keys.get(0).secret());
+		assertTrue(keys.get(0).publicCopy());
+	}
+
+	@Test
+	@DisplayName("one of two revocation certificates that revokes the key is enough")
+	void oneValidRevocationOfTwo_isValid() throws IOException
+	{
+		Path medium = medium("two-revocations");
+		writeReleaseKey(medium, "public", publicCopy);
+		writeReleaseKey(medium, "another-revoke", otherRevocation);
+		writeReleaseKey(medium, "revoke", revocation);
+
+		assertEquals(RevocationCertificate.VALID,
+			OfflineMedium.read(medium).keys().get(0).revocationCertificate());
+	}
+
+	@Test
+	@DisplayName("a copy kept from before a change of the release key is passed over")
+	void aCopyKeptFromBeforeAChange_isPassedOver() throws IOException
+	{
+		Path medium = medium("release-key-before");
+		writeReleaseKey(medium, "secret-before-plugin-subkey", secretBefore);
+		writeReleaseKey(medium, "public-before-plugin-subkey", publicCopy);
+
+		assertEquals(List.of(), OfflineMedium.read(medium).keys());
+	}
+
 	@Test
 	@DisplayName("an empty medium holds no key, and a folder that is not there is refused")
 	void anEmptyMedium_holdsNoKey_aMissingOneIsRefused() throws IOException
