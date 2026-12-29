@@ -26,7 +26,8 @@ package io.github.astrapi69.mystic.crypt.gnupg;
 
 /**
  * What the secret copy of a key on an offline medium holds for its primary key, the copy of
- * {@code <keyid>-secret.asc} in lethenon's release-key steps (mystic-crypt-ui#642)
+ * {@code <keyid>-secret.asc} in lethenon's release-key steps (mystic-crypt-ui#642). The order is
+ * what several secret copies of one key are judged by: the first that one of them reaches
  */
 public enum MediumSecret
 {

@@ -31,11 +31,14 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.TreeSet;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -53,7 +56,10 @@ import org.bouncycastle.util.encoders.Hex;
  * Reads what an offline medium holds of a release key, the folder lethenon's release-key steps
  * fill: {@code <keyid>-secret.asc}, {@code <keyid>-public.asc}, {@code <keyid>-revoke.asc} and
  * {@code ownertrust.txt}, the key id being the primary key's long id (mystic-crypt-ui#642, stage
- * 1b).
+ * 1b). The copies may be named {@code release-key-secret.asc}, {@code release-key-public.asc} and
+ * {@code release-key-revoke.asc} instead, also with a word on what the copy is for in between, as
+ * in {@code release-key-primary-secret.asc}: they are the copies of one key, whose id is read from
+ * them. Of several secret copies of a key the one that holds the most counts.
  * <p>
  * It says, per key, whether the secret copy holds the primary key's secret part or only a stub,
  * whether a public copy is there, whether the revocation certificate verifies against the primary
@@ -64,9 +70,15 @@ import org.bouncycastle.util.encoders.Hex;
 public final class OfflineMedium
 {
 
-	/** The copies of a key the release-key steps write, named by the primary key's long id */
-	private static final Pattern COPY = Pattern
-		.compile("([0-9A-Fa-f]{16})-(secret|public|revoke)\\.asc");
+	/** What the copies of a release key are named when its key id is not in their names */
+	private static final String RELEASE_KEY = "release-key";
+
+	/**
+	 * The copies of a key, named by the primary key's long id, or {@value #RELEASE_KEY} with or
+	 * without a word on what the copy is for
+	 */
+	private static final Pattern COPY = Pattern.compile("(?:(?<id>[0-9A-Fa-f]{16})|" + RELEASE_KEY
+		+ "(?:-[a-z]+)*)-(?<kind>secret|public|revoke)\\.asc");
 
 	/** The owner trust gpg exports beside the copies */
 	static final String OWNER_TRUST = "ownertrust.txt";
@@ -96,94 +108,97 @@ public final class OfflineMedium
 			throw new NoSuchFileException(folder.toString(), null, "no folder there");
 		}
 		List<MediumKey> keys = new ArrayList<>();
-		for (String keyId : keyIdsIn(folder))
-		{
-			keys.add(keyOf(folder, keyId));
-		}
+		copiesIn(folder).forEach((keyId, copies) -> keys.add(keyOf(keyId, copies)));
 		return new MediumState(folder, Files.isRegularFile(folder.resolve(OWNER_TRUST)), keys);
 	}
 
-	/** The long key ids the copies in the folder are named by, upper case, sorted */
-	private static TreeSet<String> keyIdsIn(final Path folder) throws IOException
+	/** The copies in the folder by the long id of their key, upper case, sorted */
+	private static SortedMap<String, Copies> copiesIn(final Path folder) throws IOException
 	{
-		TreeSet<String> keyIds = new TreeSet<>();
+		SortedMap<String, Copies> named = new TreeMap<>();
 		try (Stream<Path> files = Files.list(folder))
 		{
-			files.filter(Files::isRegularFile)
-				.map(file -> COPY.matcher(file.getFileName().toString())).filter(Matcher::matches)
-				.forEach(match -> keyIds.add(match.group(1).toUpperCase(Locale.ROOT)));
+			files.filter(Files::isRegularFile).sorted().forEach(file -> {
+				Matcher copy = COPY.matcher(file.getFileName().toString());
+				if (copy.matches())
+				{
+					String keyId = Objects.requireNonNullElse(copy.group("id"), RELEASE_KEY);
+					named.computeIfAbsent(keyId.toUpperCase(Locale.ROOT), key -> new Copies())
+						.add(copy.group("kind"), file);
+				}
+			});
 		}
-		return keyIds;
+		Copies ofTheReleaseKey = named.remove(RELEASE_KEY.toUpperCase(Locale.ROOT));
+		if (ofTheReleaseKey != null)
+		{
+			named.computeIfAbsent(keyIdIn(ofTheReleaseKey), key -> new Copies())
+				.addAll(ofTheReleaseKey);
+		}
+		return named;
 	}
 
-	private static MediumKey keyOf(final Path folder, final String keyId)
+	/**
+	 * The long id of the key the copies named {@value #RELEASE_KEY} are of: the first primary key
+	 * one of them holds, or that name when none can be read, so that they are reported and not
+	 * passed over
+	 */
+	private static String keyIdIn(final Copies copies)
 	{
-		Path secretCopy = copyOf(folder, keyId, "secret");
-		Path publicCopy = copyOf(folder, keyId, "public");
-		Optional<PGPSecretKeyRing> secretRing = secretRingIn(secretCopy, keyId);
-		MediumSecret secret = secretOf(secretCopy, secretRing);
-		Optional<PGPPublicKeyRing> publicRing = secretRing.map(OfflineMedium::publicRingOf)
-			.or(() -> publicRingIn(publicCopy, keyId));
+		return Stream
+			.concat(
+				copies.secret.stream().flatMap(List::stream).map(PGPSecretKeyRing::getPublicKey),
+				copies.published.stream().flatMap(List::stream).map(PGPPublicKeyRing::getPublicKey))
+			.map(OfflineMedium::keyIdOf).findFirst().orElse(RELEASE_KEY);
+	}
+
+	private static MediumKey keyOf(final String keyId, final Copies copies)
+	{
+		boolean publicCopy = !copies.published.isEmpty();
+		MediumSecret secret = copies.secret.stream().map(copy -> secretIn(copy, keyId))
+			.min(Comparator.naturalOrder()).orElse(MediumSecret.NONE);
+		Optional<PGPPublicKeyRing> publicRing = Stream
+			.concat(copies.secret.stream().flatMap(List::stream).map(OfflineMedium::publicRingOf),
+				copies.published.stream().flatMap(List::stream))
+			.filter(ring -> keyIdOf(ring.getPublicKey()).equals(keyId)).findFirst();
 		if (publicRing.isEmpty())
 		{
-			return new MediumKey(keyId, "", secret, publicCopy != null,
-				RevocationCertificate.NOT_VALID, null);
+			return new MediumKey(keyId, "", secret, publicCopy, RevocationCertificate.NOT_VALID,
+				null);
 		}
 		PGPPublicKey primaryKey = publicRing.get().getPublicKey();
 		Date expires = new OpenPGPCertificate(publicRing.get()).getPrimaryKey()
 			.getKeyExpirationDate();
 		return new MediumKey(keyId,
 			Hex.toHexString(primaryKey.getFingerprint()).toUpperCase(Locale.ROOT), secret,
-			publicCopy != null,
-			RevocationCertificates.judge(revocationOf(folder, keyId), primaryKey),
+			publicCopy, revocationIn(copies.revocation, primaryKey),
 			expires == null ? null : expires.toInstant());
 	}
 
-	private static MediumSecret secretOf(final Path secretCopy,
-		final Optional<PGPSecretKeyRing> secretRing)
+	private static MediumSecret secretIn(final List<PGPSecretKeyRing> copy, final String keyId)
 	{
-		if (secretCopy == null)
+		return copy.stream().filter(ring -> keyIdOf(ring.getPublicKey()).equals(keyId)).findFirst()
+			.map(ring -> ring.getSecretKey().isPrivateKeyEmpty()
+				? MediumSecret.STUB
+				: MediumSecret.PRIMARY)
+			.orElse(MediumSecret.UNREADABLE);
+	}
+
+	/** One certificate that revokes the key is enough, whatever the others hold */
+	private static RevocationCertificate revocationIn(final List<Path> copies,
+		final PGPPublicKey primaryKey)
+	{
+		if (copies.isEmpty())
 		{
-			return MediumSecret.NONE;
+			return RevocationCertificate.ABSENT;
 		}
-		return secretRing.map(ring -> ring.getSecretKey().isPrivateKeyEmpty()
-			? MediumSecret.STUB
-			: MediumSecret.PRIMARY).orElse(MediumSecret.UNREADABLE);
+		return copies.stream().map(copy -> RevocationCertificates.judge(copy, primaryKey))
+			.filter(RevocationCertificate.VALID::equals).findFirst()
+			.orElse(RevocationCertificate.NOT_VALID);
 	}
 
-	/** The copy of the given kind, or {@code null} when the medium has none */
-	private static Path copyOf(final Path folder, final String keyId, final String kind)
+	private static <T> List<T> ringsIn(final Path copy, final Class<T> kind)
 	{
-		for (String name : List.of(keyId, keyId.toLowerCase(Locale.ROOT)))
-		{
-			Path copy = folder.resolve(name + "-" + kind + ".asc");
-			if (Files.isRegularFile(copy))
-			{
-				return copy;
-			}
-		}
-		return null;
-	}
-
-	/** The revocation certificate's path, which {@link RevocationCertificates#judge} reads */
-	private static Path revocationOf(final Path folder, final String keyId)
-	{
-		Path copy = copyOf(folder, keyId, "revoke");
-		return copy != null ? copy : folder.resolve(keyId + "-revoke.asc");
-	}
-
-	private static Optional<PGPSecretKeyRing> secretRingIn(final Path copy, final String keyId)
-	{
-		return objectsIn(copy).stream().filter(PGPSecretKeyRing.class::isInstance)
-			.map(PGPSecretKeyRing.class::cast).filter(ring -> isKey(ring.getPublicKey(), keyId))
-			.findFirst();
-	}
-
-	private static Optional<PGPPublicKeyRing> publicRingIn(final Path copy, final String keyId)
-	{
-		return objectsIn(copy).stream().filter(PGPPublicKeyRing.class::isInstance)
-			.map(PGPPublicKeyRing.class::cast).filter(ring -> isKey(ring.getPublicKey(), keyId))
-			.findFirst();
+		return objectsIn(copy).stream().filter(kind::isInstance).map(kind::cast).toList();
 	}
 
 	private static PGPPublicKeyRing publicRingOf(final PGPSecretKeyRing secretRing)
@@ -193,21 +208,16 @@ public final class OfflineMedium
 		return new PGPPublicKeyRing(publicKeys);
 	}
 
-	private static boolean isKey(final PGPPublicKey primaryKey, final String keyId)
+	private static String keyIdOf(final PGPPublicKey primaryKey)
 	{
-		return String.format("%016X", primaryKey.getKeyID()).equals(keyId);
+		return String.format("%016X", primaryKey.getKeyID());
 	}
 
 	/**
-	 * The OpenPGP objects of an armored file; none when there is no such file or it cannot be read,
-	 * which is logged
+	 * The OpenPGP objects of an armored file; none when it cannot be read, which is logged
 	 */
 	private static List<Object> objectsIn(final Path copy)
 	{
-		if (copy == null)
-		{
-			return List.of();
-		}
 		List<Object> objects = new ArrayList<>();
 		try
 		{
@@ -233,4 +243,35 @@ public final class OfflineMedium
 		return objects;
 	}
 
+	/**
+	 * The copies of one key, each in the order of their names and read once: the key rings of every
+	 * secret and every public copy, none for one that cannot be read, and the files of the
+	 * revocation certificates, which {@link RevocationCertificates#judge} reads
+	 */
+	private static final class Copies
+	{
+
+		private final List<List<PGPSecretKeyRing>> secret = new ArrayList<>();
+
+		private final List<List<PGPPublicKeyRing>> published = new ArrayList<>();
+
+		private final List<Path> revocation = new ArrayList<>();
+
+		private void add(final String kind, final Path file)
+		{
+			switch (kind)
+			{
+				case "secret" -> secret.add(ringsIn(file, PGPSecretKeyRing.class));
+				case "public" -> published.add(ringsIn(file, PGPPublicKeyRing.class));
+				default -> revocation.add(file);
+			}
+		}
+
+		private void addAll(final Copies others)
+		{
+			secret.addAll(others.secret);
+			published.addAll(others.published);
+			revocation.addAll(others.revocation);
+		}
+	}
 }
