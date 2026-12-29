@@ -46,12 +46,7 @@ import java.util.Date;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
-import java.util.regex.Pattern;
 
 import org.bouncycastle.bcpg.KeyIdentifier;
 import org.bouncycastle.openpgp.PGPException;
@@ -61,9 +56,7 @@ import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPDetachedSignatureGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
-import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
-import org.bouncycastle.openpgp.api.OpenPGPKeyReader;
 import org.bouncycastle.openpgp.api.OpenPGPPolicy;
 import org.bouncycastle.openpgp.api.OpenPGPSignature.OpenPGPDocumentSignature;
 import org.bouncycastle.openpgp.api.SignatureParameters;
@@ -106,14 +99,6 @@ import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
  */
 public final class OpenPgpSigner
 {
-
-	/** A file of a few secret keys is some kilobytes, a large RSA key ring some tens */
-	private static final long MAXIMUM_SECRET_KEY_FILE_SIZE = 1024L * 1024L;
-
-	/** A version 4 fingerprint, the form gpg names keys by */
-	private static final Pattern FULL_FINGERPRINT = Pattern.compile("[0-9A-F]{40}");
-
-	private static final HexFormat UPPER_CASE_HEX = HexFormat.of().withUpperCase();
 
 	/**
 	 * How many random bytes the name the signature is written under first carries, as 16 hex
@@ -230,14 +215,15 @@ public final class OpenPgpSigner
 		final Clock clock, final OpenPGPImplementation implementation)
 		throws IOException, GeneralSecurityException
 	{
-		String fingerprint = fullFingerprint(signingKeyFingerprint);
-		requireFile(file);
-		OpenPGPSecretKey secretKey = secretKeyNamed(fingerprint,
-			readSecretKeys(secretKeys, implementation), secretKeys);
+		String fingerprint = OpenPgpSecretKeys.fullFingerprint(signingKeyFingerprint,
+			"the key that signs");
+		OpenPgpSecretKeys.requireFile(file);
+		OpenPGPSecretKey secretKey = OpenPgpSecretKeys.named(fingerprint, secretKeys,
+			implementation);
 		Date now = Date.from(clock.instant());
 		requireAbleToSign(secretKey.getPublicKey(), fingerprint, now, implementation.policy());
-		requireSecretPartIn(secretKey, fingerprint);
-		requireOpenedBy(passphrase, secretKey, fingerprint);
+		OpenPgpSecretKeys.requireSecretPartIn(secretKey, fingerprint);
+		OpenPgpSecretKeys.requireOpenedBy(passphrase, secretKey, fingerprint);
 		return signAndWrite(file, signature, secretKey, passphrase, now, implementation,
 			fingerprint);
 	}
@@ -309,8 +295,9 @@ public final class OpenPgpSigner
 		final Path gnupgHome, final String signingKeyFingerprint, final char[] passphrase,
 		final Clock clock) throws IOException, GeneralSecurityException
 	{
-		String fingerprint = fullFingerprint(signingKeyFingerprint);
-		requireFile(file);
+		String fingerprint = OpenPgpSecretKeys.fullFingerprint(signingKeyFingerprint,
+			"the key that signs");
+		OpenPgpSecretKeys.requireFile(file);
 		OpenPGPImplementation implementation = new BcOpenPGPImplementation();
 		PGPPublicKeyRing certificate = new PGPPublicKeyRing(
 			GnuPgHome.certificateOf(gnupgHome, fingerprint)
@@ -318,7 +305,7 @@ public final class OpenPgpSigner
 					gnupgHome + " holds no key with the fingerprint " + fingerprint)),
 			new BcKeyFingerprintCalculator());
 		OpenPGPComponentKey signingKey = new OpenPGPCertificate(certificate, implementation)
-			.getKey(new KeyIdentifier(UPPER_CASE_HEX.parseHex(fingerprint)));
+			.getKey(new KeyIdentifier(HexFormat.of().parseHex(fingerprint)));
 		Date now = Date.from(clock.instant());
 		requireAbleToSign(signingKey, fingerprint, now, implementation.policy());
 		Path keyFile = GnuPgHome.secretKeyFileOf(gnupgHome, fingerprint)
@@ -343,78 +330,9 @@ public final class OpenPgpSigner
 			implementation, fingerprint, signedContent.digest());
 		write(signature, made.toAsciiArmoredString());
 		return new OpenPgpSignatureMade(
-			fingerprintOf(secretKey.getPublicKey().getCertificate().getPrimaryKey()), fingerprint,
-			made.getCreationTime().toInstant());
-	}
-
-	/**
-	 * The fingerprint as gpg compares it: 40 hex digits in upper case, the spaces gpg prints
-	 * between the groups removed
-	 */
-	private static String fullFingerprint(final String named)
-	{
-		String fingerprint = Objects.requireNonNull(named, "signingKeyFingerprint").replace(" ", "")
-			.toUpperCase(Locale.ROOT);
-		if (!FULL_FINGERPRINT.matcher(fingerprint).matches())
-		{
-			throw new IllegalArgumentException(
-				"name the key that signs by its full fingerprint of 40 hex digits, not '" + named
-					+ "': a key ID can name more than one key");
-		}
-		return fingerprint;
-	}
-
-	private static List<OpenPGPKey> readSecretKeys(final Path secretKeys,
-		final OpenPGPImplementation implementation) throws IOException
-	{
-		requireFile(secretKeys);
-		long size = Files.size(secretKeys);
-		if (size > MAXIMUM_SECRET_KEY_FILE_SIZE)
-		{
-			throw new IOException(
-				secretKeys + " has " + size + " bytes, more than a secret key file is read with ("
-					+ MAXIMUM_SECRET_KEY_FILE_SIZE + ")");
-		}
-		List<OpenPGPKey> keys;
-		try
-		{
-			// read as keys or certificates, so that a file of public keys alone is told apart
-			// from one that cannot be read at all
-			keys = new OpenPGPKeyReader(implementation, implementation.policy())
-				.parseKeysOrCertificates(Files.readAllBytes(secretKeys)).stream()
-				.filter(OpenPGPKey.class::isInstance).map(OpenPGPKey.class::cast).toList();
-		}
-		catch (IOException | RuntimeException unreadable)
-		{
-			// the parser meets bytes somebody else wrote: whatever it throws on them, the answer
-			// is that no key could be read, never a stack trace
-			throw new IOException(
-				secretKeys + " holds no OpenPGP secret key that can be read: " + Objects
-					.toString(unreadable.getMessage(), unreadable.getClass().getSimpleName()),
-				unreadable);
-		}
-		if (keys.isEmpty())
-		{
-			throw new IOException(secretKeys + " holds no OpenPGP secret key, only public keys");
-		}
-		return keys;
-	}
-
-	private static OpenPGPSecretKey secretKeyNamed(final String fingerprint,
-		final List<OpenPGPKey> keys, final Path secretKeys) throws InvalidKeyException
-	{
-		for (OpenPGPKey key : keys)
-		{
-			for (OpenPGPSecretKey secretKey : key.getSecretKeys().values())
-			{
-				if (fingerprint.equals(fingerprintOf(secretKey.getPublicKey())))
-				{
-					return secretKey;
-				}
-			}
-		}
-		throw new InvalidKeyException(
-			secretKeys + " holds no key with the fingerprint " + fingerprint);
+			OpenPgpSecretKeys
+				.fingerprintOf(secretKey.getPublicKey().getCertificate().getPrimaryKey()),
+			fingerprint, made.getCreationTime().toInstant());
 	}
 
 	/**
@@ -429,60 +347,11 @@ public final class OpenPgpSigner
 			List.of(signingKey.getCertificate().getPrimaryKey(), signingKey));
 		for (OpenPGPComponentKey key : keys)
 		{
-			if (!key.isBoundAt(now))
-			{
-				throw new InvalidKeyException(whyNotBound(key, now, policy));
-			}
+			OpenPgpSecretKeys.requireBound(key, now, policy);
 		}
 		if (!signingKey.isSigningKey(now))
 		{
 			throw new InvalidKeyException("the key " + fingerprint + " is not marked for signing");
-		}
-	}
-
-	/** Refuses a secret key file that holds only the stub gpg writes for a key kept elsewhere */
-	private static void requireSecretPartIn(final OpenPGPSecretKey secretKey,
-		final String fingerprint) throws InvalidKeyException
-	{
-		if (secretKey.getPGPSecretKey().isPrivateKeyEmpty())
-		{
-			throw new InvalidKeyException("the secret key file holds only a stub of the key "
-				+ fingerprint + ": its secret part lies elsewhere");
-		}
-	}
-
-	/**
-	 * Why a key does not count now. A key weaker than the policy accepts comes first: Bouncy Castle
-	 * then rejects its self-signature as well, and the self-signature is not what the user has to
-	 * change
-	 */
-	private static String whyNotBound(final OpenPGPComponentKey key, final Date now,
-		final OpenPGPPolicy policy)
-	{
-		String name = (key.isPrimaryKey() ? "the primary key " : "the subkey ")
-			+ fingerprintOf(key);
-		if (!policy.isAcceptablePublicKey(key.getPGPPublicKey()))
-		{
-			return name + " is too weak for the OpenPGP policy to accept: "
-				+ key.getPGPPublicKey().getBitStrength() + " bits";
-		}
-		if (key.getRevocation(now) != null)
-		{
-			return name + " is revoked";
-		}
-		return Optional.ofNullable(key.getKeyExpirationDateAt(now))
-			.filter(Predicate.not(now::before))
-			.map(expiration -> name + " has expired on " + expiration.toInstant())
-			.orElse(name + " is not validly bound now");
-	}
-
-	private static void requireOpenedBy(final char[] passphrase, final OpenPGPSecretKey secretKey,
-		final String fingerprint) throws UnrecoverableKeyException
-	{
-		if (secretKey.isLocked() && !secretKey.isPassphraseCorrect(passphrase))
-		{
-			throw new UnrecoverableKeyException(
-				"the passphrase does not open the secret key of " + fingerprint);
 		}
 	}
 
@@ -685,18 +554,5 @@ public final class OpenPgpSigner
 		byte[] bytes = new byte[encoded.remaining()];
 		encoded.get(bytes);
 		return bytes;
-	}
-
-	private static void requireFile(final Path file) throws IOException
-	{
-		if (!Files.isRegularFile(file))
-		{
-			throw new IOException(file + " is not a file");
-		}
-	}
-
-	private static String fingerprintOf(final OpenPGPComponentKey key)
-	{
-		return UPPER_CASE_HEX.formatHex(key.getPGPPublicKey().getFingerprint());
 	}
 }

@@ -134,6 +134,7 @@ class KeyFilesOthersCanReadCommandTest extends AbstractCliTest
 			command("sign with a DER file",
 				test -> test.sign("SHA256withRSA", test.der(rsa.getPrivate()))),
 			command("sign-openpgp --secret-key", KeyFilesOthersCanReadCommandTest::signOpenPgp),
+			command("release-key add-subkey", KeyFilesOthersCanReadCommandTest::addSubkey),
 			command("keyx receive", KeyFilesOthersCanReadCommandTest::receive),
 			command("convert a private key", test -> {
 				Path key = test.pem(rsa.getPrivate());
@@ -300,6 +301,17 @@ class KeyFilesOthersCanReadCommandTest extends AbstractCliTest
 		return Opened.by(key, PASSPHRASE + "\n", "sign-openpgp", "--in",
 			file("first.zip", "one").toString(), "--in", file("second.zip", "two").toString(),
 			"--secret-key", key.toString(), "--key", signingSubkey, "--passphrase-stdin");
+	}
+
+	private Opened addSubkey() throws IOException
+	{
+		Path key = file("primary.asc", openPgp.toAsciiArmoredString());
+		Files.deleteIfExists(directory.resolve("subkey.asc"));
+		return Opened.by(key, PASSPHRASE + "\n", "release-key", "add-subkey", "--secret-key",
+			key.toString(), "--key",
+			HexFormat.of().withUpperCase().formatHex(openPgp.getFingerprint()), "--out",
+			path("subkey.asc"), "--expires", "2100-01-01", "--algorithm", "ed25519",
+			"--passphrase-stdin");
 	}
 
 	private Opened receive() throws Exception

@@ -29,6 +29,7 @@ import java.io.OutputStream;
 import java.nio.channels.Channels;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -122,6 +123,33 @@ public final class OwnersFile
 		{
 			contentOut.write(content);
 		}
+	}
+
+	/**
+	 * Writes the content into a new file, for its owner alone, for a file that must never replace
+	 * another, such as a secret key. The content goes into a new file in the same directory first,
+	 * which then gets the name in one step, so the file is there with all of its content or not at
+	 * all
+	 *
+	 * @param file
+	 *            the file
+	 * @param content
+	 *            what the file holds afterwards
+	 * @throws FileAlreadyExistsException
+	 *             if something of that name is there, a link that names no file included; it stays
+	 *             as it is
+	 * @throws IOException
+	 *             if the file cannot be written
+	 */
+	public static void writeNew(final Path file, final byte[] content) throws IOException
+	{
+		Objects.requireNonNull(content);
+		if (Files.exists(file, LinkOption.NOFOLLOW_LINKS))
+		{
+			throw new FileAlreadyExistsException(file.toString(), null,
+				"it is there already and is not overwritten: give the name of a new file");
+		}
+		newFileInPlaceOf(file, content, false);
 	}
 
 	/**

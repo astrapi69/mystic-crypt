@@ -128,6 +128,46 @@ class OwnersFileTest
 		}
 	}
 
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "a file there has no POSIX mode")
+	void writeNew_writesTheContentIntoANewFile_forItsOwnerAlone() throws Exception
+	{
+		Path file = directory.resolve("owned");
+
+		OwnersFile.writeNew(file, CONTENT);
+
+		assertArrayEquals(CONTENT, Files.readAllBytes(file));
+		assertEquals("rw-------", permissionsOf(file));
+		assertEquals(1, entries());
+	}
+
+	@Test
+	void writeNew_ofANameThatIsTaken_isRefused_andLeavesTheFileAsItWas() throws Exception
+	{
+		Path file = Files.write(directory.resolve("owned"), new byte[] { 4, 5 });
+
+		FileAlreadyExistsException refused = assertThrows(FileAlreadyExistsException.class,
+			() -> OwnersFile.writeNew(file, CONTENT));
+
+		assertEquals(file.toString(), refused.getFile());
+		assertArrayEquals(new byte[] { 4, 5 }, Files.readAllBytes(file));
+		assertEquals(1, entries());
+	}
+
+	/** A link that names no file is a name that is taken too: nothing is written where it points */
+	@Test
+	@DisabledOnOs(value = OS.WINDOWS, disabledReason = "creating a link there needs a privilege")
+	void writeNew_ofALinkToNoFile_isRefused_andWritesNothing() throws Exception
+	{
+		Path nowhere = directory.resolve("nowhere");
+		Path link = Files.createSymbolicLink(directory.resolve("link"), nowhere);
+
+		assertThrows(FileAlreadyExistsException.class, () -> OwnersFile.writeNew(link, CONTENT));
+
+		assertFalse(Files.exists(nowhere));
+		assertTrue(Files.isSymbolicLink(link));
+	}
+
 	private static final byte[] BEFORE = { 4, 5 };
 
 	private Path givenFile(final String permissions) throws IOException

@@ -157,7 +157,7 @@ final class GnuPgKeyFile
 	 * A secret key without its secret part, as gpg writes it for a primary key taken offline (GNU
 	 * extension 1001 of the S2K specifier)
 	 */
-	private static PGPSecretKey stubOf(final PGPPublicKey publicKey)
+	static PGPSecretKey stubOf(final PGPPublicKey publicKey)
 	{
 		return new PGPSecretKey(new SecretKeyPacket(publicKey.getPublicKeyPacket(),
 			SymmetricKeyAlgorithmTags.NULL, SecretKeyPacket.USAGE_CHECKSUM,
