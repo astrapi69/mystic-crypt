@@ -28,13 +28,14 @@ import picocli.CommandLine;
 import picocli.CommandLine.Command;
 
 /**
- * The {@code release-key} command group: the state of an OpenPGP release key, read with Bouncy
- * Castle, never through gpg. Stage 1 has one subcommand, {@code status}, which only reads.
+ * The {@code release-key} command group for an OpenPGP release key, with Bouncy Castle and never
+ * through gpg: {@code status} reads the state of a key, {@code add-subkey} makes a signing subkey
+ * and writes it into a file of its own. No subcommand writes into a GnuPG home.
  */
 @Command(name = "release-key", mixinStandardHelpOptions = true, //
-	description = "The state of an OpenPGP release key in a GnuPG home, read with Bouncy Castle: "
-		+ "nothing is written to the home and gpg is never run.", //
-	subcommands = { ReleaseKeyStatusCommand.class })
+	description = "Read the state of an OpenPGP release key and make a signing subkey for it, with "
+		+ "Bouncy Castle: nothing is written to a GnuPG home and gpg is never run.", //
+	subcommands = { ReleaseKeyStatusCommand.class, ReleaseKeyAddSubkeyCommand.class })
 public class ReleaseKeyCommand implements Runnable
 {
 
