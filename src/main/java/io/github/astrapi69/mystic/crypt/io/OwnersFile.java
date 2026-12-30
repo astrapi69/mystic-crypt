@@ -66,9 +66,9 @@ import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
  * <p>
  * {@link #write} writes into a file that is there and takes the permissions of everybody but its
  * owner, {@link #update} puts a new file in its place that keeps them. Both follow a link to the
- * file it names, and write into what is neither a file nor a directory, such as a pipe. Both assume
- * that no other process renames, replaces or removes entries of the directory, or of a directory
- * above it, meanwhile.
+ * file it names, and write into what is neither a file nor a directory, such as a pipe.
+ * {@link #writeNew} refuses a name that is taken. All three assume that no other process creates,
+ * renames, replaces or removes entries of the directory, or of a directory above it, meanwhile.
  */
 public final class OwnersFile
 {
@@ -126,10 +126,10 @@ public final class OwnersFile
 	}
 
 	/**
-	 * Writes the content into a new file, for its owner alone, for a file that must never replace
-	 * another, such as a secret key. The content goes into a new file in the same directory first,
-	 * which then gets the name in one step, so the file is there with all of its content or not at
-	 * all
+	 * Writes the content into a new file, for its owner alone, and refuses a name that is taken.
+	 * The content goes into a new file in the same directory first, which then gets the name in one
+	 * step, so the file is there with all of its content or not at all. A file that another process
+	 * creates under the name meanwhile is replaced
 	 *
 	 * @param file
 	 *            the file
