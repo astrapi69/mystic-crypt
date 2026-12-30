@@ -9,7 +9,7 @@ REPO = "https://github.com/astrapi69/mystic-crypt"
 DESCRIPTION = ("Java cryptography library: AES-GCM, Ed25519, X25519, ML-KEM and ML-DSA, "
                "PEM/PKCS#8 and OpenPGP key reading, Argon2id. Requires JDK 25.")
 TITLE = "mystic-crypt: Java encryption, signature and key library"
-VERSION = "14.0"
+VERSION = "14.1"
 
 FAQ = [
  ("Which Java version does mystic-crypt need?",
@@ -293,7 +293,7 @@ java -jar mystic-crypt-{VERSION}-all.jar checksum --algorithm SHA-256 build.grad
               <tr><td><code>share</code></td><td>Split a secret into shares and combine them back (Shamir secret sharing)</td></tr>
               <tr><td><code>keyx</code></td><td>Exchange a shared secret with another person: <code>new</code> on the recipient's side, <code>send</code> on the sender's, <code>receive</code> back on the recipient's</td></tr>
               <tr><td><code>convert</code></td><td>Say what a key or certificate file is, and convert it between PEM and DER or between PKCS#1 and PKCS#8</td></tr>
-              <tr><td><code>release-key</code></td><td>Read the state of an OpenPGP release key in a GnuPG home: <code>status</code>, with <code>--home</code>, <code>--key</code> and <code>--json</code>. Only reads</td></tr>
+              <tr><td><code>release-key</code></td><td>Look after an OpenPGP release key: <code>status</code> reads its state in a GnuPG home and changes nothing; <code>add-subkey</code> makes a new signing subkey, <code>revoke-subkey</code> revokes the one it takes the place of, and <code>copy-secret</code> copies single secret keys. Each of the three writes a new file and runs no gpg</td></tr>
             </tbody>
           </table>
         </div>
