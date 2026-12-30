@@ -2,7 +2,7 @@
 
 Every line, branch and mutant that the suites do not cover or kill, with the reason. Companion to
 [TESTING.md](TESTING.md); measured on the same trees as the numbers there (2026-08-26; the
-`mystic-crypt` section again on 2026-12-27, commit `5164c4f5`). The
+`mystic-crypt` section again on 2026-12-30, commit `01fe2acb`). The
 "equivalent mutant" judgements are reasoning from the source, checked by an adversarial
 verification stage that tried to construct a distinguishing test for each one - not a formal proof,
 except where noted below as verified by bytecode inspection (`javap -c`) or exhaustive fuzzing,
@@ -49,7 +49,7 @@ reset digest). Removing the guards killed the mutants and simplified the method 
 (PR #5). See ["Why not literal 100%"](#why-not-literal-100) for how the remaining three were told
 apart from those two.
 
-## `mystic-crypt` - 6 lines / 0 branches uncovered; 10 mutants not detected of 2533
+## `mystic-crypt` - 6 lines / 0 branches uncovered; 11 mutants not detected of 2639
 
 Uncovered lines:
 
@@ -101,6 +101,15 @@ Surviving mutants, each with its argument:
   last line of a block is searched from its first line on, or from the start of the text when there
   is no first line, in which case `begin >= 0` has already ended the loop. With a first line at or
   after 0 a last line can never start at 0, so the two variants differ for no input.
+
+**A return value nobody reads:**
+
+- `OpenPgpSigningSubkeys.signedAt` (line 242, `NullReturnValsMutator`, the lambda returns null
+  instead of `subpackets`): Bouncy Castle's `SignatureSubpacketsFunction` has to return a generator,
+  and version 1.87 does not read it. `Utils.applyDefaultSubpackets`, the only caller of
+  `SignatureParameters.applyToHashedSubpackets`, drops the answer and goes on with the generator it
+  handed in, which the lambda has already filled. The lambda returns that same generator, so a
+  version that does read the answer gets the right one.
 
 `KemCommand.call` (line 107, `EmptyObjectReturnValsMutator`, `return report(...)` → `return 0`) is
 also **no longer in this list**. It used to be reasoned as equivalent because both branches of
@@ -163,14 +172,14 @@ The other two stay:
   capacity is `Math.max` of that and what the write needs, so it is always large enough; the mutant
   grows to exactly the need instead of doubling. That changes how often the writer copies, not what
   it holds or what it overwrites.
-- `SecretInput.terminal` (line 227, returns null), bound to the environment: the method answers null
+- `SecretInput.terminal` (line 289, returns null), bound to the environment: the method answers null
   when there is no terminal, which is every test JVM, so the mutant gives the same answer there.
   Asking for a secret on a terminal is covered by `SecretInputTest`, which hands `resolve` a stand-in
   terminal; this private accessor is the one line that needs a process attached to a real one.
 
 **A file that only an administrator can set up:**
 
-- `OwnersFile.takeOverPermissions` (line 350) and `OwnersFile.update` (line 159), each an empty
+- `OwnersFile.takeOverPermissions` (line 378) and `OwnersFile.update` (line 187), each an empty
   list instead of the sentences on what could not be kept, and `KeystoreCommand.store` (line 145), which
   no longer prints them. There is such a sentence only when the file belongs to another user, or to a
   group the user is not in, in a directory that lets the user replace it all the same. An ordinary
@@ -231,13 +240,13 @@ earns its keep:
 
 ## Why not literal 100%
 
-`crypt-api` and `crypt-data` are at 100.0%. `mystic-crypt` is at 99.6% (9 survivors and 1 mutant
-without coverage of 2533, measured 2026-12-27 on `5164c4f5`). This section is the answer to "why not
+`crypt-api` and `crypt-data` are at 100.0%. `mystic-crypt` is at 99.6% (10 survivors and 1 mutant
+without coverage of 2639, measured 2026-12-30 on `01fe2acb`). This section is the answer to "why not
 push those to 100% too" - worked through for every survivor that is argued to stay, not asserted in
-general: the ones below, and the six argued in the `mystic-crypt` section alone
-(`WipingCharWriter.ensureRoomFor:115` and `OpenPgpSignatures.armored:500`, equivalent;
-`SecretInput.terminal:227`, `OwnersFile:350` and `:159` and `KeystoreCommand.store:145`,
-bound to the environment). It was written
+general: the ones below, and the seven argued in the `mystic-crypt` section alone
+(`WipingCharWriter.ensureRoomFor:115`, `OpenPgpSignatures.armored:500` and
+`OpenPgpSigningSubkeys.signedAt:242`, equivalent; `SecretInput.terminal:289`, `OwnersFile:378` and
+`:187` and `KeystoreCommand.store:145`, bound to the environment). It was written
 after four rounds of exactly that push: the first round (PR #69) killed everything killable and
 argued the rest was equivalent; the second round (PR #5, PR #76) went back over every argued
 survivor a second time and found seven that were not equivalent at all, but dead code that
@@ -286,10 +295,11 @@ heading calling their removal cosmetic. Both retirements were wrong, for differe
 `crypt-data` section above records why. What that says about this list: an argument for keeping a
 survivor ages exactly as badly as any other state assertion in these docs.
 
-Conclusion: of the 10 mutants argued to stay, 1 is impossible under the current JDK
+Conclusion: of the 11 mutants argued to stay, 1 is impossible under the current JDK
 (`System.exit`), 1 needs a real terminal (`SecretInput.terminal`), 3 need a file of another user
-(`OwnersFile`, `KeystoreCommand.store`), 2 are equivalent (`WipingCharWriter.ensureRoomFor`,
-`OpenPgpSignatures.armored`), and 3 can only be killed by weakening a real design property (the
+(`OwnersFile`, `KeystoreCommand.store`), 3 are equivalent (`WipingCharWriter.ensureRoomFor`,
+`OpenPgpSignatures.armored`, `OpenPgpSigningSubkeys.signedAt`), and 3 can only be killed by
+weakening a real design property (the
 `FeldmanVSS` mutants, which count as one: no side channel in the secret-reconstruction arithmetic). None of
 these is a case of "nobody got around to it yet" - and eight mutants that briefly *were* exactly
 that (`ScryptHasher.isPowerOfTwo`, `CryptObjectDecoratorExtensions.endsWith` in round three;
