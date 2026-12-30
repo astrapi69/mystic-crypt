@@ -140,7 +140,7 @@ class ReleaseKeyCopySecretCommandTest extends AbstractCliTest
 		List<Object> overwritten = new ArrayList<>();
 
 		int exitCode;
-		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
 		{
 			exitCode = copy(PASSPHRASE + "\n" + COPY_PASSPHRASE + "\n", "--key", subkey);
 		}

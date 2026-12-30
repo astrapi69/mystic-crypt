@@ -300,7 +300,7 @@ class OpenPgpSecretKeyCopiesTest
 		Path secret = secretKeyFile(releaseKey);
 		List<Object> overwritten = new ArrayList<>();
 
-		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
 		{
 			OpenPgpSecretKeyCopies.copy(secret, List.of(signing), copyFile(), given,
 				givenForTheCopy);

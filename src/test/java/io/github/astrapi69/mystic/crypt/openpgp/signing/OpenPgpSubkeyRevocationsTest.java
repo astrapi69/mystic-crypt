@@ -319,7 +319,7 @@ class OpenPgpSubkeyRevocationsTest
 		Path certificate = certificateFile(protectedKey);
 		List<Object> overwritten = new ArrayList<>();
 
-		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
 		{
 			OpenPgpSubkeyRevocations.revokeSuperseded(primary, certificate, subkeyOf(protectedKey),
 				revokedFile(), given);

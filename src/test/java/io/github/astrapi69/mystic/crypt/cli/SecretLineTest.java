@@ -84,7 +84,7 @@ class SecretLineTest
 		System.setIn(new ByteArrayInputStream((line + "\nrest").getBytes(StandardCharsets.UTF_8)));
 
 		char[] read;
-		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
 		{
 			read = SecretInput.PASSPHRASE.resolve(true);
 		}
@@ -103,7 +103,7 @@ class SecretLineTest
 		Path file = Files.writeString(directory.resolve("passphrase"), line + "\nrest");
 
 		char[] read;
-		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
 		{
 			read = PassphraseCryptSupport.resolvePassphrase(false, file.toFile());
 		}
@@ -120,7 +120,7 @@ class SecretLineTest
 		String line = "x".repeat(2 * room + 1);
 		InputStream in = new ByteArrayInputStream(line.getBytes(StandardCharsets.UTF_8));
 
-		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
 		{
 			InputLimit.ofThisJvm().firstLine(in, "the stream");
 		}
@@ -140,7 +140,7 @@ class SecretLineTest
 			"x".repeat(limit + 1).getBytes(StandardCharsets.UTF_8));
 		InputLimit inputLimit = new InputLimit(limit);
 
-		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
 		{
 			assertThrows(IllegalArgumentException.class,
 				() -> inputLimit.firstLine(tooLong, "the stream"));

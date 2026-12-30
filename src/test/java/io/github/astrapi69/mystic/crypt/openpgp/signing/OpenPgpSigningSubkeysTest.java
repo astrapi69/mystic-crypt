@@ -301,7 +301,7 @@ class OpenPgpSigningSubkeysTest
 		Path primary = secretKeyFile(protectedKey);
 		List<Object> overwritten = new ArrayList<>();
 
-		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
 		{
 			OpenPgpSigningSubkeys.make(primary, ThrowawayOpenPgpKeys.fingerprintOf(protectedKey),
 				subkeyFile(), SigningSubkeyAlgorithm.ED25519, IN_TWO_YEARS, given);
