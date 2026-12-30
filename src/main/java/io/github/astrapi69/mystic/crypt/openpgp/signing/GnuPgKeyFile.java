@@ -155,12 +155,13 @@ final class GnuPgKeyFile
 
 	/**
 	 * A secret key without its secret part, as gpg writes it for a primary key taken offline (GNU
-	 * extension 1001 of the S2K specifier)
+	 * extension 1001 of the S2K specifier). The usage octet is the one Bouncy Castle names for
+	 * version 4 keys; a stub holds nothing it could protect
 	 */
 	static PGPSecretKey stubOf(final PGPPublicKey publicKey)
 	{
 		return new PGPSecretKey(new SecretKeyPacket(publicKey.getPublicKeyPacket(),
-			SymmetricKeyAlgorithmTags.NULL, SecretKeyPacket.USAGE_CHECKSUM,
+			SymmetricKeyAlgorithmTags.NULL, SecretKeyPacket.USAGE_SHA1,
 			S2K.gnuDummyS2K(S2K.GNUDummyParams.noPrivateKey()), null, new byte[0]), publicKey);
 	}
 }
