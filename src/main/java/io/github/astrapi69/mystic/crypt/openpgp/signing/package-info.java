@@ -23,13 +23,21 @@
  * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 /**
- * This package makes detached OpenPGP signatures over files. Its entry point is
- * {@link io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSigner}, which signs with exactly
- * the one key the caller names by its fingerprint and answers with an
- * {@link io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSignatureMade}. It is the only
- * package of this library that opens an OpenPGP secret key: it does so with the passphrase the
- * caller hands in, for that one key and that one signature, and keeps neither. Checking a signature
- * stays in {@link io.github.astrapi69.mystic.crypt.openpgp}, reading a GnuPG home in
+ * This package does what needs an OpenPGP secret key. It is the only package of this library that
+ * opens one: with the passphrase the caller hands in, for that one call, and it keeps neither.
+ * <ul>
+ * <li>{@link io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSigner} makes a detached
+ * signature over a file, with exactly the one key the caller names by its fingerprint</li>
+ * <li>{@link io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSigningSubkeys} makes a new
+ * signing subkey for a primary key</li>
+ * <li>{@link io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSubkeyRevocations} revokes a
+ * subkey another one has taken the place of</li>
+ * <li>{@link io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSecretKeyCopies} copies single
+ * secret keys into a file of their own, under a passphrase of its own</li>
+ * </ul>
+ * The key files they read stay as they are, and a key is only ever written into a new file; a
+ * signature replaces one that is there. Checking a signature stays in
+ * {@link io.github.astrapi69.mystic.crypt.openpgp}, reading a GnuPG home in
  * {@link io.github.astrapi69.mystic.crypt.gnupg}; neither of them holds a secret key.
  */
 package io.github.astrapi69.mystic.crypt.openpgp.signing;
