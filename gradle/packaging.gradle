@@ -11,6 +11,10 @@ shadowJar {
     exclude 'module-info.class'
     exclude 'META-INF/versions/*/module-info.class'
     mergeServiceFiles()
+    // the notices of bundled libraries that do not bring their own: META-INF/third-party/<library>/
+    from('legal') {
+        into 'META-INF'
+    }
 }
 
 // The manifest names what was built and with which tools, and nothing that changes between two builds of

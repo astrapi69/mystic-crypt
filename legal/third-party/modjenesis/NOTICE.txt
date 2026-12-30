@@ -1,0 +1,9 @@
+modjenesis (io.github.astrapi69:modjenesis) is a modified copy of Objenesis,
+https://github.com/easymock/objenesis: its classes are in the package
+io.github.astrapi69.modjenesis instead of org.objenesis, and it is a Java module.
+
+Objenesis is licensed under the Apache License, Version 2.0, whose text is in
+LICENSE-2.0.txt beside this file. Its notice, as Objenesis 3.3 carries it:
+
+Objenesis
+Copyright 2006-2022 Joe Walnes, Henri Tremblay, Leonardo Mesquita
