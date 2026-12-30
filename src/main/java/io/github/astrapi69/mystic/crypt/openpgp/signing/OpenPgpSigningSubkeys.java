@@ -38,7 +38,6 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import org.bouncycastle.bcpg.PublicKeyPacket;
-import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPKeyPair;
 import org.bouncycastle.openpgp.PGPSecretKeyRing;
@@ -81,12 +80,6 @@ public final class OpenPgpSigningSubkeys
 
 	/** The key expiration time of OpenPGP is a number of four octets, in seconds */
 	private static final long LONGEST_VALIDITY_SECONDS = 0xFFFFFFFFL;
-
-	/**
-	 * The coded count of the most bytes a passphrase is hashed over, 65,011,712 (RFC 9580,
-	 * 3.7.1.3). Bouncy Castle's own choice for this protection is 65,536
-	 */
-	private static final int HIGHEST_ITERATION_COUNT = 0xFF;
 
 	private OpenPgpSigningSubkeys()
 	{
@@ -223,9 +216,8 @@ public final class OpenPgpSigningSubkeys
 					+ " does not belong to its certificate: the subkey it bound does not verify"
 					+ " with the certificate's key, so it was not written");
 			}
-			return subkey.unlock().changePassphrase(copies.hold(passphrase.clone()),
-				implementation.pbeSecretKeyEncryptorFactory(false,
-					SymmetricKeyAlgorithmTags.AES_256, HIGHEST_ITERATION_COUNT));
+			return OpenPgpSecretKeys.protectedWith(copies.hold(passphrase.clone()), subkey.unlock(),
+				implementation);
 		}
 		catch (PGPException refused)
 		{

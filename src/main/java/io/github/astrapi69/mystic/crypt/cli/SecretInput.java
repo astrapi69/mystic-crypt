@@ -26,10 +26,13 @@ package io.github.astrapi69.mystic.crypt.cli;
 
 import java.io.Console;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import io.github.astrapi69.mystic.crypt.secret.SecretBuffers;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 
@@ -183,7 +186,66 @@ record SecretInput(String stdinFlag, String what) {
 			throw new IllegalArgumentException("a " + what + " is required: pass " + stdinFlag
 				+ ", or run in a terminal to be asked for it");
 		}
-		return prompt.ask(terminal, "%s: ", what);
+		return Optional.ofNullable(prompt.ask(terminal, "%s: ", what)).orElseThrow(
+			() -> new IllegalArgumentException("no " + what + " was typed in the terminal"));
+	}
+
+	/**
+	 * A secret that is new and that nothing can check, a passphrase something is protected with for
+	 * one: a terminal asks for it twice, since a mistyped one would lock out whoever chose it.
+	 * Standard input gives it on a line of its own, the next one after what was read before
+	 *
+	 * @param fromStandardInput
+	 *            whether the standard input flag was given
+	 * @return the secret
+	 * @throws IllegalArgumentException
+	 *             when standard input holds no further line, the flag was not given and there is no
+	 *             terminal to ask in, or the two answers differ
+	 */
+	char[] resolveNew(final boolean fromStandardInput)
+	{
+		return resolveNew(fromStandardInput, terminal(), Console::readPassword);
+	}
+
+	/**
+	 * A new secret as {@link #resolveNew(boolean)} takes it, from standard input or from the given
+	 * terminal
+	 *
+	 * @param <T>
+	 *            the type of the terminal
+	 * @param fromStandardInput
+	 *            whether the standard input flag was given
+	 * @param terminal
+	 *            the terminal to ask in, null when there is none
+	 * @param prompt
+	 *            how the terminal is asked without echoing
+	 * @return the secret
+	 */
+	<T> char[] resolveNew(final boolean fromStandardInput, final T terminal,
+		final HiddenPrompt<T> prompt)
+	{
+		char[] secret = resolve(fromStandardInput, terminal, prompt);
+		if (fromStandardInput)
+		{
+			// the line before may have ended in a carriage return and a line feed, of which only
+			// the first is read with it: what is left of it then reads as an empty line
+			return secret.length == 0 ? firstLineOfStandardInput() : secret;
+		}
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			char[] repeated = copies.hold(
+				new SecretInput(stdinFlag, what + ", again").resolve(false, terminal, prompt));
+			if (!Arrays.equals(secret, repeated))
+			{
+				throw new IllegalArgumentException("the two answers for the " + what + " differ");
+			}
+			return secret;
+		}
+		catch (IllegalArgumentException refused)
+		{
+			SecretBuffers.wipe(secret);
+			throw refused;
+		}
 	}
 
 	/**

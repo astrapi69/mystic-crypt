@@ -34,6 +34,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,6 +44,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import picocli.CommandLine;
 
@@ -145,6 +150,77 @@ class SecretInputTest
 		assertArrayEquals("typed".toCharArray(), typed);
 		assertEquals("terminal passphrase: ", shownPrompt.toString());
 		assertEquals("", standardError());
+	}
+
+	@Test
+	@DisplayName("a terminal that is closed instead of answered gives no secret, and is refused")
+	void aClosedTerminal_isRefused()
+	{
+		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> SecretInput.PASSPHRASE.resolve(false, "terminal",
+				(terminal, format, args) -> null));
+
+		assertEquals("no passphrase was typed in the terminal", refused.getMessage());
+	}
+
+	@Test
+	@DisplayName("a new secret is asked for twice, and the second answer is overwritten")
+	void aNewSecret_isAskedForTwice()
+	{
+		List<String> prompts = new ArrayList<>();
+		List<char[]> answers = List.of("typed".toCharArray(), "typed".toCharArray());
+
+		char[] typed = SecretInput.PASSPHRASE.resolveNew(false, "terminal",
+			(terminal, format, args) -> {
+				prompts.add(String.format(format, args));
+				return answers.get(prompts.size() - 1);
+			});
+
+		assertArrayEquals("typed".toCharArray(), typed);
+		assertEquals(List.of("passphrase: ", "passphrase, again: "), prompts);
+		assertArrayEquals(new char[5], answers.get(1));
+	}
+
+	@Test
+	@DisplayName("two different answers for a new secret are refused, and both are overwritten")
+	void aNewSecretTypedDifferently_isRefused()
+	{
+		Deque<char[]> toCome = new ArrayDeque<>(
+			List.of("typed".toCharArray(), "typo".toCharArray()));
+		List<char[]> given = new ArrayList<>();
+
+		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> SecretInput.PASSPHRASE.resolveNew(false, "terminal", (terminal, format, args) -> {
+				given.add(toCome.remove());
+				return given.getLast();
+			}));
+
+		assertEquals("the two answers for the passphrase differ", refused.getMessage());
+		assertArrayEquals(new char[5], given.get(0));
+		assertArrayEquals(new char[4], given.get(1));
+	}
+
+	@Test
+	@DisplayName("a new secret without its flag and without a terminal is refused")
+	void aNewSecret_withoutATerminal_isRefused()
+	{
+		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> SecretInput.PASSPHRASE.resolveNew(false));
+
+		assertTrue(refused.getMessage().contains("pass --passphrase-stdin"), refused.getMessage());
+	}
+
+	@ParameterizedTest(name = "lines that end in {0}")
+	@CsvSource({ "a line feed, \\n", "a carriage return and a line feed, \\r\\n" })
+	@DisplayName("a new secret is the next line of standard input, whatever ends the lines")
+	void aNewSecret_isTheNextLineOfStandardInput(final String what, final String written)
+	{
+		String lineEnd = written.translateEscapes();
+		System.setIn(new ByteArrayInputStream(
+			("old" + lineEnd + "new" + lineEnd).getBytes(StandardCharsets.UTF_8)));
+
+		assertArrayEquals("old".toCharArray(), SecretInput.PASSPHRASE.resolve(true));
+		assertArrayEquals("new".toCharArray(), SecretInput.PASSPHRASE.resolveNew(true));
 	}
 
 	@Test
