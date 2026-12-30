@@ -415,6 +415,12 @@ way, and what the maintainer decides: [How my projects are made](https://github.
 
 MIT - see [LICENSE](LICENSE).
 
+The runnable `-all` jar also carries the libraries it runs on, each under its own license. One of
+them, [modjenesis](https://github.com/astrapi69/modjenesis), is a modified copy of
+[Objenesis](https://github.com/easymock/objenesis), Copyright 2006-2022 Joe Walnes, Henri Tremblay
+and Leonardo Mesquita, under the Apache License, Version 2.0. Its notice and the license are in the
+jar under `META-INF/third-party/modjenesis/`.
+
 ## Support this project
 
 If mystic-crypt is useful to you, a star on
