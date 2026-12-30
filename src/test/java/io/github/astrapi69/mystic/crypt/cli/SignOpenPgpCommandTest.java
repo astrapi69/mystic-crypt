@@ -134,7 +134,7 @@ class SignOpenPgpCommandTest extends AbstractCliTest
 		List<Object> overwritten = new ArrayList<>();
 
 		int exitCode;
-		try (SecretCopies.Watch watching = SecretCopies.watch(overwritten::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
 		{
 			exitCode = runWithStdin(passphrase + "\n", "sign-openpgp", "--in", plugin(),
 				"--secret-key", secretKeyFile(), "--key", subkey, "--passphrase-stdin");

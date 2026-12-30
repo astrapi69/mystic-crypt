@@ -59,7 +59,7 @@ class SecretCopiesWatchConsumerTest
 		List<Object> shown = new ArrayList<>();
 		List<Boolean> overwrittenWhenShown = new ArrayList<>();
 
-		try (SecretCopies.Watch watching = SecretCopies.watch(copy -> {
+		try (SecretCopies.Watch _ = SecretCopies.watch(copy -> {
 			shown.add(copy);
 			overwrittenWhenShown.add(isOverwritten(copy));
 		}))
@@ -79,7 +79,7 @@ class SecretCopiesWatchConsumerTest
 	void afterTheBlock_nothingIsShown_andTheCopiesAreStillOverwritten()
 	{
 		List<Object> shown = new ArrayList<>();
-		try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(shown::add))
 		{
 			holdAndClose("inside".getBytes(StandardCharsets.UTF_8), "inside".toCharArray());
 		}
@@ -106,7 +106,7 @@ class SecretCopiesWatchConsumerTest
 		byte[] outside = "outside".getBytes(StandardCharsets.UTF_8);
 
 		Thread fresh = new Thread(() -> {
-			try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+			try (SecretCopies.Watch _ = SecretCopies.watch(shown::add))
 			{
 				holdAndClose("inside".getBytes(StandardCharsets.UTF_8), "inside".toCharArray());
 			}
@@ -129,10 +129,10 @@ class SecretCopiesWatchConsumerTest
 		byte[] second = "second".getBytes(StandardCharsets.UTF_8);
 		byte[] third = "third".getBytes(StandardCharsets.UTF_8);
 
-		try (SecretCopies.Watch watchingOutside = SecretCopies.watch(outer::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(outer::add))
 		{
 			holdAndClose(first, new char[0]);
-			try (SecretCopies.Watch watchingInside = SecretCopies.watch(inner::add))
+			try (SecretCopies.Watch _ = SecretCopies.watch(inner::add))
 			{
 				holdAndClose(second, new char[0]);
 			}
@@ -153,7 +153,7 @@ class SecretCopiesWatchConsumerTest
 		List<Object> shown = new ArrayList<>();
 		byte[] bytes = "elsewhere".getBytes(StandardCharsets.UTF_8);
 
-		try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(shown::add))
 		{
 			Thread other = new Thread(() -> holdAndClose(bytes, new char[0]));
 			other.start();
@@ -184,7 +184,7 @@ class SecretCopiesWatchConsumerTest
 		List<Object> outer = new ArrayList<>();
 		List<Object> inner = new ArrayList<>();
 
-		try (SecretCopies.Watch watchingOutside = SecretCopies.watch(outer::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(outer::add))
 		{
 			SecretCopies.Watch watchingInside = SecretCopies.watch(inner::add);
 			watchingInside.close();
@@ -254,7 +254,8 @@ class SecretCopiesWatchConsumerTest
 		List<Object> shown = new ArrayList<>();
 		List<IllegalStateException> refused = new ArrayList<>();
 
-		try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+		SecretCopies.Watch watching = SecretCopies.watch(shown::add);
+		try (watching)
 		{
 			Thread other = new Thread(() -> {
 				try

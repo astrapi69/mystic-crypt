@@ -163,7 +163,7 @@ class SeedDerivationTest
 	void derive_leavesOnlyTheNodeItReturns_andOverwritesWhatItComputedOnTheWay(final Vector vector)
 	{
 		List<byte[]> shown = new ArrayList<>();
-		try (SecretCopies.Watch watching = SecretCopies.watch(copy -> shown.add((byte[])copy)))
+		try (SecretCopies.Watch _ = SecretCopies.watch(copy -> shown.add((byte[])copy)))
 		{
 			SeedDerivation.Node node = SeedDerivation.derive(vector.curve(), SEED, vector.path());
 
@@ -256,7 +256,7 @@ class SeedDerivationTest
 	void derive_refusesANegativeIndex_beforeItComputesAnything()
 	{
 		List<Object> shown = new ArrayList<>();
-		try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(shown::add))
 		{
 			assertThrows(IllegalArgumentException.class,
 				() -> SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED, 0, 1, -1));
@@ -273,7 +273,7 @@ class SeedDerivationTest
 		int[] path = { 0, 1 };
 		// the watcher runs inside derive, first when the digest of the master node is overwritten;
 		// a path read again behind that would take -1 for the child 2147483647
-		try (SecretCopies.Watch watching = SecretCopies.watch(copy -> path[1] = -1))
+		try (SecretCopies.Watch _ = SecretCopies.watch(copy -> path[1] = -1))
 		{
 			SeedDerivation.Node node = SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED,
 				path);
@@ -308,7 +308,7 @@ class SeedDerivationTest
 	void closingANode_overwritesItsKeyAndItsChainCode()
 	{
 		List<byte[]> shown = new ArrayList<>();
-		try (SecretCopies.Watch watching = SecretCopies.watch(copy -> shown.add((byte[])copy)))
+		try (SecretCopies.Watch _ = SecretCopies.watch(copy -> shown.add((byte[])copy)))
 		{
 			SeedDerivation.Node node = SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED, 0);
 			shown.clear();
@@ -338,7 +338,7 @@ class SeedDerivationTest
 	void closingANodeTwice_overwritesAndShowsItsCopiesOnce()
 	{
 		List<Object> shown = new ArrayList<>();
-		try (SecretCopies.Watch watching = SecretCopies.watch(shown::add))
+		try (SecretCopies.Watch _ = SecretCopies.watch(shown::add))
 		{
 			SeedDerivation.Node node = SeedDerivation.derive(SeedDerivation.Curve.ED25519, SEED);
 			shown.clear();
