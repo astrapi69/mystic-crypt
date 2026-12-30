@@ -337,6 +337,16 @@ class OfflineMediumTest
 	}
 
 	@Test
+	@DisplayName("a primary secret key of another key in the copy does not count for the key it is named by")
+	void aSecretCopyWithAnotherPrimaryKeyFirst_isAStubForItsOwnKey() throws IOException
+	{
+		Path medium = medium("secret-other-primary-first");
+		write(medium, "secret", armoredTogether(otherSecret, secretAfter));
+
+		assertEquals(MediumSecret.STUB, OfflineMedium.read(medium).keys().get(0).secret());
+	}
+
+	@Test
 	@DisplayName("a public copy that holds another key first is read for the key it is named by")
 	void aPublicCopyWithAnotherKeyFirst_isReadForItsOwnKey() throws IOException
 	{

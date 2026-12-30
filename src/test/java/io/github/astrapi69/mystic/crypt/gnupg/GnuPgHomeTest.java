@@ -320,6 +320,19 @@ class GnuPgHomeTest
 	}
 
 	@Test
+	@DisplayName("a key whose revocation certificate was taken off the computer has none")
+	void read_aKeyWhoseRevocationCertificateWasRemoved_isAbsent() throws IOException
+	{
+		Path copy = copyOfTheHome("removed-revocation-certificate");
+		Files.delete(copy.resolve(GnuPgHome.REVOCATIONS).resolve(releaseFingerprint + ".rev"));
+
+		KeyRingState release = GnuPgHome.find(GnuPgHome.read(copy), releaseFingerprint)
+			.orElseThrow();
+
+		assertEquals(RevocationCertificate.ABSENT, release.revocationCertificate());
+	}
+
+	@Test
 	@DisplayName("a revocation certificate whose comment gpg wrote in German, with umlauts, is still read")
 	void read_aRevocationCertificateWithAGermanComment_isValid() throws IOException
 	{
