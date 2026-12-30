@@ -1,6 +1,53 @@
 ## Change log
 ----------------------
 
+Version 14.1
+---------------
+
+A minor release: `release-key` makes a new signing subkey, revokes the one it takes the place of and copies single
+secret keys into a file of their own, all without gpg. Everything 14.0 wrote is read as before.
+
+ADDED:
+
+- `release-key add-subkey` makes a new signing subkey for an OpenPGP release key, RSA 4096 or Ed25519, without gpg: it
+  reads the primary key from its secret key file, the offline copy for one, and writes the subkey into a new file of its
+  own, which `gpg --import` takes and in which the primary key is only a stub. In the library it is
+  `OpenPgpSigningSubkeys.make` (PR #478).
+- `release-key revoke-subkey` revokes a subkey that another one has taken the place of, without gpg: it reads the
+  primary key from its secret key file and the subkey from the public key, and writes the public key with the revocation
+  into a new file, which `gpg --import` takes. The reason is always "superseded", so what the subkey signed before still
+  counts, and it is not for a subkey whose secret part somebody else may have. In the library it is
+  `OpenPgpSubkeyRevocations.revokeSuperseded` (PR #481).
+- `release-key copy-secret` copies single secret keys of a release key into a file of their own, without gpg: the
+  primary key alone for an offline medium, or one signing subkey for a build server. The copy gets a passphrase of its
+  own or, with `--same-passphrase`, the one of the key. A primary key that is not named is only a stub in the copy. In
+  the library it is `OpenPgpSecretKeyCopies.copy` (PR #483).
+- `OwnersFile.writeNew` writes a new file for its owner alone and refuses a name that is taken (PR #478).
+
+CHANGED:
+
+- The runtime dependency jobj-cloner is 3 instead of 2.1. It needs Java 25, as this library does, and
+  `io.github.kostaskougios:cloning` and `org.objenesis:objenesis` leave the runtime class path;
+  `io.github.astrapi69:modjenesis` 1.2 joins it (PR #484).
+- The runnable `-all` jar and the README name the origin of modjenesis, which is a modified copy of Objenesis: its notice
+  and the Apache License, Version 2.0, are in the jar under `META-INF/third-party/modjenesis/` (PR #489).
+- `io.github.astrapi69:xml-base` is no longer a runtime dependency, since no class of this library uses it. A project
+  that has it only through this library declares it itself (PR #486).
+- japicmp 1.1.0 and PIT 1.31.1 for the build (PR #487).
+
+FIXED:
+
+- `keygen` makes Ed25519 and Ed448 keys; it refused both names as unknown, in every spelling (PR #473).
+- `encrypt` and `decrypt` refuse `--in -` together with `--passphrase-stdin`, since both read standard input, and name
+  `--passphrase-file` as the way to do it. Until now the message was that no passphrase was provided (PR #472).
+- A command that asks for a secret in a terminal says that none was typed when the terminal is closed instead of
+  answered; until now it failed with a message that did not name the cause (PR #483).
+- `release-key status --medium` finds the copies named `release-key-secret.asc`, `release-key-primary-secret.asc`,
+  `release-key-public.asc` and the like on an offline medium; it knew only names that start with the key id and said
+  "0 key(s)" (PR #479).
+- `sign-openpgp` says of a key file without any key in it, plain text for one, that it holds none; until now it said
+  that the file held only public keys (PR #481).
+
 Version 14.0
 ---------------
 

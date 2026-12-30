@@ -145,7 +145,7 @@ Published so far:
 
 Besides the library jar, each release publishes `mystic-crypt-<version>-all.jar`,
 a runnable uber-jar for the command line tool. It contains every runtime
-dependency: in 14.0 that is 8475 entries under `org/bouncycastle/` beside 505
+dependency: in 14.1 that is 8475 entries under `org/bouncycastle/` beside 521
 under `io/github/astrapi69/crypt/` and `io/github/astrapi69/mystic/`. Both
 numbers count every entry under the package, not only `.class` files, and are
 read off the built `-all.jar` at release time - the counting method is written
