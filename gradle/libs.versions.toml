@@ -35,7 +35,6 @@ silly-io-version = "5.0"
 silly-strings-version = "10"
 test-object-version = "9.1"
 throwable-version = "3"
-xml-base-version = "2"
 
 [libraries]
 bcpg-jdk18on = { module = "org.bouncycastle:bcpg-jdk18on", version.ref = "bcpg-jdk18on-version" }
@@ -65,7 +64,6 @@ silly-io = { module = "io.github.astrapi69:silly-io", version.ref = "silly-io-ve
 silly-strings = { module = "io.github.astrapi69:silly-strings", version.ref = "silly-strings-version" }
 test-object = { module = "io.github.astrapi69:test-object", version.ref = "test-object-version" }
 throwable = { module = "io.github.astrapi69:throwable", version.ref = "throwable-version" }
-xml-base = { module = "io.github.astrapi69:xml-base", version.ref = "xml-base-version" }
 
 [bundles]
 unit-testing = [
