@@ -155,8 +155,7 @@ adversarial verification stage, not a formal proof.
 
 Every remaining surviving mutant is named in [COVERAGE_EXCEPTIONS.md](COVERAGE_EXCEPTIONS.md). In
 short: mutants whose two variants behave identically for every reachable input, a `System.exit`, an
-accessor that needs a real terminal, three that need a file of another user, and the 12 whose
-test follows after 14.0.
+accessor that needs a real terminal, and three that need a file of another user.
 
 ---
 
