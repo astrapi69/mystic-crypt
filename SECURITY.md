@@ -143,8 +143,9 @@ Published so far:
 
 ### The runnable jar bundles its dependencies
 
-Besides the library jar, each release publishes `mystic-crypt-<version>-all.jar`,
-a runnable uber-jar for the command line tool. It contains every runtime
+Besides the library jar, each release comes with `mystic-crypt-<version>-all.jar`,
+a runnable uber-jar for the command line tool: from 14.2 on attached to the GitHub
+release, up to 14.1 on Maven Central. It contains every runtime
 dependency: in 14.1 that is 8475 entries under `org/bouncycastle/` beside 521
 under `io/github/astrapi69/crypt/` and `io/github/astrapi69/mystic/`. Both
 numbers count every entry under the package, not only `.class` files, and are

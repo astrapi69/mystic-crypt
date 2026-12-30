@@ -129,6 +129,8 @@ signing {
             useInMemoryPgpKeys(signingKey, signingPassphrase)
         }
         sign publishing.publications.mavenJava
+        // the runnable jar of the GitHub release, signed by signShadowJar in publish.yml
+        sign shadowJar
     }
     else if (hasLocalKey) {
         // the local gpg command with the key from signing.gnupg.keyName

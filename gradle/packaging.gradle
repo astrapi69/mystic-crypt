@@ -3,6 +3,14 @@
 // <subcommand>`. It is an additional artifact and does NOT change the primary library jar. Run on
 // the classpath, so the bundled module-info descriptors are dropped to avoid an invalid multi-module
 // jar; shadow strips the dependencies' JAR signatures itself.
+//
+// The jar is attached to the GitHub release and not published to Maven Central, where it was three
+// quarters of every release and Central limits the bytes a namespace releases in a month. The shadow
+// plugin adds it to the java component, and so to the publication, unless told not to.
+shadow {
+    addShadowVariantIntoJavaComponent = false
+}
+
 shadowJar {
     archiveClassifier = 'all'
     manifest {

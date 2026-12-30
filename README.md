@@ -214,7 +214,9 @@ involved, and, just as importantly, what is deliberately *not* implemented and w
 
 ## Command-line interface
 
-The published `-all` artifact is a runnable uber-jar:
+`mystic-crypt-<version>-all.jar` is a runnable uber-jar. From 14.2 on it is attached to the
+[GitHub release](https://github.com/astrapi69/mystic-crypt/releases) with its signature; up to 14.1 it is on
+Maven Central, beside the library:
 
 ```shell
 java -jar mystic-crypt-14.1-all.jar --help
@@ -288,7 +290,7 @@ Since 13.6 they are signed by its signing subkey
 valid until 2028-10-09. Earlier releases were signed by the primary key itself. The key, with the subkey, is on keyserver.ubuntu.com and keys.openpgp.org.
 
 To check a download, fetch the key once, then verify the signature that lies next to each file on
-Maven Central:
+Maven Central, and next to the runnable jar on the page of the GitHub release:
 
 ```sh
 gpg --keyserver hkps://keys.openpgp.org --recv-keys 5B2FA6B11E298BC09287F423D8C403518C49CA75
@@ -336,7 +338,9 @@ What a release consists of, in the order it is run:
    is never moved or deleted; a failed run is fixed on the branch and re-run.
 5. **Verify on Central**, with the artifacts downloaded inside the command that checks them: the
    jar, pom, `-sources.jar`, `-javadoc.jar`, and `gpg --verify` on the `.asc`.
-6. **GitHub release** from the CHANGELOG entry, and the project page on `gh-pages` in a pull
+6. **GitHub release** from the CHANGELOG entry, with `mystic-crypt-X.Y-all.jar` and its `.asc` from the
+   artifact `runnable-jar` of the publish run (`gh run download <run-id> -n runnable-jar`), attached once
+   `gpg --verify` names the signing subkey for them; and the project page on `gh-pages` in a pull
    request of its own against that branch, once the artifacts are verified on Central;
    `page-check.yml` checks it on the push to `gh-pages`. Where the release carries a security
    fix, its advisory is published first, as soon as the artifacts are verified. Only then does
