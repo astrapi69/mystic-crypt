@@ -29,16 +29,16 @@ import picocli.CommandLine.Command;
 
 /**
  * The {@code release-key} command group for an OpenPGP release key, with Bouncy Castle and never
- * through gpg: {@code status} reads the state of a key, {@code add-subkey} makes a signing subkey
- * and {@code revoke-subkey} revokes one, each into a file of its own. No subcommand writes into a
- * GnuPG home.
+ * through gpg: {@code status} reads the state of a key, {@code add-subkey} makes a signing subkey,
+ * {@code revoke-subkey} revokes one and {@code copy-secret} copies single secret keys, each into a
+ * file of its own. No subcommand writes into a GnuPG home.
  */
 @Command(name = "release-key", mixinStandardHelpOptions = true, //
-	description = "Read the state of an OpenPGP release key, make a signing subkey for it and "
-		+ "revoke one, with Bouncy Castle: nothing is written to a GnuPG home and gpg is never "
-		+ "run.", //
+	description = "Read the state of an OpenPGP release key, make a signing subkey for it, revoke "
+		+ "one and copy single secret keys, with Bouncy Castle: nothing is written to a GnuPG "
+		+ "home and gpg is never run.", //
 	subcommands = { ReleaseKeyStatusCommand.class, ReleaseKeyAddSubkeyCommand.class,
-			ReleaseKeyRevokeSubkeyCommand.class })
+			ReleaseKeyRevokeSubkeyCommand.class, ReleaseKeyCopySecretCommand.class })
 public class ReleaseKeyCommand implements Runnable
 {
 

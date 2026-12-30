@@ -38,17 +38,20 @@ import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
+import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
+import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPPrivateKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
 import org.bouncycastle.openpgp.api.OpenPGPKeyReader;
 import org.bouncycastle.openpgp.api.OpenPGPPolicy;
 
 /**
  * Finds a key in a file by its full fingerprint and says why a key cannot be used, for the classes
- * of this package that sign with a secret key, and bind or revoke a subkey with one
+ * of this package that sign with a secret key, bind or revoke a subkey with one, or copy it
  */
 final class OpenPgpSecretKeys
 {
@@ -58,6 +61,12 @@ final class OpenPgpSecretKeys
 
 	/** A version 4 fingerprint, the form gpg names keys by */
 	private static final Pattern FULL_FINGERPRINT = Pattern.compile("[0-9A-F]{40}");
+
+	/**
+	 * The coded count of the most bytes a passphrase is hashed over, 65,011,712 (RFC 9580,
+	 * 3.7.1.3). Bouncy Castle's own choice for this protection is 65,536
+	 */
+	private static final int HIGHEST_ITERATION_COUNT = 0xFF;
 
 	private static final HexFormat UPPER_CASE_HEX = HexFormat.of().withUpperCase();
 
@@ -266,6 +275,28 @@ final class OpenPgpSecretKeys
 			throw new UnrecoverableKeyException(
 				"the passphrase does not open the secret key of " + fingerprint);
 		}
+	}
+
+	/**
+	 * The opened key protected with a passphrase in the form gpg reads: AES-256, the key derived
+	 * from the passphrase with SHA-256 over {@link #HIGHEST_ITERATION_COUNT the most bytes} the
+	 * format allows
+	 *
+	 * @param passphrase
+	 *            the passphrase, not empty. Bouncy Castle may overwrite it
+	 * @param opened
+	 *            the opened key
+	 * @param implementation
+	 *            the implementation of OpenPGP that protects it
+	 * @return the key, locked with the passphrase
+	 * @throws PGPException
+	 *             if the implementation refuses
+	 */
+	static OpenPGPSecretKey protectedWith(final char[] passphrase, final OpenPGPPrivateKey opened,
+		final OpenPGPImplementation implementation) throws PGPException
+	{
+		return opened.changePassphrase(passphrase, implementation.pbeSecretKeyEncryptorFactory(
+			false, SymmetricKeyAlgorithmTags.AES_256, HIGHEST_ITERATION_COUNT));
 	}
 
 	/** Refuses a name that is not a file */
