@@ -511,18 +511,21 @@ class OpenPgpSubkeyRevocationsTest
 			refused.getMessage());
 	}
 
-	@Test
-	void revokeSuperseded_saysThatTheCertificateIsNone_whenItCannotBeRead() throws Exception
+	@ParameterizedTest(name = "{0}")
+	@CsvSource({ "text without a key, no key at all",
+			"a block cut off, -----BEGIN PGP PUBLIC KEY BLOCK-----" })
+	void revokeSuperseded_saysThatTheCertificateHoldsNoKey(final String what, final String content)
+		throws Exception
 	{
 		Path primary = secretKeyFile(protectedKey);
-		Path noKey = Files.writeString(directory.resolve("public.asc"), "no key at all\n");
+		Path noKey = Files.writeString(directory.resolve("public.asc"), content + "\n");
 
 		IOException refused = assertThrows(IOException.class,
 			() -> OpenPgpSubkeyRevocations.revokeSuperseded(primary, noKey, subkeyOf(protectedKey),
 				revokedFile(), PASSPHRASE.clone()));
 
-		assertTrue(
-			refused.getMessage().contains("public.asc holds no OpenPGP key that can be read"),
+		assertTrue(refused.getMessage().contains("public.asc holds no OpenPGP key"),
 			refused.getMessage());
+		assertFalse(Files.exists(revokedFile()));
 	}
 }

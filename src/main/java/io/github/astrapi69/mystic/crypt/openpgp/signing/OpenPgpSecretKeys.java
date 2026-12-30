@@ -177,9 +177,10 @@ final class OpenPgpSecretKeys
 			throw new IOException(file + " has " + size + " bytes, more than a " + sought
 				+ " file is read with (" + MAXIMUM_KEY_FILE_SIZE + ")");
 		}
+		List<OpenPGPCertificate> keys;
 		try
 		{
-			return new OpenPGPKeyReader(implementation, implementation.policy())
+			keys = new OpenPGPKeyReader(implementation, implementation.policy())
 				.parseKeysOrCertificates(Files.readAllBytes(file));
 		}
 		catch (IOException | RuntimeException unreadable)
@@ -191,6 +192,12 @@ final class OpenPgpSecretKeys
 					.toString(unreadable.getMessage(), unreadable.getClass().getSimpleName()),
 				unreadable);
 		}
+		if (keys.isEmpty())
+		{
+			// text without any armor is no error to the parser, it finds nothing in it
+			throw new IOException(file + " holds no OpenPGP " + sought);
+		}
+		return keys;
 	}
 
 	/**
