@@ -9,6 +9,10 @@
 # request merges: from then on develop carries the release version, which uploads only from
 # its RELEASE-* tag (gradle/publishing.gradle, #236), so a snapshot run there is refused at
 # the upload (run 19, 13.11).
+#
+# Every run also signs the runnable jar, mystic-crypt-<version>-all.jar, and keeps it with its signature as
+# the artifact runnable-jar. It does not go to Maven Central: for a release both files are attached to the
+# GitHub release (README, "Releasing").
 # Required repository secrets:
 #   CENTRAL_PORTAL_TOKEN_USERNAME / CENTRAL_PORTAL_TOKEN_PASSWORD - Central Portal user token
 #   GPG_PRIVATE_KEY / GPG_PASSPHRASE    - ascii-armored signing key and its passphrase
@@ -62,6 +66,21 @@ jobs:
       # the release and names the previous one until then (#303).
       - name: Build
         run: ./gradlew build
+      # Before the upload, so that a jar that cannot be signed stops the run while nothing is uploaded yet.
+      - name: Sign the runnable jar
+        run: ./gradlew signShadowJar
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+      - name: Keep the runnable jar and its signature
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runnable-jar
+          path: |
+            build/libs/*-all.jar
+            build/libs/*-all.jar.asc
+          if-no-files-found: error
       # nmcp uploads and validates the bundle directly - no separate manual staging-upload step
       # needed (unlike the plain maven-publish + OSSRH-staging-api repos in this family).
       - name: Publish to the Central Portal
