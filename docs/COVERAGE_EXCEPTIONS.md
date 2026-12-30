@@ -2,7 +2,7 @@
 
 Every line, branch and mutant that the suites do not cover or kill, with the reason. Companion to
 [TESTING.md](TESTING.md); measured on the same trees as the numbers there (2026-08-26; the
-`mystic-crypt` section again on 2026-12-30, commit `01fe2acb`). The
+`mystic-crypt` section again on 2026-12-30, commit `5b06c6c7`). The
 "equivalent mutant" judgements are reasoning from the source, checked by an adversarial
 verification stage that tried to construct a distinguishing test for each one - not a formal proof,
 except where noted below as verified by bytecode inspection (`javap -c`) or exhaustive fuzzing,
@@ -241,7 +241,7 @@ earns its keep:
 ## Why not literal 100%
 
 `crypt-api` and `crypt-data` are at 100.0%. `mystic-crypt` is at 99.6% (10 survivors and 1 mutant
-without coverage of 2639, measured 2026-12-30 on `01fe2acb`). This section is the answer to "why not
+without coverage of 2639, measured 2026-12-30 on `5b06c6c7`). This section is the answer to "why not
 push those to 100% too" - worked through for every survivor that is argued to stay, not asserted in
 general: the ones below, and the seven argued in the `mystic-crypt` section alone
 (`WipingCharWriter.ensureRoomFor:115`, `OpenPgpSignatures.armored:500` and

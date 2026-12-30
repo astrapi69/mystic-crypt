@@ -376,7 +376,7 @@ described the fix about two hours before the advisory was published (#337).
 Pull requests are welcome, fork [astrapi69/mystic-crypt](https://github.com/astrapi69/mystic-crypt/fork)
 and [open a PR](https://github.com/astrapi69/mystic-crypt/pull/new/develop) against `develop`.
 
-Please add tests for your change. Measured 2026-12-30 at `01fe2acb`: 3200 tests, 99.89% line and
+Please add tests for your change. Measured 2026-12-30 at `5b06c6c7`: 3200 tests, 99.89% line and
 100% branch coverage, and a PIT mutation score of 99.6% (2628 of 2639 mutants; each survivor is
 named in [docs/COVERAGE_EXCEPTIONS.md](docs/COVERAGE_EXCEPTIONS.md), the numbers are in
 [docs/TESTING.md](docs/TESTING.md#numbers)). The [conventions for contributors](docs/TESTING.md#conventions-for-contributors)

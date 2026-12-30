@@ -85,8 +85,8 @@ prove the absence of weak tests.
 Each row names the commit it was measured on: a release tag where the repo has one for the
 current state, a development head where the next release is not cut yet. The crypt-api and
 crypt-data rows were measured 2026-08-31. The mystic-crypt row was measured 2026-12-30 on
-`01fe2acb` (14.1-SNAPSHOT), JDK 25.0.5, by the run of `gradle.yml` on develop
-([52719447177](https://github.com/astrapi69/mystic-crypt/actions/runs/52719447177)): the build, then `./gradlew pitest`.
+`5b06c6c7` (14.1-SNAPSHOT), JDK 25.0.5, PIT 1.31.1, by the run of `gradle.yml` on that commit
+([52733176695](https://github.com/astrapi69/mystic-crypt/actions/runs/52733176695)): the build, then `./gradlew pitest`.
 
 *Mutation score* divides killed mutants by all mutants, including ones in code no test executes;
 *test strength* divides only by mutants in executed code, so it answers "of the code the tests do
@@ -96,7 +96,7 @@ run, how much would they notice being broken?".
 |---|---|---|---|---|---|---|
 | `crypt-api` | `RELEASE-10.1` | 271 | 100.00% | 100.00% | 100.0% (78 / 78) | 100.0% |
 | `crypt-data` | `RELEASE-12.2` | 1301 | 100.00% | 100.00% | 100.0% (822 / 822) | 100.0% |
-| `mystic-crypt` | `01fe2acb` (14.1-SNAPSHOT), 2026-12-30 | 3200 | 99.89% | 100.00% | 99.6% (2628 / 2639) | 99.6% |
+| `mystic-crypt` | `5b06c6c7` (14.1-SNAPSHOT), 2026-12-30 | 3200 | 99.89% | 100.00% | 99.6% (2628 / 2639) | 99.6% |
 
 Regenerate with the commands under [How to run](#how-to-run); the reports are
 `build/reports/jacoco/test/jacocoTestReport.xml` and `build/reports/pitest/`.
