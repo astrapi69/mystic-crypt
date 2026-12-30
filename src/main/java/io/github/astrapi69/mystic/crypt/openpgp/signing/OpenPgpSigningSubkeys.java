@@ -24,7 +24,6 @@
  */
 package io.github.astrapi69.mystic.crypt.openpgp.signing;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -38,7 +37,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.function.Consumer;
 
-import org.bouncycastle.bcpg.ArmoredOutputStream;
 import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
 import org.bouncycastle.openpgp.PGPException;
@@ -163,7 +161,7 @@ public final class OpenPgpSigningSubkeys
 		OpenPGPSecretKey subkey = boundSubkey(primaryKey, fingerprint, algorithm,
 			Date.from(created), validForSeconds, passphrase, implementation);
 		OwnersFile.writeNew(subkeyFile,
-			armored(new PGPSecretKeyRing(
+			KeyRingArmor.of(new PGPSecretKeyRing(
 				List.of(GnuPgKeyFile.stubOf(primaryKey.getPGPSecretKey().getPublicKey()),
 					subkey.getPGPSecretKey()))));
 		return new OpenPgpSubkeyMade(fingerprint,
@@ -253,16 +251,5 @@ public final class OpenPgpSigningSubkeys
 					});
 			}
 		};
-	}
-
-	/** The key ring in ASCII armor, without the comments that would name the user */
-	private static byte[] armored(final PGPSecretKeyRing keyRing) throws IOException
-	{
-		ByteArrayOutputStream armored = new ByteArrayOutputStream();
-		try (ArmoredOutputStream armor = ArmoredOutputStream.builder().build(armored))
-		{
-			keyRing.encode(armor);
-		}
-		return armored.toByteArray();
 	}
 }

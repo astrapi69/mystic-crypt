@@ -38,6 +38,7 @@ import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
+import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
@@ -46,14 +47,14 @@ import org.bouncycastle.openpgp.api.OpenPGPKeyReader;
 import org.bouncycastle.openpgp.api.OpenPGPPolicy;
 
 /**
- * Finds a secret key in a file by its full fingerprint and says why a key cannot be used, for the
- * classes of this package that sign with one or bind a subkey with one
+ * Finds a key in a file by its full fingerprint and says why a key cannot be used, for the classes
+ * of this package that sign with a secret key, and bind or revoke a subkey with one
  */
 final class OpenPgpSecretKeys
 {
 
-	/** A file of a few secret keys is some kilobytes, a large RSA key ring some tens */
-	private static final long MAXIMUM_SECRET_KEY_FILE_SIZE = 1024L * 1024L;
+	/** A file of a few keys is some kilobytes, a large RSA key ring some tens */
+	private static final long MAXIMUM_KEY_FILE_SIZE = 1024L * 1024L;
 
 	/** A version 4 fingerprint, the form gpg names keys by */
 	private static final Pattern FULL_FINGERPRINT = Pattern.compile("[0-9A-F]{40}");
@@ -117,44 +118,79 @@ final class OpenPgpSecretKeys
 				}
 			}
 		}
-		throw new InvalidKeyException(
-			secretKeys + " holds no key with the fingerprint " + fingerprint);
+		throw noKeyWith(fingerprint, secretKeys);
+	}
+
+	/**
+	 * The certificate that holds the key with the fingerprint
+	 *
+	 * @param fingerprint
+	 *            the full fingerprint of a primary key or a subkey
+	 * @param certificates
+	 *            the file with one or more public keys, armored or binary
+	 * @param implementation
+	 *            the implementation of OpenPGP that reads the file
+	 * @return the certificate; that of a secret key when the file holds the secret key
+	 * @throws IOException
+	 *             if the file holds no key that can be read
+	 * @throws InvalidKeyException
+	 *             if the file holds no key with that fingerprint
+	 */
+	static OpenPGPCertificate certificateHolding(final String fingerprint, final Path certificates,
+		final OpenPGPImplementation implementation) throws IOException, InvalidKeyException
+	{
+		return parsed(certificates, "key", implementation).stream()
+			.filter(certificate -> certificate.getKeys().stream()
+				.anyMatch(key -> fingerprint.equals(fingerprintOf(key))))
+			.findFirst().orElseThrow(() -> noKeyWith(fingerprint, certificates));
+	}
+
+	private static InvalidKeyException noKeyWith(final String fingerprint, final Path file)
+	{
+		return new InvalidKeyException(file + " holds no key with the fingerprint " + fingerprint);
 	}
 
 	private static List<OpenPGPKey> read(final Path secretKeys,
 		final OpenPGPImplementation implementation) throws IOException
 	{
-		requireFile(secretKeys);
-		long size = Files.size(secretKeys);
-		if (size > MAXIMUM_SECRET_KEY_FILE_SIZE)
+		// read as keys or certificates, so that a file of public keys alone is told apart from one
+		// that cannot be read at all
+		List<OpenPGPKey> keys = parsed(secretKeys, "secret key", implementation).stream()
+			.filter(OpenPGPKey.class::isInstance).map(OpenPGPKey.class::cast).toList();
+		if (keys.isEmpty())
 		{
-			throw new IOException(
-				secretKeys + " has " + size + " bytes, more than a secret key file is read with ("
-					+ MAXIMUM_SECRET_KEY_FILE_SIZE + ")");
+			throw new IOException(secretKeys + " holds no OpenPGP secret key, only public keys");
 		}
-		List<OpenPGPKey> keys;
+		return keys;
+	}
+
+	/**
+	 * The keys and certificates of a file, of which the message of a refusal says what is sought
+	 */
+	private static List<OpenPGPCertificate> parsed(final Path file, final String sought,
+		final OpenPGPImplementation implementation) throws IOException
+	{
+		requireFile(file);
+		long size = Files.size(file);
+		if (size > MAXIMUM_KEY_FILE_SIZE)
+		{
+			throw new IOException(file + " has " + size + " bytes, more than a " + sought
+				+ " file is read with (" + MAXIMUM_KEY_FILE_SIZE + ")");
+		}
 		try
 		{
-			// read as keys or certificates, so that a file of public keys alone is told apart
-			// from one that cannot be read at all
-			keys = new OpenPGPKeyReader(implementation, implementation.policy())
-				.parseKeysOrCertificates(Files.readAllBytes(secretKeys)).stream()
-				.filter(OpenPGPKey.class::isInstance).map(OpenPGPKey.class::cast).toList();
+			return new OpenPGPKeyReader(implementation, implementation.policy())
+				.parseKeysOrCertificates(Files.readAllBytes(file));
 		}
 		catch (IOException | RuntimeException unreadable)
 		{
 			// the parser meets bytes somebody else wrote: whatever it throws on them, the answer
 			// is that no key could be read, never a stack trace
 			throw new IOException(
-				secretKeys + " holds no OpenPGP secret key that can be read: " + Objects
+				file + " holds no OpenPGP " + sought + " that can be read: " + Objects
 					.toString(unreadable.getMessage(), unreadable.getClass().getSimpleName()),
 				unreadable);
 		}
-		if (keys.isEmpty())
-		{
-			throw new IOException(secretKeys + " holds no OpenPGP secret key, only public keys");
-		}
-		return keys;
 	}
 
 	/**
