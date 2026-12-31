@@ -92,9 +92,7 @@ public class ReleaseKeyStatusCommand implements Callable<Integer>
 	@Override
 	public Integer call()
 	{
-		Path gnuPgHome = home != null
-			? home
-			: GnuPgHome.defaultHome(System.getenv(), System.getProperty("user.home"));
+		Path gnuPgHome = ReleaseKeyHome.of(home);
 		List<KeyRingState> certificates;
 		try
 		{
@@ -111,7 +109,7 @@ public class ReleaseKeyStatusCommand implements Callable<Integer>
 			Optional<KeyRingState> found = GnuPgHome.find(certificates, key);
 			if (found.isEmpty())
 			{
-				System.err.println(CliSupport.error("the key " + key + " is not in " + gnuPgHome));
+				System.err.println(ReleaseKeyHome.notIn(gnuPgHome, key));
 				return 1;
 			}
 			certificates = List.of(found.get());

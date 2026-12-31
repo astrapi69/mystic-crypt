@@ -67,8 +67,16 @@ final class KeyRevocations
 		return ownRevocationOf(key, primaryKey).or(() -> ownRevocationOf(primaryKey, primaryKey));
 	}
 
-	private static Optional<Instant> ownRevocationOf(final PGPPublicKey key,
-		final PGPPublicKey primaryKey)
+	/**
+	 * Since when a key itself is revoked, whatever happened to its primary key
+	 *
+	 * @param key
+	 *            the primary key or the subkey
+	 * @param primaryKey
+	 *            the primary key of its certificate
+	 * @return the time of the earliest revocation of its own, empty when there is none
+	 */
+	static Optional<Instant> ownRevocationOf(final PGPPublicKey key, final PGPPublicKey primaryKey)
 	{
 		int type = key.isMasterKey() ? PGPSignature.KEY_REVOCATION : PGPSignature.SUBKEY_REVOCATION;
 		Stream.Builder<PGPSignature> revocations = Stream.builder();

@@ -214,6 +214,13 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 		gpg(passphrase, "--quick-add-uid", fingerprint, userId);
 	}
 
+	/** Gives a subkey another expiry, counted from now, {@code 3y} for one, {@code 0} for never */
+	public void setExpiry(final String primaryFingerprint, final String subkeyFingerprint,
+		final String expiry) throws IOException
+	{
+		gpg(passphrase, "--quick-set-expire", primaryFingerprint, expiry, subkeyFingerprint);
+	}
+
 	/** Has one key of this home sign another one, with a signature gpg never exports */
 	void signLocally(final String signer, final String signed) throws IOException
 	{
