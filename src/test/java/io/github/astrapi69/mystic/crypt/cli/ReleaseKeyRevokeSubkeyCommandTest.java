@@ -90,15 +90,48 @@ class ReleaseKeyRevokeSubkeyCommandTest extends AbstractCliTest
 		return directory.resolve("revoked.asc");
 	}
 
-	private int revoke(final String passphrase, final String fingerprint) throws IOException
+	private int revoke(final String passphrase, final String fingerprint, final String... more)
+		throws IOException
 	{
 		Path secretKey = Files.writeString(directory.resolve("primary-secret.asc"),
 			key.toAsciiArmoredString(), StandardCharsets.US_ASCII);
 		Path certificate = Files.writeString(directory.resolve("public.asc"),
 			ThrowawayOpenPgpKeys.publicKeyOf(key), StandardCharsets.US_ASCII);
-		return runWithStdin(passphrase + "\n", "release-key", "revoke-subkey", "--secret-key",
-			secretKey.toString(), "--certificate", certificate.toString(), "--subkey", fingerprint,
-			"--out", revokedFile().toString(), "--passphrase-stdin");
+		List<String> arguments = new ArrayList<>(List.of("release-key", "revoke-subkey",
+			"--secret-key", secretKey.toString(), "--certificate", certificate.toString(),
+			"--subkey", fingerprint, "--out", revokedFile().toString(), "--passphrase-stdin"));
+		arguments.addAll(List.of(more));
+		return runWithStdin(passphrase + "\n", arguments.toArray(String[]::new));
+	}
+
+	@ParameterizedTest(name = "--reason {0}")
+	@CsvSource({ "superseded, false", "compromised, true" })
+	void theReason_isTheOneNamed_andSaid(final String reason, final boolean nothingSignedCounts)
+		throws Exception
+	{
+		int exitCode = revoke(PASSPHRASE, subkey, "--reason", reason);
+
+		assertEquals(0, exitCode, err);
+		assertTrue(out.contains(" with its subkey " + subkey + " revoked as " + reason + " at "),
+			out);
+		OpenPGPComponentKey revoked = new BcOpenPGPApi().readKeyOrCertificate()
+			.parseCertificate(Files.readString(revokedFile())).getKeys().stream()
+			.filter(component -> !component.isPrimaryKey()).findFirst().orElseThrow();
+		assertEquals(nothingSignedCounts,
+			revoked.getRevocation().getSignature().isHardRevocation());
+	}
+
+	@Test
+	void anUnknownReason_answersWithTwo_namesTheReasonsThereAre_andWritesNothing() throws Exception
+	{
+		int exitCode = revoke(PASSPHRASE, subkey, "--reason", "lost");
+
+		assertEquals(2, exitCode);
+		assertTrue(
+			err.contains(
+				"unknown reason 'lost' to revoke a subkey for. Use superseded or compromised"),
+			err);
+		assertFalse(Files.exists(revokedFile()));
 	}
 
 	@Test

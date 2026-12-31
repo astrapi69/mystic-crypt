@@ -33,7 +33,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
-import java.util.Iterator;
 
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
@@ -187,17 +186,8 @@ public final class OpenPgpSubkeyExpiries
 	private static OpenPGPComponentSignature latestBinding(final OpenPGPComponentKey subkey,
 		final String fingerprint, final Date now) throws InvalidKeyException
 	{
-		for (Iterator<PGPSignature> bindings = subkey.getPGPPublicKey()
-			.getSignaturesOfType(PGPSignature.SUBKEY_BINDING); bindings.hasNext();)
-		{
-			Date bound = bindings.next().getCreationTime();
-			if (!bound.before(now))
-			{
-				throw new InvalidKeyException("the subkey " + fingerprint + " was bound on "
-					+ bound.toInstant() + ", which is not before now, " + now.toInstant()
-					+ ": is the clock of this computer right?");
-			}
-		}
+		OpenPgpSecretKeys.requireLaterThanTheLast(subkey, PGPSignature.SUBKEY_BINDING, "bound",
+			now);
 		OpenPGPComponentSignature binding = subkey.getCertification(now);
 		if (binding == null)
 		{

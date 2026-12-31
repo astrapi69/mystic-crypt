@@ -139,6 +139,11 @@ public class ReleaseKeyCheckPublicCommand implements Callable<Integer>
 				+ dayOf(difference.here());
 			case REVOKED_ONLY_THERE -> "says that " + name + " is revoked since "
 				+ dayOf(difference.there()) + ", the home does not";
+			case WIDER_REVOCATION_NOT_PUBLISHED -> "says that " + name + " is revoked since "
+				+ dayOf(difference.there()) + ", the home says that nothing it ever signed counts";
+			case WIDER_REVOCATION_ONLY_THERE -> "says that nothing " + name
+				+ " ever signed counts, the home only that it is revoked since "
+				+ dayOf(difference.here());
 			case NOT_KNOWN_HERE -> "holds " + name + ", which the home does not";
 		};
 	}

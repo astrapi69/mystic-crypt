@@ -38,11 +38,13 @@ import java.time.Instant;
  * @param here
  *            the time the public key says: when the key expires, for
  *            {@link KeyDifferenceKind#ANOTHER_EXPIRY}, or since when it is revoked, for
- *            {@link KeyDifferenceKind#REVOCATION_NOT_PUBLISHED}; null when it says none
+ *            {@link KeyDifferenceKind#REVOCATION_NOT_PUBLISHED} and the two kinds of a wider
+ *            revocation; null when it says none
  * @param there
  *            the time the copy says: when the key expires, for
  *            {@link KeyDifferenceKind#ANOTHER_EXPIRY}, or since when it is revoked, for
- *            {@link KeyDifferenceKind#REVOKED_ONLY_THERE}; null when it says none
+ *            {@link KeyDifferenceKind#REVOKED_ONLY_THERE} and the two kinds of a wider revocation;
+ *            null when it says none
  */
 public record KeyDifference(String fingerprint, boolean primary, KeyDifferenceKind kind,
 	Instant here, Instant there) {

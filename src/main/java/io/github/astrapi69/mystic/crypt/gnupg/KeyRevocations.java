@@ -78,15 +78,55 @@ final class KeyRevocations
 	 */
 	static Optional<Instant> ownRevocationOf(final PGPPublicKey key, final PGPPublicKey primaryKey)
 	{
+		return ownRevocationsOf(key, primaryKey)
+			.map(revocation -> revocation.getCreationTime().toInstant())
+			.min(Comparator.naturalOrder());
+	}
+
+	/**
+	 * Whether a key itself is revoked for everything it ever signed: because somebody else has its
+	 * secret part or may have it, or without a reason, which counts the same (RFC 9580, 5.2.3.31).
+	 * A key that was replaced or retired still counts for what it signed before
+	 *
+	 * @param key
+	 *            the primary key or the subkey
+	 * @param primaryKey
+	 *            the primary key of its certificate
+	 * @return whether one of the revocations of its own says so
+	 */
+	static boolean isRevokedForEverythingSigned(final PGPPublicKey key,
+		final PGPPublicKey primaryKey)
+	{
+		return ownRevocationsOf(key, primaryKey).anyMatch(PGPSignature::isHardRevocation);
+	}
+
+	/**
+	 * Whether nothing a key ever signed counts any more, by a revocation of its own or, for a
+	 * subkey, by that of its primary key, without which no subkey counts
+	 *
+	 * @param key
+	 *            the primary key or the subkey
+	 * @param primaryKey
+	 *            the primary key of its certificate
+	 * @return whether one of the revocations says so
+	 */
+	static boolean nothingSignedCounts(final PGPPublicKey key, final PGPPublicKey primaryKey)
+	{
+		return Stream.of(key, primaryKey)
+			.anyMatch(revoked -> isRevokedForEverythingSigned(revoked, primaryKey));
+	}
+
+	/** The revocations of the key itself that verify with its primary key */
+	private static Stream<PGPSignature> ownRevocationsOf(final PGPPublicKey key,
+		final PGPPublicKey primaryKey)
+	{
 		int type = key.isMasterKey() ? PGPSignature.KEY_REVOCATION : PGPSignature.SUBKEY_REVOCATION;
 		Stream.Builder<PGPSignature> revocations = Stream.builder();
 		for (Iterator<PGPSignature> all = key.getSignaturesOfType(type); all.hasNext();)
 		{
 			revocations.add(all.next());
 		}
-		return revocations.build().filter(revocation -> verifies(revocation, key, primaryKey))
-			.map(revocation -> revocation.getCreationTime().toInstant())
-			.min(Comparator.naturalOrder());
+		return revocations.build().filter(revocation -> verifies(revocation, key, primaryKey));
 	}
 
 	private static boolean verifies(final PGPSignature revocation, final PGPPublicKey key,

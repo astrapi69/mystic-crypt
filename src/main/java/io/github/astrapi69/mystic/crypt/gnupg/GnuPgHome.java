@@ -339,7 +339,8 @@ public final class GnuPgHome
 			KeyNames.algorithmOf(publicKey), KeyNames.usageOf(key.getKeyFlags()),
 			publicKey.getCreationTime().toInstant(), expires == null ? null : expires.toInstant(),
 			secretKeyFiles.of(publicKey.getPublicKeyPacket().getKey()),
-			KeyRevocations.revokedSince(publicKey, primaryKey).orElse(null));
+			KeyRevocations.revokedSince(publicKey, primaryKey).orElse(null),
+			KeyRevocations.nothingSignedCounts(publicKey, primaryKey));
 	}
 
 	private static String firstUserIdOf(final OpenPGPCertificate certificate)

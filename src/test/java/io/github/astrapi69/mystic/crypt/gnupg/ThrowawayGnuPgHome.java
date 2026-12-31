@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -95,6 +96,15 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	public static ThrowawayGnuPgHome create(final Path directory) throws IOException
 	{
 		return create(directory, "gpg");
+	}
+
+	/**
+	 * Waits for the second after the given one. gpg takes a further binding or revocation of a key
+	 * only when it is dated later than the one before, and it is dated to the second
+	 */
+	static void waitUntilTheSecondIsOver(final Instant second) throws InterruptedException
+	{
+		Thread.sleep(Duration.between(Instant.now(), second.plusSeconds(1)));
 	}
 
 	/**
