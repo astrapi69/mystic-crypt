@@ -127,13 +127,8 @@ public final class OpenPgpSubkeyRevocations
 			certificateFile, implementation);
 		OpenPGPComponentKey subkey = requireRevocable(certificate, fingerprint, now);
 		String primaryFingerprint = OpenPgpSecretKeys.fingerprintOf(certificate.getPrimaryKey());
-		// the certificate says whether the primary key counts, not the secret key file: the
-		// offline copy can be older than the last extension of its expiry
-		OpenPgpSecretKeys.requireBound(certificate.getPrimaryKey(), now, implementation.policy());
-		OpenPGPSecretKey primaryKey = OpenPgpSecretKeys.named(primaryFingerprint, primaryKeyFile,
-			implementation);
-		OpenPgpSecretKeys.requireSecretPartIn(primaryKey, primaryFingerprint);
-		OpenPgpSecretKeys.requireOpenedBy(passphrase, primaryKey, primaryFingerprint);
+		OpenPGPSecretKey primaryKey = OpenPgpSecretKeys.primaryKeyOf(certificate, primaryKeyFile,
+			passphrase, now, implementation);
 		PGPPublicKeyRing withRevocation = PGPPublicKeyRing
 			.insertPublicKey(certificate.getPGPPublicKeyRing(),
 				revokedBy(primaryKey, primaryFingerprint,
@@ -155,9 +150,7 @@ public final class OpenPgpSubkeyRevocations
 				+ " is a primary key: revoking it ends the whole key, and only a subkey is"
 				+ " revoked here");
 		}
-		OpenPGPComponentKey subkey = certificate.getKeys().stream()
-			.filter(key -> fingerprint.equals(OpenPgpSecretKeys.fingerprintOf(key))).findFirst()
-			.orElseThrow();
+		OpenPGPComponentKey subkey = OpenPgpSecretKeys.keyOf(certificate, fingerprint);
 		if (subkey.getRevocation(now) != null)
 		{
 			throw new InvalidKeyException("the subkey " + fingerprint + " is revoked already");

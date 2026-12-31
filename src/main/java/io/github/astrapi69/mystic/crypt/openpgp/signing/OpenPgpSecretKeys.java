@@ -51,7 +51,7 @@ import org.bouncycastle.openpgp.api.OpenPGPPolicy;
 
 /**
  * Finds a key in a file by its full fingerprint and says why a key cannot be used, for the classes
- * of this package that sign with a secret key, bind or revoke a subkey with one, or copy it
+ * of this package that sign with a secret key, bind, extend or revoke a subkey with one, or copy it
  */
 final class OpenPgpSecretKeys
 {
@@ -152,6 +152,48 @@ final class OpenPgpSecretKeys
 			.filter(certificate -> certificate.getKeys().stream()
 				.anyMatch(key -> fingerprint.equals(fingerprintOf(key))))
 			.findFirst().orElseThrow(() -> noKeyWith(fingerprint, certificates));
+	}
+
+	/** The key of a certificate that holds one with the fingerprint */
+	static OpenPGPComponentKey keyOf(final OpenPGPCertificate certificate, final String fingerprint)
+	{
+		return certificate.getKeys().stream().filter(key -> fingerprint.equals(fingerprintOf(key)))
+			.findFirst().orElseThrow();
+	}
+
+	/**
+	 * The secret part of a certificate's primary key, which signs something about a subkey of it
+	 *
+	 * @param certificate
+	 *            the certificate. It says whether the primary key counts, not the secret key file:
+	 *            the offline copy can be older than the last extension of its expiry
+	 * @param primaryKeyFile
+	 *            the file with the primary key's secret part, armored or binary
+	 * @param passphrase
+	 *            the passphrase of the primary key; it is only tried here
+	 * @param now
+	 *            the time
+	 * @param implementation
+	 *            the implementation of OpenPGP that reads the file
+	 * @return the secret key, still locked
+	 * @throws IOException
+	 *             if the file holds no secret key that can be read
+	 * @throws InvalidKeyException
+	 *             if the primary key does not count now, or the file does not hold its secret part
+	 * @throws UnrecoverableKeyException
+	 *             if the passphrase does not open it
+	 */
+	static OpenPGPSecretKey primaryKeyOf(final OpenPGPCertificate certificate,
+		final Path primaryKeyFile, final char[] passphrase, final Date now,
+		final OpenPGPImplementation implementation)
+		throws IOException, InvalidKeyException, UnrecoverableKeyException
+	{
+		requireBound(certificate.getPrimaryKey(), now, implementation.policy());
+		String fingerprint = fingerprintOf(certificate.getPrimaryKey());
+		OpenPGPSecretKey primaryKey = named(fingerprint, primaryKeyFile, implementation);
+		requireSecretPartIn(primaryKey, fingerprint);
+		requireOpenedBy(passphrase, primaryKey, fingerprint);
+		return primaryKey;
 	}
 
 	private static InvalidKeyException noKeyWith(final String fingerprint, final Path file)
