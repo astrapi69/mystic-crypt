@@ -500,7 +500,7 @@ class OpenPgpSignerTest
 			new Refusal("a key that has expired and whose first user ID was revoked",
 				() -> ThrowawayOpenPgpKeys.ed25519WithARevokedFirstUserId(SIGNER,
 					NOW.minus(6 * 365, ChronoUnit.DAYS), NOW.minus(3 * 365, ChronoUnit.DAYS)),
-				firstSubkey, false, InvalidKeyException.class, "is revoked"),
+				firstSubkey, false, InvalidKeyException.class, "has expired on"),
 			new Refusal("a primary key that only certifies", () -> protectedKey,
 				ThrowawayOpenPgpKeys::fingerprintOf, false, InvalidKeyException.class,
 				"is not marked for signing"),

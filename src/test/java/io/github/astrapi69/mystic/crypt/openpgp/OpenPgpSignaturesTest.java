@@ -307,7 +307,7 @@ class OpenPgpSignaturesTest
 	}
 
 	@Test
-	void aKeyThatExpired_isNotCalledExpired_whenItsFirstUserIdWasRevoked() throws Exception
+	void aKeyThatExpired_isCalledExpired_alsoWhenItsFirstUserIdWasRevoked() throws Exception
 	{
 		// Bouncy Castle lets the key expire five years after it was made: one year ago
 		OpenPGPKey expired = ThrowawayOpenPgpKeys.ed25519WithARevokedFirstUserId(ALICE,
@@ -321,7 +321,8 @@ class OpenPgpSignaturesTest
 
 		assertTrue(before.valid(), before.reason());
 		assertFalse(after.valid());
-		assertEquals("the signer's primary key is revoked", after.reason());
+		assertTrue(after.reason().startsWith("the signer's primary key had expired on "),
+			after.reason());
 	}
 
 	/** How a test revokes the key it was given */
