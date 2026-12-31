@@ -60,7 +60,8 @@ import io.github.astrapi69.mystic.crypt.io.OwnersFile;
  * offline copy can be older than the subkey. Both files are read and not changed. The certificate
  * with the new expiry goes into a new file, which holds public keys only; {@code gpg --import}
  * takes the expiry from it into the key it already has, and a key server does too. The secret key
- * file read keeps the old expiry.
+ * file read keeps the old expiry; {@link OpenPgpSecretKeyCopies} makes a copy of it with the new
+ * one.
  * <p>
  * An expiry is not changed in its place: the primary key binds the subkey once more, with
  * everything the last binding says and the new expiry, and whoever reads the key goes by the latest

@@ -34,12 +34,15 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome.ListedKey;
+import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSecretKeyCopies;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSubkeyExpiries;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSubkeyExtended;
 
@@ -88,6 +91,43 @@ class SubkeyExtensionsMadeHereAcceptedByGpgTest
 			Path signature = Files.write(directory.resolve("release.zip.asc"),
 				home.detachSign(subkey.fingerprint(), RELEASE));
 			assertTrue(home.verify(document, signature)
+				.contains("[GNUPG:] VALIDSIG " + subkey.fingerprint()));
+		}
+	}
+
+	/** The way back to an offline medium that is up to date: the old copy and the new public key */
+	@Test
+	void gpgTakesACopyOfTheOldSecretKeyFile_withTheNewExpiry() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home"));
+			ThrowawayGnuPgHome restored = ThrowawayGnuPgHome.create(directory.resolve("restored")))
+		{
+			String primary = home.generate("Release Signer <release@example.org>", "ed25519",
+				"cert", "0");
+			home.addSubkey(primary, "ed25519", "sign", "30d");
+			ListedKey subkey = home.listKeys().stream().filter(key -> !key.primary()).findFirst()
+				.orElseThrow();
+			Path oldCopy = Files.write(directory.resolve("secret.asc"),
+				home.exportArmoredSecretKeys(primary));
+			Path certificate = Files.write(directory.resolve("public.asc"),
+				home.exportArmoredPublicKey(primary));
+			Instant newExpiry = subkey.expires().plus(700, ChronoUnit.DAYS);
+			Path extended = directory.resolve("extended.asc");
+			Path newCopy = directory.resolve("copy.asc");
+			waitUntilTheSecondIsOver(subkey.created());
+			OpenPgpSubkeyExpiries.extend(oldCopy, certificate, subkey.fingerprint(), newExpiry,
+				extended, home.passphrase());
+
+			OpenPgpSecretKeyCopies.copy(oldCopy, extended, List.of(primary, subkey.fingerprint()),
+				newCopy, home.passphrase(), restored.passphrase());
+			restored.importKeys(Files.readAllBytes(newCopy));
+
+			assertEquals(newExpiry, listed(restored, subkey.fingerprint()).expires());
+			assertTrue(listed(restored, primary).secretHere());
+			Path document = Files.write(directory.resolve("release.zip"), RELEASE);
+			Path signature = Files.write(directory.resolve("release.zip.asc"),
+				restored.detachSign(subkey.fingerprint(), RELEASE));
+			assertTrue(restored.verify(document, signature)
 				.contains("[GNUPG:] VALIDSIG " + subkey.fingerprint()));
 		}
 	}
