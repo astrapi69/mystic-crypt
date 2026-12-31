@@ -120,6 +120,78 @@ class SignaturesFromGnuPgHomeTest
 	}
 
 	/**
+	 * A key gpg imported in batch mode lies in the home as it came, under the protection
+	 * {@code openpgp-native}: gpg protects it its own way only when it first opens the key itself
+	 */
+	@ParameterizedTest(name = "a subkey of algorithm {0}")
+	@ValueSource(strings = { "ed25519", "rsa3072" })
+	void aSubkeyGpgOnlyImported_signs_withThePassphraseItCameWith(final String algorithm)
+		throws Exception
+	{
+		try (ThrowawayGnuPgHome origin = ThrowawayGnuPgHome.create(directory.resolve("origin"));
+			ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = origin.generate(SIGNER, algorithm, "cert", "0");
+			origin.addSubkey(primary, algorithm, "sign", "1y");
+			String subkey = subkeyOf(origin);
+			home.importKeys(origin.exportArmoredSecretKeys(primary));
+			assertTrue(isKeptAsItCame(home, subkey), "gpg did not protect the key its own way");
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(), subkey,
+				origin.passphrase());
+
+			assertValidFor(home.verify(plugin, signature), subkey, primary);
+		}
+	}
+
+	@Test
+	void aKeyGpgOnlyImported_isNotOpenedByAnotherPassphrase() throws Exception
+	{
+		try (ThrowawayGnuPgHome origin = ThrowawayGnuPgHome.create(directory.resolve("origin"));
+			ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = origin.generate(SIGNER, "ed25519", "sign,cert", "0");
+			home.importKeys(origin.exportArmoredSecretKeys(primary));
+			assertTrue(isKeptAsItCame(home, primary), "gpg did not protect the key its own way");
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			UnrecoverableKeyException refused = assertThrows(UnrecoverableKeyException.class,
+				() -> OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(),
+					primary, home.passphrase()));
+
+			assertEquals("the passphrase does not open the secret key of " + primary,
+				refused.getMessage());
+			assertEquals("checksum mismatch in checksum of 20 bytes",
+				refused.getCause().getMessage(), "the key was read, only not opened");
+			assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
+		}
+	}
+
+	@ParameterizedTest(name = "a key of algorithm {0}")
+	@ValueSource(strings = { "ed25519", "rsa3072" })
+	void anUnprotectedKeyGpgOnlyImported_signs_whateverPassphraseIsGiven(final String algorithm)
+		throws Exception
+	{
+		try (ThrowawayGnuPgHome origin = ThrowawayGnuPgHome.create(directory.resolve("origin"));
+			ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = origin.generateUnprotected(SIGNER, algorithm, "sign,cert");
+			home.importKeys(origin.exportArmoredSecretKeys(primary));
+			assertTrue(isKeptAsItCame(home, primary), "gpg did not protect the key its own way");
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(), primary,
+				new char[0]);
+
+			assertValidFor(home.verify(plugin, signature), primary, primary);
+		}
+	}
+
+	/**
 	 * gpg writes a value of a key file as a quoted string whenever its bytes are printable, which
 	 * for a random salt or nonce happens now and then; here every value is written that way, and
 	 * gpg signs with the file first, so it is a file gpg reads
@@ -487,6 +559,18 @@ class SignaturesFromGnuPgHomeTest
 			start = end;
 		}
 		return lines.append('\n').toString();
+	}
+
+	/**
+	 * Whether the home keeps the secret part of the key under the protection it was imported with
+	 */
+	private static boolean isKeptAsItCame(final ThrowawayGnuPgHome home, final String fingerprint)
+		throws Exception
+	{
+		byte[] keyFile = Files
+			.readAllBytes(GnuPgHome.secretKeyFileOf(home.directory(), fingerprint).orElseThrow());
+		return new String(KeyFileExpression.canonicalOf(keyFile), StandardCharsets.ISO_8859_1)
+			.contains("(9:protected14:openpgp-native(");
 	}
 
 	private static String subkeyOf(final ThrowawayGnuPgHome home) throws Exception
