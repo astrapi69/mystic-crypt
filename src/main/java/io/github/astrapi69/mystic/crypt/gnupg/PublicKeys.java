@@ -201,7 +201,7 @@ public final class PublicKeys
 		Instant copyRevoked = revocationOf(copy);
 		if (revoked != null || copyRevoked != null)
 		{
-			return differenceOfRevocations(key, revoked, copyRevoked);
+			return differenceOfRevocations(key, copy, revoked, copyRevoked);
 		}
 		if (isWithoutUserId(copy))
 		{
@@ -217,16 +217,28 @@ public final class PublicKeys
 	}
 
 	private static Optional<KeyDifference> differenceOfRevocations(final OpenPGPComponentKey key,
-		final Instant revoked, final Instant copyRevoked)
+		final OpenPGPComponentKey copy, final Instant revoked, final Instant copyRevoked)
 	{
 		if (copyRevoked == null)
 		{
 			return Optional
 				.of(different(key, KeyDifferenceKind.REVOCATION_NOT_PUBLISHED, revoked, null));
 		}
-		return revoked == null
-			? Optional.of(different(key, KeyDifferenceKind.REVOKED_ONLY_THERE, null, copyRevoked))
-			: Optional.empty();
+		if (revoked == null)
+		{
+			return Optional
+				.of(different(key, KeyDifferenceKind.REVOKED_ONLY_THERE, null, copyRevoked));
+		}
+		boolean everything = isRevokedForEverythingSigned(key);
+		if (everything == isRevokedForEverythingSigned(copy))
+		{
+			return Optional.empty();
+		}
+		return Optional.of(different(key,
+			everything
+				? KeyDifferenceKind.WIDER_REVOCATION_NOT_PUBLISHED
+				: KeyDifferenceKind.WIDER_REVOCATION_ONLY_THERE,
+			revoked, copyRevoked));
 	}
 
 	private static boolean isWithoutUserId(final OpenPGPComponentKey key)
@@ -243,8 +255,19 @@ public final class PublicKeys
 	/** Since when the key itself is revoked, null when only its primary key is, or nothing */
 	private static Instant revocationOf(final OpenPGPComponentKey key)
 	{
-		PGPPublicKey primaryKey = key.getCertificate().getPrimaryKey().getPGPPublicKey();
-		return KeyRevocations.ownRevocationOf(key.getPGPPublicKey(), primaryKey).orElse(null);
+		return KeyRevocations.ownRevocationOf(key.getPGPPublicKey(), primaryKeyOf(key))
+			.orElse(null);
+	}
+
+	private static boolean isRevokedForEverythingSigned(final OpenPGPComponentKey key)
+	{
+		return KeyRevocations.isRevokedForEverythingSigned(key.getPGPPublicKey(),
+			primaryKeyOf(key));
+	}
+
+	private static PGPPublicKey primaryKeyOf(final OpenPGPComponentKey key)
+	{
+		return key.getCertificate().getPrimaryKey().getPGPPublicKey();
 	}
 
 	private static KeyDifference different(final OpenPGPComponentKey key,

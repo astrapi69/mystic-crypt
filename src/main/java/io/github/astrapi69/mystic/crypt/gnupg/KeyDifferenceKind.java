@@ -42,6 +42,16 @@ public enum KeyDifferenceKind
 	/** The copy says that the key is revoked, and the public key does not */
 	REVOKED_ONLY_THERE,
 
+	/**
+	 * Both say that the key is revoked, and only the public key says so for everything the key ever
+	 * signed, as a revocation because of a compromise does: others still accept what is dated
+	 * before
+	 */
+	WIDER_REVOCATION_NOT_PUBLISHED,
+
+	/** Both say that the key is revoked, and only the copy says so for everything it ever signed */
+	WIDER_REVOCATION_ONLY_THERE,
+
 	/** The copy holds a key of the same primary key that the public key does not hold */
 	NOT_KNOWN_HERE
 }

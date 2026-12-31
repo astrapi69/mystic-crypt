@@ -215,6 +215,28 @@ class PublicKeysTest
 	}
 
 	@Test
+	@DisplayName("a copy that knows a subkey as replaced only is named once somebody else may have the subkey, and the other way round")
+	void aWiderRevocationOnOneSideOnly_isNamed() throws Exception
+	{
+		Instant replaced = NOW.minus(3, ChronoUnit.DAYS);
+		OpenPGPKey knownAsReplaced = ThrowawayOpenPgpKeys.withRevokedSigningSubkey(key, SUPERSEDED,
+			replaced);
+		byte[] here = encoded(ThrowawayOpenPgpKeys.withRevokedSigningSubkey(knownAsReplaced,
+			RevocationReasonTags.KEY_COMPROMISED, NOW.minus(1, ChronoUnit.DAYS)));
+		byte[] there = encoded(knownAsReplaced);
+		String subkey = fingerprintOf(subkeyOf(ringOf(key)));
+
+		assertEquals(
+			List.of(new KeyDifference(subkey, false,
+				KeyDifferenceKind.WIDER_REVOCATION_NOT_PUBLISHED, replaced, replaced)),
+			compared(here, there).differences());
+		assertEquals(List.of(new KeyDifference(subkey, false,
+			KeyDifferenceKind.WIDER_REVOCATION_ONLY_THERE, replaced, replaced)),
+			compared(there, here).differences());
+		assertTrue(compared(here, here).isUpToDate());
+	}
+
+	@Test
 	@DisplayName("a revoked primary key is named once, not once more for each of its subkeys")
 	void aRevokedPrimaryKey_isNamedOnce() throws Exception
 	{

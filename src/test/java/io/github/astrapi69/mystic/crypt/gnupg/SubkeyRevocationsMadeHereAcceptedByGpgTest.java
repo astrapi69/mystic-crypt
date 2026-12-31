@@ -34,13 +34,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome.ListedKey;
+import io.github.astrapi69.mystic.crypt.openpgp.OpenPgpSignatures;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSubkeyRevocations;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSubkeyRevoked;
+import io.github.astrapi69.mystic.crypt.openpgp.signing.SubkeyRevocationReason;
 
 /**
  * A revocation {@link OpenPgpSubkeyRevocations} made for a subkey gpg made: gpg imports it into the
@@ -83,6 +86,47 @@ class SubkeyRevocationsMadeHereAcceptedByGpgTest
 			assertTrue(home.isRevoked(subkey), "gpg lists the subkey as revoked");
 			assertFalse(home.isRevoked(primary), "and not the primary key");
 			assertThrows(IOException.class, () -> home.detachSign(subkey, RELEASE));
+		}
+	}
+
+	/**
+	 * The subkey was replaced, and later it turns out that somebody else may have it: gpg takes the
+	 * second revocation into the key that carries the first, and hands both on
+	 */
+	@Test
+	void gpgImportsTheSecondRevocation_afterWhichNothingTheSubkeySignedCounts() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate("Release Signer <release@example.org>", "ed25519",
+				"cert", "0");
+			home.addSubkey(primary, "ed25519", "sign", "0");
+			String subkey = home.listKeys().stream().filter(key -> !key.primary())
+				.map(ListedKey::fingerprint).findFirst().orElseThrow();
+			Path secretKeys = Files.write(directory.resolve("secret.asc"),
+				home.exportArmoredSecretKeys(primary));
+			Path release = Files.write(directory.resolve("release.zip"), RELEASE);
+			Path signature = Files.write(directory.resolve("release.zip.asc"),
+				home.detachSign(subkey, RELEASE));
+
+			Path published = Files.write(directory.resolve("public.asc"),
+				home.exportArmoredPublicKey(primary));
+			assertTrue(OpenPgpSignatures.verifyDetached(release, signature, published).valid());
+			for (SubkeyRevocationReason reason : SubkeyRevocationReason.values())
+			{
+				Path revokedFile = directory.resolve(reason.reasonName() + ".asc");
+				OpenPgpSubkeyRevocations.revoke(secretKeys, published, subkey, reason, revokedFile,
+					home.passphrase());
+				home.importKeys(Files.readAllBytes(revokedFile));
+				assertTrue(home.isRevoked(subkey), "gpg lists the subkey as revoked");
+				Files.write(published, home.exportArmoredPublicKey(primary));
+			}
+
+			assertFalse(home.isRevoked(primary));
+			assertFalse(OpenPgpSignatures.verifyDetached(release, signature, published).valid());
+			assertTrue(
+				PublicKeys.compare(GnuPgHome.certificateOf(home.directory(), primary).orElseThrow(),
+					Files.readAllBytes(published)).isUpToDate());
 		}
 	}
 }

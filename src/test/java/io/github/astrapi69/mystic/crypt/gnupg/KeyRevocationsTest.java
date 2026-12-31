@@ -25,6 +25,7 @@
 package io.github.astrapi69.mystic.crypt.gnupg;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.IOException;
@@ -153,6 +154,21 @@ class KeyRevocationsTest
 		}
 
 		assertEquals(Optional.of(daysAgo(7)), KeyRevocations.revokedSince(subkey, primary));
+	}
+
+	@ParameterizedTest(name = "code {0}: {1}")
+	@CsvSource({ "0, true", "1, false", "2, true", "3, false" })
+	@DisplayName("only a replaced or retired subkey counts for what it signed before its revocation")
+	void theReason_saysWhetherAnythingSignedStillCounts(final byte code, final boolean nothing)
+		throws Exception
+	{
+		List<PGPPublicKey> keys = publicKeysOf(
+			ThrowawayOpenPgpKeys.withRevokedSigningSubkey(key, code, daysAgo(3)));
+
+		assertEquals(nothing,
+			KeyRevocations.isRevokedForEverythingSigned(keys.getLast(), keys.getFirst()));
+		assertFalse(KeyRevocations.isRevokedForEverythingSigned(keys.getFirst(), keys.getFirst()),
+			"the primary key has no revocation of its own");
 	}
 
 	@Test

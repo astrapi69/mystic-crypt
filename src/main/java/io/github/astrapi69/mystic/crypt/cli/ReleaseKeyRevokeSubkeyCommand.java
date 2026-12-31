@@ -31,26 +31,29 @@ import java.util.concurrent.Callable;
 
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSubkeyRevocations;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSubkeyRevoked;
+import io.github.astrapi69.mystic.crypt.openpgp.signing.SubkeyRevocationReason;
 import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
 /**
- * Revokes a subkey of a release key as superseded and writes the public key with the revocation
- * into a file of its own. The primary key is read from its secret key file, the offline copy for
- * one, which stays as it is.
+ * Revokes a subkey of a release key, because another one has taken its place or because somebody
+ * else may have its secret part, and writes the public key with the revocation into a file of its
+ * own. The primary key is read from its secret key file, the offline copy for one, which stays as
+ * it is.
  * <p>
  * Exit codes: 0 the revocation was written, 1 the subkey cannot be revoked (the passphrase does not
  * open the primary key, a file does not hold the key or its secret part, or the subkey is revoked
  * already), 2 something else prevented it, a file that is there already for one.
  */
 @Command(name = "revoke-subkey", mixinStandardHelpOptions = true, //
-	description = "Revoke a subkey another one has taken the place of, with the reason "
-		+ "superseded, and write the public key with the revocation into a new file. What the "
-		+ "subkey signed before still counts. Not for a subkey whose secret part somebody else "
-		+ "may have: that needs another reason. The files read and every GnuPG home stay as they "
-		+ "are; gpg --import takes the new file. Exit codes: 0 written, 1 the subkey cannot be "
-		+ "revoked, 2 an error.")
+	description = "Revoke a subkey and write the public key with the revocation into a new file. "
+		+ "The reason decides about what the subkey signed before: when another one has taken its "
+		+ "place (superseded) it still counts, when somebody else may have its secret part "
+		+ "(compromised) nothing it ever signed does. A subkey revoked as superseded can still be "
+		+ "revoked as compromised. The files read and every GnuPG home stay as they are; gpg "
+		+ "--import takes the new file. Exit codes: 0 written, 1 the subkey cannot be revoked, "
+		+ "2 an error.")
 public class ReleaseKeyRevokeSubkeyCommand implements Callable<Integer>
 {
 
@@ -83,6 +86,10 @@ public class ReleaseKeyRevokeSubkeyCommand implements Callable<Integer>
 		description = "The full fingerprint of the subkey to revoke.")
 	String subkey;
 
+	@Option(names = "--reason", defaultValue = "superseded", //
+		description = "Why it is revoked: superseded or compromised (default: ${DEFAULT-VALUE}).")
+	String reason;
+
 	@Option(names = "--out", required = true, paramLabel = "FILE", //
 		description = "The new file for the public key with the revocation. A file that is there "
 			+ "is never overwritten.")
@@ -98,12 +105,14 @@ public class ReleaseKeyRevokeSubkeyCommand implements Callable<Integer>
 	{
 		try (SecretCopies copies = SecretCopies.open())
 		{
+			SubkeyRevocationReason revocationReason = SubkeyRevocationReason.named(reason);
 			char[] passphrase = copies.hold(KEY_PASSPHRASE.resolve(passphraseFromStandardInput));
-			OpenPgpSubkeyRevoked revoked = OpenPgpSubkeyRevocations.revokeSuperseded(
-				secretKey.toPath(), certificate.toPath(), subkey, out.toPath(), passphrase);
+			OpenPgpSubkeyRevoked revoked = OpenPgpSubkeyRevocations.revoke(secretKey.toPath(),
+				certificate.toPath(), subkey, revocationReason, out.toPath(), passphrase);
 			System.out.println("revoked: " + CliSupport.printable(out.toString())
 				+ " holds the public key " + revoked.primaryKeyFingerprint() + " with its subkey "
-				+ revoked.subkeyFingerprint() + " revoked as superseded at " + revoked.revoked());
+				+ revoked.subkeyFingerprint() + " revoked as " + revocationReason.reasonName()
+				+ " at " + revoked.revoked());
 			KeyFileWarning.report(secretKey);
 			return 0;
 		}

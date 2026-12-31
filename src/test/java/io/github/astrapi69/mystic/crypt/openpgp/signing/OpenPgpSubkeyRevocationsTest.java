@@ -76,15 +76,16 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.astrapi69.mystic.crypt.openpgp.OpenPgpSignatures;
 import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
- * {@link OpenPgpSubkeyRevocations#revokeSuperseded}: the file it writes is read back, and what the
- * revoked subkey signed is checked by the library's own verifier. Keys are made at run time, and
- * their passphrase is made up per run. That gpg takes the revocation is measured in
+ * {@link OpenPgpSubkeyRevocations}: the file it writes is read back, and what the revoked subkey
+ * signed is checked by the library's own verifier. Keys are made at run time, and their passphrase
+ * is made up per run. That gpg takes the revocation is measured in
  * {@code SubkeyRevocationsMadeHereAcceptedByGpgTest}.
  */
 class OpenPgpSubkeyRevocationsTest
@@ -165,9 +166,9 @@ class OpenPgpSubkeyRevocationsTest
 
 	private OpenPgpSubkeyRevoked revoke(final OpenPGPKey key, final Instant when) throws Exception
 	{
-		return OpenPgpSubkeyRevocations.revokeSuperseded(secretKeyFile(key), certificateFile(key),
-			subkeyOf(key), revokedFile(), PASSPHRASE.clone(), at(when),
-			new BcOpenPGPImplementation());
+		return OpenPgpSubkeyRevocations.revoke(secretKeyFile(key), certificateFile(key),
+			subkeyOf(key), SubkeyRevocationReason.SUPERSEDED, revokedFile(), PASSPHRASE.clone(),
+			at(when), new BcOpenPGPImplementation());
 	}
 
 	private OpenPGPCertificate written() throws IOException
@@ -231,6 +232,107 @@ class OpenPgpSubkeyRevocationsTest
 			OpenPgpSignatures.verifyDetached(signed, signature, revokedFile()).valid());
 	}
 
+	@ParameterizedTest
+	@CsvSource({ "SUPERSEDED, 1", "COMPROMISED, 2" })
+	void revoke_writesTheReasonGiven(final SubkeyRevocationReason reason, final int code)
+		throws Exception
+	{
+		OpenPgpSubkeyRevocations.revoke(secretKeyFile(protectedKey), certificateFile(protectedKey),
+			subkeyOf(protectedKey), reason, revokedFile(), PASSPHRASE.clone());
+
+		RevocationReason written = (RevocationReason)component(written(), subkeyOf(protectedKey))
+			.getRevocation().getSignature().getHashedSubPackets()
+			.getSubpacket(SignatureSubpacketTags.REVOCATION_REASON);
+		assertEquals(code, written.getRevocationReason());
+		assertEquals("", written.getRevocationDescription());
+	}
+
+	/** Whoever has the secret part can date a signature back, so no date helps one */
+	@ParameterizedTest(name = "signed {0} minutes ago, revoked 60 minutes ago")
+	@ValueSource(ints = { 61, 59 })
+	void whatTheSubkeySigned_neverCounts_onceSomebodyElseMayHaveIt(final int minutesAgo)
+		throws Exception
+	{
+		OpenPGPKey key = unprotected();
+		revokeAsCompromised(key, certificateFile(key), NOW.minus(60, ChronoUnit.MINUTES));
+
+		assertFalse(countsWhatWasSigned(key, minutesAgo));
+	}
+
+	/** That somebody else has the old subkey can come to light long after it was replaced */
+	@Test
+	void aSubkeyThatWasReplaced_canStillBeRevokedAsCompromised_andThatCountsThen() throws Exception
+	{
+		OpenPGPKey key = unprotected();
+		revoke(key, NOW.minus(50, ChronoUnit.MINUTES));
+		assertTrue(countsWhatWasSigned(key, 60), "signed before the subkey was replaced");
+		Path replaced = Files.move(revokedFile(), directory.resolve("replaced.asc"));
+
+		revokeAsCompromised(key, replaced, NOW.minus(40, ChronoUnit.MINUTES));
+
+		assertFalse(countsWhatWasSigned(key, 60));
+		assertTrue(component(written(), subkeyOf(key)).getRevocation(Date.from(NOW)).getSignature()
+			.isHardRevocation());
+	}
+
+	private void revokeAsCompromised(final OpenPGPKey key, final Path certificate,
+		final Instant when) throws Exception
+	{
+		OpenPgpSubkeyRevocations.revoke(secretKeyFile(key), certificate, subkeyOf(key),
+			SubkeyRevocationReason.COMPROMISED, revokedFile(), new char[0], at(when),
+			new BcOpenPGPImplementation());
+	}
+
+	/** Whether a signature dated so counts with the certificate written */
+	private boolean countsWhatWasSigned(final OpenPGPKey key, final int minutesAgo) throws Exception
+	{
+		byte[] release = "what is released\n".getBytes(StandardCharsets.UTF_8);
+		Path signed = Files.write(directory.resolve("release.zip"), release);
+		Path signature = Files.writeString(directory.resolve("release.zip.asc"),
+			ThrowawayOpenPgpKeys.sign(key, release, NOW.minus(minutesAgo, ChronoUnit.MINUTES)),
+			StandardCharsets.US_ASCII);
+		return OpenPgpSignatures.verifyDetached(signed, signature, revokedFile()).valid();
+	}
+
+	@ParameterizedTest(name = "revoked with the code {0}, now as {1}")
+	@CsvSource({ "0, COMPROMISED", "2, COMPROMISED", "2, SUPERSEDED" })
+	void revoke_refusesASubkey_ofWhichNothingCountsAnyMore(final byte code,
+		final SubkeyRevocationReason reason) throws Exception
+	{
+		OpenPGPKey key = ThrowawayOpenPgpKeys.withRevokedSigningSubkey(unprotected(), code,
+			NOW.minus(1, ChronoUnit.DAYS));
+		Path primary = secretKeyFile(key);
+		Path certificate = certificateFile(key);
+
+		InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+			() -> OpenPgpSubkeyRevocations.revoke(primary, certificate, subkeyOf(key), reason,
+				revokedFile(), new char[0]));
+
+		assertEquals(
+			"the subkey " + subkeyOf(key)
+				+ " is revoked already, and nothing it ever signed counts any more",
+			refused.getMessage());
+		assertFalse(Files.exists(revokedFile()));
+	}
+
+	/** The revocation it had before must not pass for the one that does not verify */
+	@Test
+	void aSubkeyThatWasReplaced_isNotRevokedAgain_withASecretPartOfAnotherKey() throws Exception
+	{
+		OpenPGPKey key = ThrowawayOpenPgpKeys.withRevokedSigningSubkey(unprotected(),
+			RevocationReasonTags.KEY_SUPERSEDED, NOW.minus(1, ChronoUnit.DAYS));
+		Path certificate = certificateFile(key);
+		Path foreign = secretKeyFile(withTheSecretPartOf(key, unprotected()));
+
+		InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+			() -> OpenPgpSubkeyRevocations.revoke(foreign, certificate, subkeyOf(key),
+				SubkeyRevocationReason.COMPROMISED, revokedFile(), new char[0]));
+
+		assertTrue(refused.getMessage().contains("does not belong to its certificate"),
+			refused.getMessage());
+		assertFalse(Files.exists(revokedFile()));
+	}
+
 	/** The offline copy was made before the subkey, as it is for every subkey made here */
 	@Test
 	void revokeSuperseded_revokesASubkey_theSecretKeyFileDoesNotHold() throws Exception
@@ -244,8 +346,9 @@ class OpenPgpSubkeyRevocationsTest
 		Path certificate = certificateFile(
 			API.readKeyOrCertificate().parseKey(Files.readString(subkeyFile)));
 
-		OpenPgpSubkeyRevocations.revokeSuperseded(offline, certificate, made.subkeyFingerprint(),
-			revokedFile(), PASSPHRASE.clone(), at(NOW), new BcOpenPGPImplementation());
+		OpenPgpSubkeyRevocations.revoke(offline, certificate, made.subkeyFingerprint(),
+			SubkeyRevocationReason.SUPERSEDED, revokedFile(), PASSPHRASE.clone(), at(NOW),
+			new BcOpenPGPImplementation());
 
 		assertFalse(component(written(), made.subkeyFingerprint()).isBoundAt(Date.from(NOW)));
 	}
@@ -258,8 +361,9 @@ class OpenPgpSubkeyRevocationsTest
 		OpenPGPKey expired = withPrimaryKeyExpiredAfterADay(key);
 		assertFalse(expired.getPrimaryKey().isBoundAt(Date.from(NOW)), "expired in that file");
 
-		OpenPgpSubkeyRevocations.revokeSuperseded(secretKeyFile(expired), certificateFile(key),
-			subkeyOf(key), revokedFile(), new char[0], at(NOW), new BcOpenPGPImplementation());
+		OpenPgpSubkeyRevocations.revoke(secretKeyFile(expired), certificateFile(key), subkeyOf(key),
+			SubkeyRevocationReason.SUPERSEDED, revokedFile(), new char[0], at(NOW),
+			new BcOpenPGPImplementation());
 
 		assertFalse(component(written(), subkeyOf(key)).isBoundAt(Date.from(NOW)));
 	}
@@ -492,8 +596,9 @@ class OpenPgpSubkeyRevocationsTest
 		Path certificate = certificateFile(protectedKey);
 
 		InvalidKeyException refused = assertThrows(InvalidKeyException.class,
-			() -> OpenPgpSubkeyRevocations.revokeSuperseded(primary, certificate,
-				subkeyOf(protectedKey), revokedFile(), PASSPHRASE.clone(), at(NOW), signsNothing));
+			() -> OpenPgpSubkeyRevocations.revoke(primary, certificate, subkeyOf(protectedKey),
+				SubkeyRevocationReason.SUPERSEDED, revokedFile(), PASSPHRASE.clone(), at(NOW),
+				signsNothing));
 
 		assertEquals(
 			"the primary key " + ThrowawayOpenPgpKeys.fingerprintOf(protectedKey)

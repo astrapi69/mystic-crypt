@@ -286,16 +286,23 @@ class ReleaseKeyPublicKeyCommandsTest extends AbstractCliTest
 			List.of(new KeyDifference("AA", true, KeyDifferenceKind.ANOTHER_EXPIRY, null, june),
 				new KeyDifference("BB", false, KeyDifferenceKind.ANOTHER_EXPIRY, july, null),
 				new KeyDifference("CC", false, KeyDifferenceKind.REVOKED_ONLY_THERE, null, july),
-				new KeyDifference("DD", false, KeyDifferenceKind.NOT_KNOWN_HERE, null, null)),
+				new KeyDifference("DD", false, KeyDifferenceKind.NOT_KNOWN_HERE, null, null),
+				new KeyDifference("EE", false, KeyDifferenceKind.WIDER_REVOCATION_NOT_PUBLISHED,
+					june, july),
+				new KeyDifference("FF", false, KeyDifferenceKind.WIDER_REVOCATION_ONLY_THERE, june,
+					july)),
 			List.of(), List.of("Two\nLines"));
 
-		assertEquals(
-			List.of("differs: the published copy of AA",
-				"  says that the primary key AA expires 2027-06-01, the home says never",
-				"  says that the subkey BB expires never, the home says 2027-07-01",
-				"  says that the subkey CC is revoked since 2027-07-01, the home does not",
-				"  holds the subkey DD, which the home does not",
-				"  does not hold the user ID Two?Lines"),
+		assertEquals(List.of("differs: the published copy of AA",
+			"  says that the primary key AA expires 2027-06-01, the home says never",
+			"  says that the subkey BB expires never, the home says 2027-07-01",
+			"  says that the subkey CC is revoked since 2027-07-01, the home does not",
+			"  holds the subkey DD, which the home does not",
+			"  says that the subkey EE is revoked since 2027-07-01, the home says that nothing it"
+				+ " ever signed counts",
+			"  says that nothing the subkey FF ever signed counts, the home only that it is"
+				+ " revoked since 2027-06-01",
+			"  does not hold the user ID Two?Lines"),
 			ReleaseKeyCheckPublicCommand.readable(comparison).lines().toList());
 	}
 
