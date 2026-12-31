@@ -544,6 +544,21 @@ class OpenPgpSecretKeyCopiesTest
 	}
 
 	@Test
+	void copy_withThePublicKey_refusesAnEmptyPassphraseOfTheCopyToo() throws Exception
+	{
+		Path secret = secretKeyFile(releaseKey);
+		Path publicKey = publicKeyFile(releaseKey.toCertificate());
+
+		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+			() -> OpenPgpSecretKeyCopies.copy(secret, publicKey, List.of(signing), copyFile(),
+				PASSPHRASE.clone(), new char[0]));
+
+		assertTrue(refused.getMessage().contains("a passphrase of the copy is required"),
+			refused.getMessage());
+		assertFalse(Files.exists(copyFile()));
+	}
+
+	@Test
 	void copy_refusesToCopyNothing() throws Exception
 	{
 		IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
