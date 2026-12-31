@@ -41,7 +41,6 @@ import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.PGPSignatureList;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
-import org.bouncycastle.openpgp.operator.bc.BcPGPContentVerifierBuilderProvider;
 
 /**
  * Judges the revocation certificate gpg keeps for a primary key in {@code openpgp-revocs.d}. gpg
@@ -97,13 +96,8 @@ final class RevocationCertificates
 	private static boolean revokes(final PGPSignature signature, final PGPPublicKey primaryKey)
 		throws PGPException
 	{
-		if (signature.getSignatureType() != PGPSignature.KEY_REVOCATION
-			|| signature.getKeyID() != primaryKey.getKeyID())
-		{
-			return false;
-		}
-		signature.init(new BcPGPContentVerifierBuilderProvider(), primaryKey);
-		return signature.verifyCertification(primaryKey);
+		return signature.getSignatureType() == PGPSignature.KEY_REVOCATION
+			&& KeyRevocations.isMadeBy(primaryKey, signature, primaryKey);
 	}
 
 	private static List<PGPSignature> signaturesIn(final Path file) throws IOException

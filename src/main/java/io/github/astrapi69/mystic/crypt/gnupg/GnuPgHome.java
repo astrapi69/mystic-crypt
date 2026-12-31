@@ -48,9 +48,10 @@ import org.bouncycastle.util.encoders.Hex;
 
 /**
  * Reads a GnuPG home with Bouncy Castle's OpenPGP readers, for display: the certificates of its
- * keybox, for every key where its secret part is, and whether gpg keeps a revocation certificate
- * for each primary key. For a signer it finds one key: the certificate that holds it, and the file
- * that holds its secret part as gpg keeps it, which the signer opens itself.
+ * keybox, for every key where its secret part is and whether it was revoked, and whether gpg keeps
+ * a revocation certificate for each primary key. For a signer it finds one key: the certificate
+ * that holds it, and the file that holds its secret part as gpg keeps it, which the signer opens
+ * itself.
  * <p>
  * Nothing is written and nothing is decrypted: the keybox holds public keys only, the key files are
  * matched by the public part they carry in the clear, and gpg is never run. That is the line the
@@ -288,7 +289,7 @@ public final class GnuPgHome
 		List<KeyState> keys = new ArrayList<>();
 		for (OpenPGPComponentKey key : certificate.getKeys())
 		{
-			keys.add(stateOf(key, secretKeyFiles));
+			keys.add(stateOf(key, ring.getPublicKey(), secretKeyFiles));
 		}
 		String fingerprint = fingerprintOf(ring.getPublicKey());
 		RevocationCertificate revocationCertificate = RevocationCertificates
@@ -297,7 +298,7 @@ public final class GnuPgHome
 			revocationCertificate);
 	}
 
-	private static KeyState stateOf(final OpenPGPComponentKey key,
+	private static KeyState stateOf(final OpenPGPComponentKey key, final PGPPublicKey primaryKey,
 		final SecretKeyFiles secretKeyFiles)
 	{
 		PGPPublicKey publicKey = key.getPGPPublicKey();
@@ -305,7 +306,8 @@ public final class GnuPgHome
 		return new KeyState(fingerprintOf(publicKey), key.isPrimaryKey(),
 			KeyNames.algorithmOf(publicKey), KeyNames.usageOf(key.getKeyFlags()),
 			publicKey.getCreationTime().toInstant(), expires == null ? null : expires.toInstant(),
-			secretKeyFiles.of(publicKey.getPublicKeyPacket().getKey()));
+			secretKeyFiles.of(publicKey.getPublicKeyPacket().getKey()),
+			KeyRevocations.revokedSince(publicKey, primaryKey).orElse(null));
 	}
 
 	private static String firstUserIdOf(final OpenPGPCertificate certificate)

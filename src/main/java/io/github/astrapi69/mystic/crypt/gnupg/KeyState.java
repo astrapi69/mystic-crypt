@@ -45,7 +45,34 @@ import java.time.Instant;
  *            when it expires, null when it does not
  * @param secret
  *            whether the home holds its secret part
+ * @param revoked
+ *            since when it does not count any more, by a revocation of its own or, for a subkey, by
+ *            that of its primary key; null when it was not revoked. Since 14.2
  */
 public record KeyState(String fingerprint, boolean primary, String algorithm, String usage,
-	Instant created, Instant expires, SecretPart secret) {
+	Instant created, Instant expires, SecretPart secret, Instant revoked) {
+
+	/**
+	 * A key that was not revoked
+	 *
+	 * @param fingerprint
+	 *            the fingerprint, upper case hex without spaces
+	 * @param primary
+	 *            whether this is the primary key
+	 * @param algorithm
+	 *            the algorithm in the words gpg uses
+	 * @param usage
+	 *            what the key is for, in gpg's letters and order
+	 * @param created
+	 *            when it was created
+	 * @param expires
+	 *            when it expires, null when it does not
+	 * @param secret
+	 *            whether the home holds its secret part
+	 */
+	public KeyState(final String fingerprint, final boolean primary, final String algorithm,
+		final String usage, final Instant created, final Instant expires, final SecretPart secret)
+	{
+		this(fingerprint, primary, algorithm, usage, created, expires, secret, null);
+	}
 }

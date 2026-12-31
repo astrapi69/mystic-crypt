@@ -208,6 +208,29 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 		}
 	}
 
+	/** Adds a user ID to the key with the given fingerprint */
+	void addUserId(final String fingerprint, final String userId) throws IOException
+	{
+		gpg(passphrase, "--quick-add-uid", fingerprint, userId);
+	}
+
+	/** Revokes one user ID of the key with the given fingerprint, which keeps at least one more */
+	void revokeUserId(final String fingerprint, final String userId) throws IOException
+	{
+		gpg(passphrase, "--quick-revoke-uid", fingerprint, userId);
+	}
+
+	/**
+	 * Revokes the primary key with the given fingerprint with the revocation certificate gpg wrote
+	 * for it, whose first armor line gpg comments out with a colon until somebody means it
+	 */
+	void revokeWithItsCertificate(final String fingerprint) throws IOException
+	{
+		Path certificate = directory.resolve(GnuPgHome.REVOCATIONS).resolve(fingerprint + ".rev");
+		importKeys(Files.readString(certificate, StandardCharsets.UTF_8)
+			.replace("\n:-----BEGIN", "\n-----BEGIN").getBytes(StandardCharsets.UTF_8));
+	}
+
 	/**
 	 * Takes the primary key offline the way the release key is: its secret part leaves this home,
 	 * the subkeys stay. The file gpg keeps it in is deleted, which is what is left once it was
@@ -297,7 +320,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	}
 
 	/** Imports keys gpg exported, here without any secret part */
-	void importKeys(final byte[] exported) throws IOException
+	public void importKeys(final byte[] exported) throws IOException
 	{
 		run(exported, "--import");
 	}
@@ -359,7 +382,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	 *            its fingerprint
 	 * @return whether gpg takes it for revoked
 	 */
-	boolean isRevoked(final String fingerprint) throws IOException
+	public boolean isRevoked(final String fingerprint) throws IOException
 	{
 		String validity = null;
 		for (String[] fields : colons("--with-subkey-fingerprint", "--list-keys"))
