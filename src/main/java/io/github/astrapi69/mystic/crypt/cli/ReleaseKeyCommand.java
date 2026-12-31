@@ -30,17 +30,21 @@ import picocli.CommandLine.Command;
 /**
  * The {@code release-key} command group for an OpenPGP release key, with Bouncy Castle and never
  * through gpg: {@code status} reads the state of a key, {@code add-subkey} makes a signing subkey,
- * {@code revoke-subkey} revokes one and {@code copy-secret} copies single secret keys, each into a
- * file of its own. No subcommand writes into a GnuPG home.
+ * {@code revoke-subkey} revokes one, {@code copy-secret} copies single secret keys,
+ * {@code revocation-certificate} makes the revocation certificate of the primary key,
+ * {@code export-public} writes the public key, each into a file of its own, and
+ * {@code check-public} compares that key with the copy others get. No subcommand writes into a
+ * GnuPG home.
  */
 @Command(name = "release-key", mixinStandardHelpOptions = true, //
 	description = "Read the state of an OpenPGP release key, make a signing subkey for it, revoke "
-		+ "one, copy single secret keys, write the public key into a file and compare it with "
-		+ "the copy others get, with Bouncy Castle: nothing is written to a GnuPG home and gpg "
-		+ "is never run.", //
+		+ "one, copy single secret keys, make its revocation certificate, write the public key "
+		+ "into a file and compare it with the copy others get, with Bouncy Castle: nothing is "
+		+ "written to a GnuPG home and gpg is never run.", //
 	subcommands = { ReleaseKeyStatusCommand.class, ReleaseKeyAddSubkeyCommand.class,
 			ReleaseKeyRevokeSubkeyCommand.class, ReleaseKeyCopySecretCommand.class,
-			ReleaseKeyExportPublicCommand.class, ReleaseKeyCheckPublicCommand.class })
+			ReleaseKeyRevocationCertificateCommand.class, ReleaseKeyExportPublicCommand.class,
+			ReleaseKeyCheckPublicCommand.class })
 public class ReleaseKeyCommand implements Runnable
 {
 

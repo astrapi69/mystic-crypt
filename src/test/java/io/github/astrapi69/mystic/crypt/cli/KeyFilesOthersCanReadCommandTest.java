@@ -137,6 +137,8 @@ class KeyFilesOthersCanReadCommandTest extends AbstractCliTest
 			command("release-key add-subkey", KeyFilesOthersCanReadCommandTest::addSubkey),
 			command("release-key revoke-subkey", KeyFilesOthersCanReadCommandTest::revokeSubkey),
 			command("release-key copy-secret", KeyFilesOthersCanReadCommandTest::copySecret),
+			command("release-key revocation-certificate",
+				KeyFilesOthersCanReadCommandTest::revocationCertificate),
 			command("keyx receive", KeyFilesOthersCanReadCommandTest::receive),
 			command("convert a private key", test -> {
 				Path key = test.pem(rsa.getPrivate());
@@ -324,6 +326,16 @@ class KeyFilesOthersCanReadCommandTest extends AbstractCliTest
 			key.toString(), "--certificate",
 			file("public.asc", openPgp.toCertificate().toAsciiArmoredString()).toString(),
 			"--subkey", signingSubkey, "--out", path("revoked.asc"), "--passphrase-stdin");
+	}
+
+	private Opened revocationCertificate() throws IOException
+	{
+		Path key = file("primary.asc", openPgp.toAsciiArmoredString());
+		Files.deleteIfExists(directory.resolve("revoke.asc"));
+		return Opened.by(key, PASSPHRASE + "\n", "release-key", "revocation-certificate",
+			"--secret-key", key.toString(), "--key",
+			HexFormat.of().withUpperCase().formatHex(openPgp.getFingerprint()), "--out",
+			path("revoke.asc"), "--passphrase-stdin");
 	}
 
 	private Opened copySecret() throws IOException

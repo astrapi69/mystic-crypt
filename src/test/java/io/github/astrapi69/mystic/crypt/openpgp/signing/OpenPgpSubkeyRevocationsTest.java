@@ -381,7 +381,7 @@ class OpenPgpSubkeyRevocationsTest
 		OpenPGPKey of(OpenPGPKey key) throws Exception;
 	}
 
-	private static OpenPGPKey unprotected() throws PGPException
+	static OpenPGPKey unprotected() throws PGPException
 	{
 		return ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(OWNER, MADE);
 	}
@@ -423,7 +423,7 @@ class OpenPgpSubkeyRevocationsTest
 				InvalidKeyException.class, "does not belong to its certificate"));
 	}
 
-	private static OpenPGPKey withAStubOfThePrimaryKey(final OpenPGPKey key)
+	static OpenPGPKey withAStubOfThePrimaryKey(final OpenPGPKey key)
 	{
 		PGPSecretKey primary = key.getPGPSecretKeyRing().getSecretKey();
 		return new OpenPGPKey(PGPSecretKeyRing.insertSecretKey(key.getPGPSecretKeyRing(),
@@ -431,7 +431,7 @@ class OpenPgpSubkeyRevocationsTest
 	}
 
 	/** The key with the secret part of its primary key taken from another key, both unprotected */
-	private static OpenPGPKey withTheSecretPartOf(final OpenPGPKey key, final OpenPGPKey another)
+	static OpenPGPKey withTheSecretPartOf(final OpenPGPKey key, final OpenPGPKey another)
 		throws PGPException
 	{
 		PGPSecretKey primary = key.getPGPSecretKeyRing().getSecretKey();
@@ -464,23 +464,29 @@ class OpenPgpSubkeyRevocationsTest
 		assertFalse(Files.exists(revokedFile()), "a refusal leaves no file behind");
 	}
 
-	/** No key is known that Bouncy Castle itself refuses there, so a test implementation does */
-	@Test
-	void revokeSuperseded_passesOnTheImplementationsRefusalToSign_andWritesNothing()
-		throws Exception
+	/** An implementation of OpenPGP that refuses every signature with the given exception */
+	static OpenPGPImplementation signingNothing(final PGPException refusal)
 	{
-		PGPException noSigner = new PGPException("this implementation signs nothing");
-		OpenPGPImplementation signsNothing = new BcOpenPGPImplementation()
+		return new BcOpenPGPImplementation()
 		{
 			@Override
 			public PGPContentSignerBuilder pgpContentSignerBuilder(final int publicKeyAlgorithm,
 				final int hashAlgorithm)
 			{
 				return (signatureType, privateKey) -> {
-					throw noSigner;
+					throw refusal;
 				};
 			}
 		};
+	}
+
+	/** No key is known that Bouncy Castle itself refuses there, so a test implementation does */
+	@Test
+	void revokeSuperseded_passesOnTheImplementationsRefusalToSign_andWritesNothing()
+		throws Exception
+	{
+		PGPException noSigner = new PGPException("this implementation signs nothing");
+		OpenPGPImplementation signsNothing = signingNothing(noSigner);
 		Path primary = secretKeyFile(protectedKey);
 		Path certificate = certificateFile(protectedKey);
 
