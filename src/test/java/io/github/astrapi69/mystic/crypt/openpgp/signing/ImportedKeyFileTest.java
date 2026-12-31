@@ -31,6 +31,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.UnrecoverableKeyException;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,12 +47,15 @@ import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPKeyPair;
 import org.bouncycastle.openpgp.PGPSecretKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 import org.bouncycastle.openpgp.operator.bc.BcPBESecretKeyDecryptorBuilder;
 import org.bouncycastle.openpgp.operator.bc.BcPBESecretKeyEncryptorBuilder;
 import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
 import org.bouncycastle.util.BigIntegers;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -70,6 +76,8 @@ class ImportedKeyFileTest
 
 	private static final char[] PASSPHRASE = ("throwaway-" + UUID.randomUUID()).toCharArray();
 
+	private static OpenPGPKey ed25519Key;
+
 	private static PGPKeyPair ed25519;
 
 	private static PGPKeyPair rsa;
@@ -77,8 +85,9 @@ class ImportedKeyFileTest
 	@BeforeAll
 	static void makeTheKeys() throws PGPException
 	{
-		ed25519 = primaryKeyOf(
-			ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(SIGNER, Instant.now().minusSeconds(60)));
+		ed25519Key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(SIGNER,
+			Instant.now().minusSeconds(60));
+		ed25519 = primaryKeyOf(ed25519Key);
 		rsa = primaryKeyOf(
 			ThrowawayOpenPgpKeys.rsaWithoutSubkey(SIGNER, Instant.now().minusSeconds(60)));
 	}
@@ -201,6 +210,41 @@ class ImportedKeyFileTest
 		IOException refused = assertThrows(IOException.class, () -> read(keyFile));
 
 		assertEquals("the secret part of the imported key is not encrypted", refused.getMessage());
+	}
+
+	@Test
+	void aProtectionNotReadHere_isNotReportedAsAWrongPassphrase(@TempDir final Path directory)
+		throws Exception
+	{
+		SecretKeyPacket imported = protectedPacket(SymmetricKeyAlgorithmTags.AES_128,
+			HashAlgorithmTags.SHA1);
+		Path read = write(directory.resolve("read.key"),
+			keyFile("sha1", "AES", "3", "SHA1", imported));
+		Path notRead = write(directory.resolve("not-read.key"),
+			keyFile("md5", "AES", "3", "SHA1", imported));
+
+		IOException refused = assertThrows(IOException.class, () -> opened(notRead, PASSPHRASE));
+		UnrecoverableKeyException wrongPassphrase = assertThrows(UnrecoverableKeyException.class,
+			() -> opened(read, ("another-" + UUID.randomUUID()).toCharArray()));
+
+		assertEquals("unknown checksum of an imported key: md5", refused.getMessage());
+		assertEquals("the passphrase does not open the secret key of the signer",
+			wrongPassphrase.getMessage());
+		assertArrayEquals(secretPartOf(ed25519), opened(read, PASSPHRASE).unlock().getKeyPair()
+			.getPrivateKey().getPrivateKeyDataPacket().getEncoded());
+	}
+
+	private static OpenPGPSecretKey opened(final Path keyFile, final char[] passphrase)
+		throws Exception
+	{
+		return GnuPgKeyFile.opened(ed25519Key.toCertificate().getPGPPublicKeyRing(),
+			ed25519.getPublicKey(), keyFile, passphrase, "the signer",
+			new BcOpenPGPImplementation());
+	}
+
+	private static Path write(final Path file, final String keyFile) throws IOException
+	{
+		return Files.writeString(file, keyFile, StandardCharsets.ISO_8859_1);
 	}
 
 	private static PGPKeyPair primaryKeyOf(final OpenPGPKey key) throws PGPException

@@ -98,7 +98,8 @@ final class GnuPgKeyFile
 	 *            the OpenPGP implementation that signs
 	 * @return the secret key, open
 	 * @throws IOException
-	 *             if the file cannot be read, or holds no key as gpg writes one
+	 *             if the file cannot be read, holds no key as gpg writes one, or one that was
+	 *             imported under a protection not read here; the message names it
 	 * @throws UnrecoverableKeyException
 	 *             if the passphrase does not open it
 	 */
@@ -134,12 +135,16 @@ final class GnuPgKeyFile
 	 * before it writes it.
 	 */
 	private static PGPSecretKey decrypted(final byte[] canonicalKey, final PGPPublicKey publicKey,
-		final char[] passphrase, final String fingerprint) throws UnrecoverableKeyException
+		final char[] passphrase, final String fingerprint)
+		throws IOException, UnrecoverableKeyException
 	{
+		Optional<PGPSecretKey> imported = ImportedKeyFile.secretKeyOf(canonicalKey, publicKey);
 		try
 		{
-			byte[] secretPart = privateKeyOf(canonicalKey, publicKey, passphrase)
-				.getPrivateKeyDataPacket().getEncoded();
+			PGPPrivateKey privateKey = imported.isPresent()
+				? openedAsImported(imported.get(), passphrase)
+				: openedAsGpgProtectsIt(canonicalKey, passphrase);
+			byte[] secretPart = privateKey.getPrivateKeyDataPacket().getEncoded();
 			return new PGPSecretKey(new SecretKeyPacket(publicKey.getPublicKeyPacket(),
 				SymmetricKeyAlgorithmTags.NULL, null, null, secretPart), publicKey);
 		}
@@ -152,19 +157,20 @@ final class GnuPgKeyFile
 		}
 	}
 
-	/**
-	 * Opens the key in the form gpg keeps it in: as it was imported, or protected gpg's own way
-	 */
-	private static PGPPrivateKey privateKeyOf(final byte[] canonicalKey,
-		final PGPPublicKey publicKey, final char[] passphrase) throws PGPException, IOException
+	/** Opens a key gpg keeps as it was imported, as every secret key packet is opened */
+	private static PGPPrivateKey openedAsImported(final PGPSecretKey imported,
+		final char[] passphrase) throws PGPException
+	{
+		return imported.extractPrivateKey(
+			new BcPBESecretKeyDecryptorBuilder(new BcPGPDigestCalculatorProvider())
+				.build(passphrase));
+	}
+
+	/** Opens a key under a protection of gpg's own */
+	private static PGPPrivateKey openedAsGpgProtectsIt(final byte[] canonicalKey,
+		final char[] passphrase) throws PGPException, IOException
 	{
 		BcPGPDigestCalculatorProvider digests = new BcPGPDigestCalculatorProvider();
-		Optional<PGPSecretKey> imported = ImportedKeyFile.secretKeyOf(canonicalKey, publicKey);
-		if (imported.isPresent())
-		{
-			return imported.get()
-				.extractPrivateKey(new BcPBESecretKeyDecryptorBuilder(digests).build(passphrase));
-		}
 		return new SExprParser(digests)
 			.parseSecretKey(new ByteArrayInputStream(canonicalKey),
 				new JcePBEProtectionRemoverFactory(passphrase, digests).setProvider(
