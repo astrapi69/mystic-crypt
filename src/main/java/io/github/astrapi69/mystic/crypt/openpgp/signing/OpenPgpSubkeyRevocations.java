@@ -36,12 +36,8 @@ import java.util.Date;
 
 import org.bouncycastle.bcpg.sig.RevocationReasonTags;
 import org.bouncycastle.openpgp.PGPException;
-import org.bouncycastle.openpgp.PGPPrivateKey;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
-import org.bouncycastle.openpgp.PGPSignature;
-import org.bouncycastle.openpgp.PGPSignatureGenerator;
-import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
@@ -49,7 +45,6 @@ import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 
 import io.github.astrapi69.mystic.crypt.io.OwnersFile;
-import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * Revokes a subkey another one has taken the place of, as the command {@code revkey} of
@@ -176,22 +171,11 @@ public final class OpenPgpSubkeyRevocations
 		final Date now, final char[] passphrase, final OpenPGPImplementation implementation)
 		throws InvalidKeyException
 	{
-		try (SecretCopies copies = SecretCopies.open())
+		try
 		{
-			PGPPrivateKey opened = primaryKey.unlock(locked -> copies.hold(passphrase.clone()))
-				.getKeyPair().getPrivateKey();
-			PGPSignatureGenerator revocation = new PGPSignatureGenerator(
-				implementation.pgpContentSignerBuilder(primary.getAlgorithm(),
-					implementation.policy().getDefaultCertificationSignatureHashAlgorithm()),
-				primary);
-			revocation.init(PGPSignature.SUBKEY_REVOCATION, opened);
-			PGPSignatureSubpacketGenerator signedToo = new PGPSignatureSubpacketGenerator();
-			signedToo.setIssuerFingerprint(false, primary);
-			signedToo.setSignatureCreationTime(false, now);
-			signedToo.setRevocationReason(false, RevocationReasonTags.KEY_SUPERSEDED, "");
-			revocation.setHashedSubpackets(signedToo.generate());
 			return PGPPublicKey.addCertification(subkey,
-				revocation.generateCertification(primary, subkey));
+				RevocationSignatures.signed(primaryKey, primary, subkey,
+					RevocationReasonTags.KEY_SUPERSEDED, now, passphrase, implementation));
 		}
 		catch (PGPException refused)
 		{
