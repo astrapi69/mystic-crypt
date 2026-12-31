@@ -120,6 +120,38 @@ class SignaturesFromGnuPgHomeTest
 	}
 
 	/**
+	 * A key gpg imported in batch mode lies in the home as it came, under the protection
+	 * {@code openpgp-native}: gpg protects it its own way only when it first opens the key itself.
+	 * Until then the passphrase is refused, though it is the right one
+	 */
+	@ParameterizedTest(name = "a subkey of algorithm {0}")
+	@ValueSource(strings = { "ed25519", "rsa3072" })
+	void aSubkeyGpgOnlyImported_isRefused_thoughThePassphraseIsRight(final String algorithm)
+		throws Exception
+	{
+		try (ThrowawayGnuPgHome origin = ThrowawayGnuPgHome.create(directory.resolve("origin"));
+			ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = origin.generate(SIGNER, algorithm, "cert", "0");
+			origin.addSubkey(primary, algorithm, "sign", "1y");
+			String subkey = subkeyOf(origin);
+			home.importKeys(origin.exportArmoredSecretKeys(primary));
+			assertTrue(isKeptAsItCame(home, subkey), "gpg did not protect the key its own way");
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			UnrecoverableKeyException refused = assertThrows(UnrecoverableKeyException.class,
+				() -> OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(),
+					subkey, origin.passphrase()));
+
+			assertEquals("the passphrase does not open the secret key of " + subkey,
+				refused.getMessage());
+			assertEquals("unsupported protection type openpgp-native",
+				refused.getCause().getMessage());
+		}
+	}
+
+	/**
 	 * gpg writes a value of a key file as a quoted string whenever its bytes are printable, which
 	 * for a random salt or nonce happens now and then; here every value is written that way, and
 	 * gpg signs with the file first, so it is a file gpg reads
@@ -487,6 +519,18 @@ class SignaturesFromGnuPgHomeTest
 			start = end;
 		}
 		return lines.append('\n').toString();
+	}
+
+	/**
+	 * Whether the home keeps the secret part of the key under the protection it was imported with
+	 */
+	private static boolean isKeptAsItCame(final ThrowawayGnuPgHome home, final String fingerprint)
+		throws Exception
+	{
+		byte[] keyFile = Files
+			.readAllBytes(GnuPgHome.secretKeyFileOf(home.directory(), fingerprint).orElseThrow());
+		return new String(KeyFileExpression.canonicalOf(keyFile), StandardCharsets.ISO_8859_1)
+			.contains("(9:protected14:openpgp-native(");
 	}
 
 	private static String subkeyOf(final ThrowawayGnuPgHome home) throws Exception
