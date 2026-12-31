@@ -33,16 +33,12 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.function.Predicate;
-import java.util.stream.StreamSupport;
 
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPObjectFactory;
@@ -54,13 +50,13 @@ import org.bouncycastle.openpgp.PGPSignatureList;
 import org.bouncycastle.openpgp.PGPUtil;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
-import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPSignatureChain;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPUserId;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKeyReader;
 import org.bouncycastle.openpgp.api.OpenPGPSignature.OpenPGPDocumentSignature;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures;
 import io.github.astrapi69.throwable.RuntimeExceptionDecorator;
 
 /**
@@ -291,33 +287,17 @@ public final class OpenPgpSignatures
 			String name = key.isPrimaryKey()
 				? "the signer's primary key"
 				: "the subkey that signed";
-			if (key.getRevocation(at) != null)
+			if (KeySelfSignatures.isRevoked(key, at))
 			{
 				return name + " is revoked";
 			}
-			return expirationBefore(key, at)
-				.map(expiration -> name + " had expired on " + expiration.toInstant()
+			return KeySelfSignatures.expirationBefore(key, at)
+				.map(expiration -> name + " had expired on " + expiration
 					+ ", before the signature was made")
 				.orElse(name + " was not validly bound when the signature was made");
 		}
 		// both keys are bound, so what the implementation missed is the use the key is marked for
 		return "the key that signed is not marked for signing";
-	}
-
-	/**
-	 * The latest expiration at or before the given time that a self-signature in effect then gives
-	 * the key. It only words an answer the implementation has given: a key that is not bound at
-	 * that time, is not revoked and has such an expiration has expired
-	 */
-	private static Optional<Date> expirationBefore(final OpenPGPComponentKey key, final Date at)
-	{
-		OpenPGPComponentKey primaryKey = key.getCertificate().getPrimaryKey();
-		Iterable<OpenPGPSignatureChain> selfSignatures = key.getSignatureChains()
-			.fromOrigin(primaryKey).getChainsAt(at).getCertifications();
-		return StreamSupport.stream(selfSignatures.spliterator(), false)
-			.map(selfSignature -> selfSignature.getSignature().getKeyExpirationTime())
-			.filter(Objects::nonNull).filter(Predicate.not(at::before))
-			.max(Comparator.naturalOrder());
 	}
 
 	private static List<PGPSignature> readSignatures(final Path signature,

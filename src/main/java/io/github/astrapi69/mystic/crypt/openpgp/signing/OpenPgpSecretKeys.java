@@ -35,8 +35,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
@@ -50,6 +48,8 @@ import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPPrivateKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
 import org.bouncycastle.openpgp.api.OpenPGPKeyReader;
 import org.bouncycastle.openpgp.api.OpenPGPPolicy;
+
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures;
 
 /**
  * Finds a key in a file by its full fingerprint and says why a key cannot be used, for the classes
@@ -333,13 +333,12 @@ final class OpenPgpSecretKeys
 			return name + " is too weak for the OpenPGP policy to accept: "
 				+ key.getPGPPublicKey().getBitStrength() + " bits";
 		}
-		if (key.getRevocation(now) != null)
+		if (KeySelfSignatures.isRevoked(key, now))
 		{
 			return name + " is revoked";
 		}
-		return Optional.ofNullable(key.getKeyExpirationDateAt(now))
-			.filter(Predicate.not(now::before))
-			.map(expiration -> name + " has expired on " + expiration.toInstant())
+		return KeySelfSignatures.expirationBefore(key, now)
+			.map(expiration -> name + " has expired on " + expiration)
 			.orElse(name + " is not validly bound now");
 	}
 
