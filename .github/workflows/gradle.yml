@@ -61,6 +61,7 @@ jobs:
           path: |
             build/test-results
             build/reports/tests
+            build/reports/jacoco
           retention-days: 14
       # The mutation tests run in full after every merge, on develop and master, and decide the floor
       # there; a pull request does not run them (the maintainer's decision of 2026-12-10: a pull request
