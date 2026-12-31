@@ -43,6 +43,7 @@ import org.bouncycastle.bcpg.PublicKeyAlgorithmTags;
 import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.bcpg.SignaturePacket;
 import org.bouncycastle.bcpg.SignatureSubpacket;
+import org.bouncycastle.bcpg.sig.RevocationReasonTags;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPSecretKey;
@@ -94,6 +95,42 @@ public final class ThrowawayOpenPgpKeys
 			.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair())
 			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
 			.addUserId(userId).build();
+	}
+
+	/**
+	 * A key as {@link #ed25519WithSigningSubkey(String, Instant)} makes it, with a second user ID
+	 * and a revocation of the first one: an address its owner has given up. Neither key of it is
+	 * revoked by that
+	 *
+	 * @param userId
+	 *            the user ID that stays
+	 * @param created
+	 *            when the key says it was made
+	 * @param givenUpAt
+	 *            when the revocation of the first user ID says it was made
+	 * @return the key with its secret parts
+	 */
+	public static OpenPGPKey ed25519WithARevokedFirstUserId(final String userId,
+		final Instant created, final Instant givenUpAt) throws PGPException
+	{
+		OpenPGPKey twoUserIds = API.generateKey(PublicKeyPacket.VERSION_4, Date.from(created))
+			.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair())
+			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
+			.addUserId("Given Up <given-up@example.org>").addUserId(userId).build();
+		return API.editKey(twoUserIds).revokeIdentity(
+			twoUserIds.getPrimaryKey().getUserIDs().getFirst(), new SignatureParameters.Callback()
+			{
+				@Override
+				public SignatureParameters apply(final SignatureParameters parameters)
+				{
+					return parameters.setSignatureCreationTime(Date.from(givenUpAt))
+						.setHashedSubpacketsFunction(subpackets -> {
+							subpackets.setRevocationReason(false,
+								RevocationReasonTags.USER_NO_LONGER_VALID, "");
+							return subpackets;
+						});
+				}
+			}).done();
 	}
 
 	/**

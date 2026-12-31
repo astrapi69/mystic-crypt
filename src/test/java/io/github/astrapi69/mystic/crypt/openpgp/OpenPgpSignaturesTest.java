@@ -306,6 +306,24 @@ class OpenPgpSignaturesTest
 		assertEquals(ThrowawayOpenPgpKeys.fingerprintOf(expired), after.primaryKeyFingerprint());
 	}
 
+	@Test
+	void aKeyThatExpired_isNotCalledExpired_whenItsFirstUserIdWasRevoked() throws Exception
+	{
+		// Bouncy Castle lets the key expire five years after it was made: one year ago
+		OpenPGPKey expired = ThrowawayOpenPgpKeys.ed25519WithARevokedFirstUserId(ALICE,
+			NOW.minus(6 * 365, ChronoUnit.DAYS), NOW.minus(3 * 365, ChronoUnit.DAYS));
+		String keys = ThrowawayOpenPgpKeys.publicKeyOf(expired);
+
+		OpenPgpSignatureCheck before = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(expired, RELEASE, NOW.minus(2 * 365, ChronoUnit.DAYS)), keys);
+		OpenPgpSignatureCheck after = verify(RELEASE,
+			ThrowawayOpenPgpKeys.sign(expired, RELEASE, SIGNED), keys);
+
+		assertTrue(before.valid(), before.reason());
+		assertFalse(after.valid());
+		assertEquals("the signer's primary key is revoked", after.reason());
+	}
+
 	/** How a test revokes the key it was given */
 	@FunctionalInterface
 	interface Revocation
