@@ -201,7 +201,19 @@ public class ReleaseKeyStatusCommand implements Callable<Integer>
 			keyState.primary() ? "primary" : "subkey", keyState.fingerprint(), keyState.algorithm(),
 			"[" + keyState.usage() + "]", dayOf(keyState.created()),
 			expiryOf(keyState.expires(), today), keyState.secret().name().toLowerCase());
-		return keyState.revoked() == null ? line : line + "  revoked " + dayOf(keyState.revoked());
+		return line + revocationOf(keyState);
+	}
+
+	private static String revocationOf(final KeyState keyState)
+	{
+		if (keyState.revoked() == null)
+		{
+			return "";
+		}
+		String revocation = "  revoked " + dayOf(keyState.revoked());
+		return keyState.revokedForEverythingSigned()
+			? revocation + ", nothing it signed counts"
+			: revocation;
 	}
 
 	private static String expiryOf(final Instant expires, final LocalDate today)

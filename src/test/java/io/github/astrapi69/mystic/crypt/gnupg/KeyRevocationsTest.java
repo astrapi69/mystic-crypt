@@ -27,6 +27,7 @@ package io.github.astrapi69.mystic.crypt.gnupg;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -169,6 +170,33 @@ class KeyRevocationsTest
 			KeyRevocations.isRevokedForEverythingSigned(keys.getLast(), keys.getFirst()));
 		assertFalse(KeyRevocations.isRevokedForEverythingSigned(keys.getFirst(), keys.getFirst()),
 			"the primary key has no revocation of its own");
+	}
+
+	@ParameterizedTest(name = "code {0}: {1}")
+	@CsvSource({ "0, true", "1, false", "2, true", "3, false" })
+	@DisplayName("what a subkey signed falls with its primary key, unless that was only replaced or retired")
+	void theReasonOfThePrimaryKey_countsForItsSubkeyToo(final byte code, final boolean nothing)
+		throws Exception
+	{
+		List<PGPPublicKey> keys = publicKeysOf(ThrowawayOpenPgpKeys.revoked(key, code, daysAgo(3)));
+
+		assertEquals(List.of(nothing, nothing),
+			keys.stream()
+				.map(publicKey -> KeyRevocations.nothingSignedCounts(publicKey, keys.getFirst()))
+				.toList());
+	}
+
+	@Test
+	@DisplayName("a primary key counts on when only its subkey is in other hands, and both do without a revocation")
+	void aSubkeyInOtherHands_leavesThePrimaryKeyAsItIs() throws Exception
+	{
+		List<PGPPublicKey> keys = publicKeysOf(ThrowawayOpenPgpKeys.withRevokedSigningSubkey(key,
+			RevocationReasonTags.KEY_COMPROMISED, daysAgo(3)));
+		List<PGPPublicKey> untouched = publicKeysOf(key);
+
+		assertTrue(KeyRevocations.nothingSignedCounts(keys.getLast(), keys.getFirst()));
+		assertFalse(KeyRevocations.nothingSignedCounts(keys.getFirst(), keys.getFirst()));
+		assertFalse(KeyRevocations.nothingSignedCounts(untouched.getLast(), untouched.getFirst()));
 	}
 
 	@Test

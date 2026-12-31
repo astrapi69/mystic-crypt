@@ -100,6 +100,22 @@ final class KeyRevocations
 		return ownRevocationsOf(key, primaryKey).anyMatch(PGPSignature::isHardRevocation);
 	}
 
+	/**
+	 * Whether nothing a key ever signed counts any more, by a revocation of its own or, for a
+	 * subkey, by that of its primary key, without which no subkey counts
+	 *
+	 * @param key
+	 *            the primary key or the subkey
+	 * @param primaryKey
+	 *            the primary key of its certificate
+	 * @return whether one of the revocations says so
+	 */
+	static boolean nothingSignedCounts(final PGPPublicKey key, final PGPPublicKey primaryKey)
+	{
+		return Stream.of(key, primaryKey)
+			.anyMatch(revoked -> isRevokedForEverythingSigned(revoked, primaryKey));
+	}
+
 	/** The revocations of the key itself that verify with its primary key */
 	private static Stream<PGPSignature> ownRevocationsOf(final PGPPublicKey key,
 		final PGPPublicKey primaryKey)

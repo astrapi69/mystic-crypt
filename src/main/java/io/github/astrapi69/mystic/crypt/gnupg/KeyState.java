@@ -48,9 +48,14 @@ import java.time.Instant;
  * @param revoked
  *            since when it does not count any more, by a revocation of its own or, for a subkey, by
  *            that of its primary key; null when it was not revoked. Since 14.2
+ * @param revokedForEverythingSigned
+ *            whether nothing it ever signed counts any more, because it or its primary key was
+ *            revoked as compromised or without a reason, which counts the same (RFC 9580,
+ *            5.2.3.31); false for one that was not revoked, or only replaced or retired. Since 14.2
  */
 public record KeyState(String fingerprint, boolean primary, String algorithm, String usage,
-	Instant created, Instant expires, SecretPart secret, Instant revoked) {
+	Instant created, Instant expires, SecretPart secret, Instant revoked,
+	boolean revokedForEverythingSigned) {
 
 	/**
 	 * A key that was not revoked
@@ -73,6 +78,6 @@ public record KeyState(String fingerprint, boolean primary, String algorithm, St
 	public KeyState(final String fingerprint, final boolean primary, final String algorithm,
 		final String usage, final Instant created, final Instant expires, final SecretPart secret)
 	{
-		this(fingerprint, primary, algorithm, usage, created, expires, secret, null);
+		this(fingerprint, primary, algorithm, usage, created, expires, secret, null, false);
 	}
 }
