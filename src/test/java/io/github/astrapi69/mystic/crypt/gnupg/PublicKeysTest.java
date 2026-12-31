@@ -27,6 +27,7 @@ package io.github.astrapi69.mystic.crypt.gnupg;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,6 +37,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.Iterator;
@@ -298,6 +300,24 @@ class PublicKeysTest
 		assertEquals("the published copy holds no OpenPGP key",
 			assertThrows(IOException.class, () -> compared(encoded(key), new byte[0]))
 				.getMessage());
+	}
+
+	@Test
+	@DisplayName("a signature in place of a key and a key that was cut off are refused with the reason")
+	void whatCannotBeRead_isRefusedWithTheReason() throws Exception
+	{
+		byte[] signature = subkeyOf(ringOf(key)).getSignatures().next().getEncoded();
+		byte[] cutOff = Arrays.copyOf(encoded(key), 40);
+
+		for (byte[] unreadable : List.of(signature, cutOff))
+		{
+			IOException refusal = assertThrows(IOException.class,
+				() -> compared(encoded(key), unreadable));
+
+			assertTrue(refusal.getMessage().startsWith("the published copy cannot be read: "),
+				refusal.getMessage());
+			assertNotNull(refusal.getCause());
+		}
 	}
 
 	@Test
