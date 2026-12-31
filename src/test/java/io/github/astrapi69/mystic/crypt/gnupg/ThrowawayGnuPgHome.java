@@ -297,7 +297,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	}
 
 	/** Imports keys gpg exported, here without any secret part */
-	void importKeys(final byte[] exported) throws IOException
+	public void importKeys(final byte[] exported) throws IOException
 	{
 		run(exported, "--import");
 	}
@@ -359,7 +359,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	 *            its fingerprint
 	 * @return whether gpg takes it for revoked
 	 */
-	boolean isRevoked(final String fingerprint) throws IOException
+	public boolean isRevoked(final String fingerprint) throws IOException
 	{
 		String validity = null;
 		for (String[] fields : colons("--with-subkey-fingerprint", "--list-keys"))
