@@ -138,6 +138,17 @@ class MakeARevocationCertificateCommandTest extends AbstractCliTest
 	}
 
 	@Test
+	@DisplayName("a wrong passphrase answers with one and says which key it does not open")
+	void aWrongPassphrase_answersWithOne_andSaysWhichKeyItDoesNotOpen() throws Exception
+	{
+		int exitCode = make(PASSPHRASE + "-wrong", primary);
+
+		assertEquals(1, exitCode);
+		assertTrue(err.contains("the passphrase does not open the secret key of " + primary), err);
+		assertFalse(Files.exists(certificate()));
+	}
+
+	@Test
 	@DisplayName("a key named by its key ID answers with two and writes nothing")
 	void aKeyNamedByItsKeyId_answersWithTwo_andWritesNothing() throws Exception
 	{

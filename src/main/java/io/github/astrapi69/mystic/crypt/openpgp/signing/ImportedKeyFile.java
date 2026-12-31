@@ -162,17 +162,20 @@ final class ImportedKeyFile
 			protection.getBytes(6), protection.getInt(7));
 	}
 
-	/** The secret values of a key that is not protected, which follow the public ones */
+	/**
+	 * The secret values of a key that is not protected, which follow the public ones, each behind
+	 * its marker
+	 */
 	private static byte[] secretValuesOf(final SExpression values, final PublicKeyPacket publicKey)
 		throws IOException
 	{
 		int secretValues = publicKey.getKey() instanceof RSAPublicBCPGKey ? RSA_SECRET_VALUES : 1;
 		int end = values.getValues().size();
 		ByteArrayOutputStream written = new ByteArrayOutputStream();
-		for (int value = end - 2 * secretValues + 1; value < end; value += 2)
+		for (int left = secretValues; left > 0; left--)
 		{
-			written
-				.writeBytes(new MPInteger(new BigInteger(1, values.getBytes(value))).getEncoded());
+			written.writeBytes(
+				new MPInteger(new BigInteger(1, values.getBytes(end - 2 * left + 1))).getEncoded());
 		}
 		return written.toByteArray();
 	}
