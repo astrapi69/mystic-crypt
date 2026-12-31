@@ -27,15 +27,12 @@ package io.github.astrapi69.mystic.crypt.openpgp.signing;
 import java.util.Date;
 
 import org.bouncycastle.openpgp.PGPException;
-import org.bouncycastle.openpgp.PGPPrivateKey;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.PGPSignatureGenerator;
 import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
-
-import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * The signature with which a primary key revokes itself or one of its subkeys
@@ -72,25 +69,17 @@ final class RevocationSignatures
 		final PGPPublicKey revoked, final byte reason, final Date now, final char[] passphrase,
 		final OpenPGPImplementation implementation) throws PGPException
 	{
-		try (SecretCopies copies = SecretCopies.open())
-		{
-			PGPPrivateKey opened = primaryKey.unlock(locked -> copies.hold(passphrase.clone()))
-				.getKeyPair().getPrivateKey();
-			PGPSignatureGenerator revocation = new PGPSignatureGenerator(
-				implementation.pgpContentSignerBuilder(primary.getAlgorithm(),
-					implementation.policy().getDefaultCertificationSignatureHashAlgorithm()),
-				primary);
-			boolean ofItself = revoked.isMasterKey();
-			revocation.init(ofItself ? PGPSignature.KEY_REVOCATION : PGPSignature.SUBKEY_REVOCATION,
-				opened);
-			PGPSignatureSubpacketGenerator signedToo = new PGPSignatureSubpacketGenerator();
-			signedToo.setIssuerFingerprint(false, primary);
-			signedToo.setSignatureCreationTime(false, now);
-			signedToo.setRevocationReason(false, reason, "");
-			revocation.setHashedSubpackets(signedToo.generate());
-			return ofItself
-				? revocation.generateCertification(primary)
-				: revocation.generateCertification(primary, revoked);
-		}
+		boolean ofItself = revoked.isMasterKey();
+		PGPSignatureGenerator revocation = PrimaryKeySignatures.startedBy(primaryKey, primary,
+			ofItself ? PGPSignature.KEY_REVOCATION : PGPSignature.SUBKEY_REVOCATION, passphrase,
+			implementation);
+		PGPSignatureSubpacketGenerator signedToo = new PGPSignatureSubpacketGenerator();
+		signedToo.setIssuerFingerprint(false, primary);
+		signedToo.setSignatureCreationTime(false, now);
+		signedToo.setRevocationReason(false, reason, "");
+		revocation.setHashedSubpackets(signedToo.generate());
+		return ofItself
+			? revocation.generateCertification(primary)
+			: revocation.generateCertification(primary, revoked);
 	}
 }
