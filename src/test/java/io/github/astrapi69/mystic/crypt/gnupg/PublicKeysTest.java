@@ -176,7 +176,12 @@ class PublicKeysTest
 		assertEquals(List.of(new KeyDifference(fingerprintOf(subkey), false,
 			KeyDifferenceKind.NOT_PUBLISHED, null, null)),
 			compared(encoded(key), withoutBinding).differences());
+		assertEquals(
+			List.of(new KeyDifference(fingerprintOf(subkey), false,
+				KeyDifferenceKind.NOT_KNOWN_HERE, null, null)),
+			compared(withoutBinding, encoded(key)).differences());
 		assertEquals(List.of(), compared(encoded(key), withAnothersSubkey).differences());
+		assertEquals(List.of(), compared(withAnothersSubkey, encoded(key)).differences());
 	}
 
 	@Test

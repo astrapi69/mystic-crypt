@@ -162,24 +162,35 @@ public final class PublicKeys
 	private static List<KeyDifference> differencesBetween(final OpenPGPCertificate here,
 		final OpenPGPCertificate there, final Date now)
 	{
+		List<OpenPGPComponentKey> keys = keysOf(here, now);
+		List<OpenPGPComponentKey> copies = keysOf(there, now);
 		List<KeyDifference> differences = new ArrayList<>();
-		for (OpenPGPComponentKey key : here.getKeys())
-		{
-			sameKeyIn(there, key).map(copy -> difference(key, copy, now))
-				.orElseGet(() -> Optional.of(different(key, KeyDifferenceKind.NOT_PUBLISHED)))
-				.ifPresent(differences::add);
-		}
-		there.getKeys().stream().filter(key -> isBound(key, now))
-			.filter(key -> sameKeyIn(here, key).isEmpty())
-			.map(key -> different(key, KeyDifferenceKind.NOT_KNOWN_HERE)).forEach(differences::add);
+		keys.stream()
+			.map(key -> sameKeyIn(copies, key).map(copy -> difference(key, copy, now))
+				.orElseGet(() -> Optional.of(different(key, KeyDifferenceKind.NOT_PUBLISHED))))
+			.flatMap(Optional::stream).forEach(differences::add);
+		copies.stream().filter(copy -> sameKeyIn(keys, copy).isEmpty())
+			.map(copy -> different(copy, KeyDifferenceKind.NOT_KNOWN_HERE))
+			.forEach(differences::add);
 		return differences;
 	}
 
-	private static Optional<OpenPGPComponentKey> sameKeyIn(final OpenPGPCertificate certificate,
-		final OpenPGPComponentKey wanted)
+	/**
+	 * The primary key and every subkey it signed as its own, an expired or a revoked one too.
+	 * Anybody can append another subkey to a public key, and such a one does not count
+	 */
+	private static List<OpenPGPComponentKey> keysOf(final OpenPGPCertificate certificate,
+		final Date now)
 	{
 		return certificate.getKeys().stream()
-			.filter(key -> fingerprintOf(key).equals(fingerprintOf(wanted))).findFirst();
+			.filter(key -> key.isPrimaryKey() || key.getCertification(now) != null).toList();
+	}
+
+	private static Optional<OpenPGPComponentKey> sameKeyIn(final List<OpenPGPComponentKey> keys,
+		final OpenPGPComponentKey wanted)
+	{
+		return keys.stream().filter(key -> fingerprintOf(key).equals(fingerprintOf(wanted)))
+			.findFirst();
 	}
 
 	/** What differs between a key and its copy: the first thing that matters to a reader */
@@ -197,10 +208,6 @@ public final class PublicKeys
 			// a key server that hands out no user ID leaves out the signatures behind them too,
 			// and with them what a primary key says about its own expiry
 			return Optional.empty();
-		}
-		if (isBound(key, now) && !isBound(copy, now))
-		{
-			return Optional.of(different(key, KeyDifferenceKind.NOT_PUBLISHED));
 		}
 		Instant expires = expiryOf(key, now);
 		Instant copyExpires = expiryOf(copy, now);
@@ -225,12 +232,6 @@ public final class PublicKeys
 	private static boolean isWithoutUserId(final OpenPGPComponentKey key)
 	{
 		return key.isPrimaryKey() && key.getCertificate().getAllUserIds().isEmpty();
-	}
-
-	/** Whether the primary key signed that the key belongs to it, an expired one too */
-	private static boolean isBound(final OpenPGPComponentKey key, final Date now)
-	{
-		return key.getCertification(now) != null;
 	}
 
 	private static Instant expiryOf(final OpenPGPComponentKey key, final Date now)
