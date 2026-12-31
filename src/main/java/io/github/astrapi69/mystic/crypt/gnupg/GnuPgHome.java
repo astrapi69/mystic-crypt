@@ -24,6 +24,8 @@
  */
 package io.github.astrapi69.mystic.crypt.gnupg;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -36,6 +38,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+import org.bouncycastle.bcpg.BCPGInputStream;
+import org.bouncycastle.bcpg.BCPGOutputStream;
+import org.bouncycastle.bcpg.ContainedPacket;
+import org.bouncycastle.bcpg.Packet;
+import org.bouncycastle.bcpg.PacketFormat;
+import org.bouncycastle.bcpg.PacketTags;
 import org.bouncycastle.gpg.keybox.KeyBlob;
 import org.bouncycastle.gpg.keybox.PublicKeyRingBlob;
 import org.bouncycastle.gpg.keybox.bc.BcKeyBox;
@@ -128,7 +136,8 @@ public final class GnuPgHome
 
 	/**
 	 * The certificate that holds the key with the given fingerprint, a primary key or a subkey,
-	 * encoded as {@code gpg --export} writes it. Nothing secret is read
+	 * encoded as {@code gpg --export} writes it, without the trust packets and the local signatures
+	 * gpg keeps in its keybox. Nothing secret is read
 	 *
 	 * @param home
 	 *            the GnuPG home, for example {@code ~/.gnupg}
@@ -148,7 +157,30 @@ public final class GnuPgHome
 		{
 			return Optional.empty();
 		}
-		return Optional.of(ring.get().getEncoded());
+		return Optional.of(asExported(ring.get()));
+	}
+
+	/**
+	 * The certificate without what gpg keeps for itself: signatures marked as local, and the trust
+	 * packets of the keybox (RFC 9580, 5.10). Bouncy Castle 1.87 leaves both out when it encodes
+	 * for a transfer, but for the trust packets behind the signatures of the primary key itself
+	 */
+	private static byte[] asExported(final PGPPublicKeyRing ring) throws IOException
+	{
+		ByteArrayOutputStream forTransfer = new ByteArrayOutputStream();
+		ring.encode(forTransfer, true);
+		ByteArrayOutputStream exported = new ByteArrayOutputStream();
+		BCPGInputStream packets = new BCPGInputStream(
+			new ByteArrayInputStream(forTransfer.toByteArray()));
+		BCPGOutputStream out = new BCPGOutputStream(exported, PacketFormat.ROUNDTRIP);
+		for (Packet packet = packets.readPacket(); packet != null; packet = packets.readPacket())
+		{
+			if (packet.getPacketTag() != PacketTags.TRUST)
+			{
+				out.writePacket((ContainedPacket)packet);
+			}
+		}
+		return exported.toByteArray();
 	}
 
 	/**

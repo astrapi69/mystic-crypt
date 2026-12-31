@@ -214,6 +214,12 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 		gpg(passphrase, "--quick-add-uid", fingerprint, userId);
 	}
 
+	/** Has one key of this home sign another one, with a signature gpg never exports */
+	void signLocally(final String signer, final String signed) throws IOException
+	{
+		gpg(passphrase, "--local-user", signer, "--quick-lsign-key", signed);
+	}
+
 	/** Revokes one user ID of the key with the given fingerprint, which keeps at least one more */
 	void revokeUserId(final String fingerprint, final String userId) throws IOException
 	{
