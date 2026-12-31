@@ -40,11 +40,13 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
 import java.security.UnrecoverableKeyException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -54,9 +56,12 @@ import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
 import org.bouncycastle.bcpg.sig.RevocationReasonTags;
 import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
 import org.bouncycastle.openpgp.PGPSecretKey;
 import org.bouncycastle.openpgp.PGPSecretKeyRing;
+import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.api.OpenPGPApi;
+import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
@@ -171,6 +176,30 @@ class OpenPgpSecretKeyCopiesTest
 			PASSPHRASE.clone(), COPY_PASSPHRASE.clone());
 	}
 
+	private OpenPgpSecretKeysCopied copyWith(final Path publicKeyFile, final OpenPGPKey key,
+		final String... fingerprints) throws Exception
+	{
+		return OpenPgpSecretKeyCopies.copy(secretKeyFile(key), publicKeyFile, List.of(fingerprints),
+			copyFile(), PASSPHRASE.clone(), COPY_PASSPHRASE.clone());
+	}
+
+	private Path publicKeyFile(final OpenPGPCertificate key) throws IOException
+	{
+		return Files.writeString(directory.resolve("public.asc"), key.toAsciiArmoredString(),
+			StandardCharsets.US_ASCII);
+	}
+
+	private static int signaturesOn(final OpenPGPSecretKey key)
+	{
+		int signatures = 0;
+		for (Iterator<PGPSignature> each = key.getPGPSecretKey().getPublicKey()
+			.getSignatures(); each.hasNext(); each.next())
+		{
+			signatures++;
+		}
+		return signatures;
+	}
+
 	private OpenPGPKey written() throws IOException
 	{
 		return API.readKeyOrCertificate()
@@ -258,6 +287,103 @@ class OpenPgpSecretKeyCopiesTest
 		OpenPGPKey written = written();
 		assertProtectedWithTheCopysPassphraseAlone(secretKey(written, fingerprint));
 		assertFalse(written.getPrimaryKey().isBoundAt(new Date()), "it is still revoked");
+	}
+
+	/** The secret key file is from before the extension, as the one on an offline medium is */
+	@Test
+	void copy_takesTheLaterExpiryFromThePublicKey_soThatTheSubkeySignsAgain() throws Exception
+	{
+		OpenPGPKey expired = ThrowawayOpenPgpKeys.ed25519WithExpiringSubkeys(OWNER, MADE,
+			PASSPHRASE, Duration.ofDays(10).toSeconds());
+		String subkey = secretKeysOf(expired).getLast();
+		Instant newExpiry = MADE.plus(400, ChronoUnit.DAYS);
+		Path extended = directory.resolve("extended.asc");
+		OpenPgpSubkeyExpiries.extend(secretKeyFile(expired), publicKeyFile(expired.toCertificate()),
+			subkey, newExpiry, extended, PASSPHRASE.clone());
+
+		OpenPgpSecretKeysCopied copied = copyWith(extended, expired, subkey);
+
+		assertEquals(new OpenPgpSecretKeysCopied(ThrowawayOpenPgpKeys.fingerprintOf(expired),
+			List.of(subkey)), copied);
+		OpenPGPSecretKey written = secretKey(written(), subkey);
+		assertProtectedWithTheCopysPassphraseAlone(written);
+		assertEquals(Date.from(newExpiry),
+			written.getPublicKey().getKeyExpirationDateAt(new Date()));
+		Path signed = Files.writeString(directory.resolve("release.zip"), "what is released\n");
+		Path signature = directory.resolve("release.zip.asc");
+		OpenPgpSigner.signDetached(signed, signature, copyFile(), subkey, COPY_PASSPHRASE.clone());
+		OpenPgpSignatureCheck check = OpenPgpSignatures.verifyDetached(signed, signature, extended);
+		assertTrue(check.valid(), check.reason());
+	}
+
+	@Test
+	void copy_takesARevocationFromThePublicKey_intoTheStubOfThePrimaryKeyToo() throws Exception
+	{
+		OpenPGPKey key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(OWNER, MADE);
+		OpenPGPKey revoked = ThrowawayOpenPgpKeys.revoked(key, RevocationReasonTags.KEY_RETIRED,
+			MADE.plus(1, ChronoUnit.DAYS));
+
+		copyWith(publicKeyFile(revoked.toCertificate()), key, signingSubkeyOf(key));
+
+		OpenPGPKey written = written();
+		assertTrue(secretKey(written, ThrowawayOpenPgpKeys.fingerprintOf(key)).getPGPSecretKey()
+			.isPrivateKeyEmpty());
+		assertFalse(written.getPrimaryKey().isBoundAt(new Date()), "the copy says it is revoked");
+	}
+
+	@Test
+	void copy_keepsWhatOnlyTheSecretKeyFileSays_whenThePublicKeyIsOlder() throws Exception
+	{
+		OpenPGPKey key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(OWNER, MADE);
+		String subkey = signingSubkeyOf(key);
+		OpenPGPKey revoked = ThrowawayOpenPgpKeys.withRevokedSigningSubkey(key,
+			RevocationReasonTags.KEY_SUPERSEDED, MADE.plus(1, ChronoUnit.DAYS));
+
+		copyWith(publicKeyFile(key.toCertificate()), revoked, subkey);
+
+		assertFalse(secretKey(written(), subkey).getPublicKey().isBoundAt(new Date()),
+			"the subkey is still revoked");
+	}
+
+	@Test
+	void copy_holdsEachSignatureOnce_whenBothFilesSayTheSame() throws Exception
+	{
+		copyWith(publicKeyFile(releaseKey.toCertificate()), releaseKey, primary, signing);
+
+		OpenPGPKey written = written();
+		assertEquals(signaturesOn(secretKey(releaseKey, primary)),
+			signaturesOn(secretKey(written, primary)));
+		assertEquals(1, signaturesOn(secretKey(written, signing)), "its binding");
+	}
+
+	@Test
+	void copy_refusesThePublicKeyOfAnotherKey_andWritesNothing() throws Exception
+	{
+		Path another = publicKeyFile(
+			ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(OWNER, MADE).toCertificate());
+
+		InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+			() -> copyWith(another, releaseKey, signing));
+
+		assertEquals(another + " holds no key with the fingerprint " + primary,
+			refused.getMessage());
+		assertFalse(Files.exists(copyFile()));
+	}
+
+	@Test
+	void copy_refusesAPublicKeyWithoutTheSubkey_andWritesNothing() throws Exception
+	{
+		Path older = publicKeyFile(new OpenPGPCertificate(
+			PGPPublicKeyRing.removePublicKey(releaseKey.getPGPPublicKeyRing(),
+				secretKey(releaseKey, signing).getPGPSecretKey().getPublicKey()),
+			new BcOpenPGPImplementation()));
+
+		InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+			() -> copyWith(older, releaseKey, primary, signing));
+
+		assertEquals(older + " does not hold " + signing
+			+ ": the public key is older than what is to be copied", refused.getMessage());
+		assertFalse(Files.exists(copyFile()));
 	}
 
 	@Test

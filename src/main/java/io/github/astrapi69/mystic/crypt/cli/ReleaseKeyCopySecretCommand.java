@@ -81,6 +81,12 @@ public class ReleaseKeyCopySecretCommand implements Callable<Integer>
 			+ "it. It is only read.")
 	File secretKey;
 
+	@Option(names = "--certificate", paramLabel = "FILE", //
+		description = "The public key, as gpg --armor --export writes it, when it says more than "
+			+ "the secret key file: the later expiry extend-subkey gave a subkey, for one. The "
+			+ "copy then says it too. It is only read.")
+	File certificate;
+
 	@Option(names = "--key", required = true, paramLabel = "FINGERPRINT", //
 		description = "The full fingerprint of a key to copy, the primary key or a subkey. Given "
 			+ "more than once, the copy holds each of them; they belong to one primary key.")
@@ -111,8 +117,11 @@ public class ReleaseKeyCopySecretCommand implements Callable<Integer>
 			char[] copyPassphrase = samePassphrase
 				? passphrase
 				: copies.hold(COPY_PASSPHRASE.resolveNew(passphraseFromStandardInput));
-			OpenPgpSecretKeysCopied copied = OpenPgpSecretKeyCopies.copy(secretKey.toPath(), keys,
-				out.toPath(), passphrase, copyPassphrase);
+			OpenPgpSecretKeysCopied copied = certificate == null
+				? OpenPgpSecretKeyCopies.copy(secretKey.toPath(), keys, out.toPath(), passphrase,
+					copyPassphrase)
+				: OpenPgpSecretKeyCopies.copy(secretKey.toPath(), certificate.toPath(), keys,
+					out.toPath(), passphrase, copyPassphrase);
 			System.out.println("copied: " + CliSupport.printable(out.toString()) + " holds "
 				+ String.join(", ", copied.copiedFingerprints()) + " of the primary key "
 				+ copied.primaryKeyFingerprint());

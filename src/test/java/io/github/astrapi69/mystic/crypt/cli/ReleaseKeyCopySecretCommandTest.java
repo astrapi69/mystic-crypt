@@ -33,7 +33,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
@@ -59,6 +62,8 @@ import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 class ReleaseKeyCopySecretCommandTest extends AbstractCliTest
 {
 
+	private static final String OWNER = "Release Signer <release@example.org>";
+
 	private static final String COPY_PASSPHRASE = "copy-" + UUID.randomUUID();
 
 	private static OpenPGPKey key;
@@ -78,9 +83,14 @@ class ReleaseKeyCopySecretCommandTest extends AbstractCliTest
 				Date.from(Instant.now().minus(30, ChronoUnit.DAYS)))
 			.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair())
 			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
-			.addUserId("Release Signer <release@example.org>").build(PASSPHRASE.toCharArray());
+			.addUserId(OWNER).build(PASSPHRASE.toCharArray());
 		primary = ThrowawayOpenPgpKeys.fingerprintOf(key);
-		subkey = key.getKeys().stream().filter(component -> !component.isPrimaryKey())
+		subkey = subkeyOf(key);
+	}
+
+	private static String subkeyOf(final OpenPGPKey key)
+	{
+		return key.getKeys().stream().filter(component -> !component.isPrimaryKey())
 			.map(component -> HexFormat.of().withUpperCase()
 				.formatHex(component.getPGPPublicKey().getFingerprint()))
 			.findFirst().orElseThrow();
@@ -93,8 +103,19 @@ class ReleaseKeyCopySecretCommandTest extends AbstractCliTest
 
 	private int copy(final String standardInput, final String... more) throws IOException
 	{
-		String secretKeyFile = Files.writeString(directory.resolve("secret.asc"),
-			key.toAsciiArmoredString(), StandardCharsets.US_ASCII).toString();
+		return copyOf(key, standardInput, more);
+	}
+
+	private String secretKeyFileOf(final OpenPGPKey key) throws IOException
+	{
+		return Files.writeString(directory.resolve("secret.asc"), key.toAsciiArmoredString(),
+			StandardCharsets.US_ASCII).toString();
+	}
+
+	private int copyOf(final OpenPGPKey key, final String standardInput, final String... more)
+		throws IOException
+	{
+		String secretKeyFile = secretKeyFileOf(key);
 		List<String> arguments = new ArrayList<>(List.of("release-key", "copy-secret",
 			"--secret-key", secretKeyFile, "--out", copyFile().toString(), "--passphrase-stdin"));
 		arguments.addAll(List.of(more));
@@ -103,12 +124,18 @@ class ReleaseKeyCopySecretCommandTest extends AbstractCliTest
 
 	private int signWithTheCopy(final String passphrase) throws IOException
 	{
+		return signWithTheCopy(passphrase, subkey);
+	}
+
+	private int signWithTheCopy(final String passphrase, final String fingerprint)
+		throws IOException
+	{
 		Path signature = directory.resolve("release.zip.asc");
 		Files.deleteIfExists(signature);
 		String signed = Files.writeString(directory.resolve("release.zip"), "released\n")
 			.toString();
 		return runWithStdin(passphrase + "\n", "sign-openpgp", "--in", signed, "--secret-key",
-			copyFile().toString(), "--key", subkey, "--passphrase-stdin");
+			copyFile().toString(), "--key", fingerprint, "--passphrase-stdin");
 	}
 
 	@Test
@@ -132,6 +159,32 @@ class ReleaseKeyCopySecretCommandTest extends AbstractCliTest
 
 		assertTrue(out.contains(" holds " + primary + ", " + subkey + " of "), out);
 		assertEquals(0, signWithTheCopy(PASSPHRASE), err);
+	}
+
+	@Test
+	void theCopy_ofASubkeyThatWasExtended_signsAgain_onlyWithTheNewPublicKey() throws Exception
+	{
+		OpenPGPKey expired = ThrowawayOpenPgpKeys.ed25519WithExpiringSubkeys(OWNER,
+			Instant.now().truncatedTo(ChronoUnit.SECONDS).minus(30, ChronoUnit.DAYS),
+			PASSPHRASE.toCharArray(), Duration.ofDays(10).toSeconds());
+		String expiredSubkey = subkeyOf(expired);
+		String publicKey = Files.writeString(directory.resolve("public.asc"),
+			ThrowawayOpenPgpKeys.publicKeyOf(expired), StandardCharsets.US_ASCII).toString();
+		String extended = directory.resolve("extended.asc").toString();
+		String passphrases = PASSPHRASE + "\n" + COPY_PASSPHRASE + "\n";
+		assertEquals(0,
+			runWithStdin(PASSPHRASE + "\n", "release-key", "extend-subkey", "--secret-key",
+				secretKeyFileOf(expired), "--certificate", publicKey, "--subkey", expiredSubkey,
+				"--expires", LocalDate.now(ZoneOffset.UTC).plusYears(1).toString(), "--out",
+				extended, "--passphrase-stdin"),
+			err);
+
+		assertEquals(0, copyOf(expired, passphrases, "--key", expiredSubkey), err);
+		assertEquals(1, signWithTheCopy(COPY_PASSPHRASE, expiredSubkey));
+		Files.delete(copyFile());
+		assertEquals(0,
+			copyOf(expired, passphrases, "--key", expiredSubkey, "--certificate", extended), err);
+		assertEquals(0, signWithTheCopy(COPY_PASSPHRASE, expiredSubkey), err);
 	}
 
 	@Test
