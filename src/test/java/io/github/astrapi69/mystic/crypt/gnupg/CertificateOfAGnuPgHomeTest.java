@@ -24,18 +24,10 @@
  */
 package io.github.astrapi69.mystic.crypt.gnupg;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 
-import org.bouncycastle.bcpg.BCPGInputStream;
-import org.bouncycastle.bcpg.Packet;
-import org.bouncycastle.bcpg.PacketTags;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -52,8 +44,8 @@ class CertificateOfAGnuPgHomeTest
 	Path directory;
 
 	@Test
-	@DisplayName("the certificate holds the trust packets gpg notes for itself, which its export leaves out")
-	void certificateOf_holdsGpgsTrustPackets() throws Exception
+	@DisplayName("the certificate is byte for byte the one gpg exports, without gpg's trust packets")
+	void certificateOf_isWhatGpgExports() throws Exception
 	{
 		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
 		{
@@ -63,22 +55,41 @@ class CertificateOfAGnuPgHomeTest
 
 			byte[] certificate = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
 
-			assertFalse(packetsOf(home.exportPublicKey(primary)).contains(PacketTags.TRUST));
-			assertTrue(packetsOf(certificate).contains(PacketTags.TRUST));
+			assertArrayEquals(home.exportPublicKey(primary), certificate);
 		}
 	}
 
-	private static List<Integer> packetsOf(final byte[] certificate) throws IOException
+	@Test
+	@DisplayName("the same holds for a key with a revocation of its own, which stands before the user IDs")
+	void certificateOf_aRevokedPrimaryKey_isWhatGpgExports() throws Exception
 	{
-		List<Integer> tags = new ArrayList<>();
-		try (BCPGInputStream packets = new BCPGInputStream(new ByteArrayInputStream(certificate)))
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
 		{
-			for (Packet packet = packets.readPacket(); packet != null; packet = packets
-				.readPacket())
-			{
-				tags.add(packet.getPacketTag());
-			}
+			String primary = home.generate("Owner <owner@example.org>", "ed25519", "sign,cert",
+				"0");
+			home.revokeWithItsCertificate(primary);
+
+			byte[] certificate = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
+
+			assertArrayEquals(home.exportPublicKey(primary), certificate);
 		}
-		return tags;
+	}
+
+	@Test
+	@DisplayName("a signature somebody marked as local stays in the home")
+	void certificateOf_leavesOutALocalSignature() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String owner = home.generate("Owner <owner@example.org>", "ed25519", "sign,cert", "0");
+			String other = home.generate("Other <other@example.org>", "ed25519", "sign,cert", "0");
+			byte[] before = GnuPgHome.certificateOf(home.directory(), other).orElseThrow();
+			home.signLocally(owner, other);
+
+			byte[] certificate = GnuPgHome.certificateOf(home.directory(), other).orElseThrow();
+
+			assertArrayEquals(before, certificate);
+			assertArrayEquals(home.exportPublicKey(other), certificate);
+		}
 	}
 }
