@@ -117,6 +117,7 @@ final class ReleaseKeyJson
 		keyNode.put("created", keyState.created().toString());
 		keyNode.put("expires", instantOf(keyState.expires()));
 		keyNode.put("secret", keyState.secret().name());
+		keyNode.put("revoked", instantOf(keyState.revoked()));
 	}
 
 	private static String instantOf(final Instant instant)

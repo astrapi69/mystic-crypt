@@ -31,6 +31,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -64,6 +68,8 @@ class ReleaseKeyStatusOfARevokedSubkeyTest extends AbstractCliTest
 
 	private static String inUse;
 
+	private static Instant since;
+
 	@BeforeAll
 	static void aHomeWithAReplacedSubkey() throws Exception
 	{
@@ -80,8 +86,9 @@ class ReleaseKeyStatusOfARevokedSubkeyTest extends AbstractCliTest
 		Path certificate = Files.write(directory.resolve("public.asc"),
 			home.exportArmoredPublicKey(primary));
 		Path revoked = directory.resolve("revoked.asc");
-		OpenPgpSubkeyRevocations.revokeSuperseded(secretKeys, certificate, replaced, revoked,
-			home.passphrase());
+		since = OpenPgpSubkeyRevocations
+			.revokeSuperseded(secretKeys, certificate, replaced, revoked, home.passphrase())
+			.revoked();
 		home.importKeys(Files.readAllBytes(revoked));
 	}
 
@@ -108,20 +115,23 @@ class ReleaseKeyStatusOfARevokedSubkeyTest extends AbstractCliTest
 	}
 
 	@Test
-	@DisplayName("the readable output prints a revoked subkey like one that counts")
-	void status_printsARevokedSubkeyLikeOneThatCounts()
+	@DisplayName("the line of a revoked subkey ends with the day it was revoked on, and no other line does")
+	void status_saysOnWhichDayASubkeyWasRevoked()
 	{
 		assertEquals(0, run("release-key", "status", "--home", home.directory().toString()), err);
 
 		assertTrue(lineOfSubkey(replaced).contains("[S]"), out);
+		assertTrue(lineOfSubkey(replaced)
+			.endsWith("  secret here  revoked " + LocalDate.ofInstant(since, ZoneOffset.UTC)), out);
 		assertTrue(lineOfSubkey(inUse).contains("[S]"), out);
-		assertFalse(out.contains("revoked"), out);
+		assertTrue(lineOfSubkey(inUse).endsWith("  secret here"), out);
+		assertEquals(1, out.lines().filter(line -> line.contains("revoked")).count(), out);
 	}
 
 	@Test
-	@DisplayName("the JSON says nothing of a revocation")
+	@DisplayName("the JSON says of every key since when it is revoked, null when it is not")
 	@SuppressWarnings("unchecked")
-	void status_json_saysNothingOfARevocation() throws Exception
+	void status_json_saysSinceWhenAKeyIsRevoked() throws Exception
 	{
 		assertEquals(0,
 			run("release-key", "status", "--home", home.directory().toString(), "--json"), err);
@@ -132,6 +142,8 @@ class ReleaseKeyStatusOfARevokedSubkeyTest extends AbstractCliTest
 		List<Map<String, Object>> keys = (List<Map<String, Object>>)certificates.get(0).get("keys");
 		assertEquals(List.of(primary, replaced, inUse),
 			keys.stream().map(key -> key.get("fingerprint")).toList());
-		assertFalse(keys.stream().anyMatch(key -> key.containsKey("revoked")), out);
+		assertTrue(keys.stream().allMatch(key -> key.containsKey("revoked")), out);
+		assertEquals(Arrays.asList(null, since.toString(), null),
+			keys.stream().map(key -> key.get("revoked")).toList());
 	}
 }

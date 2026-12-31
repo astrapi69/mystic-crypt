@@ -44,16 +44,18 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
 /**
- * Prints what a GnuPG home holds: every key with its use, algorithm, creation, expiry and whether
- * its secret part is in the home or offline, and for every primary key whether gpg keeps a
- * revocation certificate that verifies against it.
+ * Prints what a GnuPG home holds: every key with its use, algorithm, creation, expiry, whether its
+ * secret part is in the home or offline and, for a revoked one, since when it does not count any
+ * more, and for every primary key whether gpg keeps a revocation certificate that verifies against
+ * it.
  * <p>
  * Exit codes: 0 the home was read (and the key named with {@code --key} is in it), 1 the named key
  * is not in the home, 2 the home cannot be read.
  */
 @Command(name = "status", mixinStandardHelpOptions = true, //
 	description = "Show the keys of a GnuPG home: use, expiry, whether each secret part is here "
-		+ "or offline, and the revocation certificate; with --medium also what an offline medium "
+		+ "or offline and since when a key is revoked, and the revocation certificate; with "
+		+ "--medium also what an offline medium "
 		+ "holds of the key. Reads only. Exit codes: 0 read, 1 the key named with --key is not "
 		+ "in the home, 2 the home or a medium cannot be read.")
 public class ReleaseKeyStatusCommand implements Callable<Integer>
@@ -197,10 +199,11 @@ public class ReleaseKeyStatusCommand implements Callable<Integer>
 
 	private static String lineOf(final KeyState keyState, final LocalDate today)
 	{
-		return String.format("%-7s  %s  %-9s  %-6s  created %s  expires %-18s  secret %s",
+		String line = String.format("%-7s  %s  %-9s  %-6s  created %s  expires %-18s  secret %s",
 			keyState.primary() ? "primary" : "subkey", keyState.fingerprint(), keyState.algorithm(),
 			"[" + keyState.usage() + "]", dayOf(keyState.created()),
 			expiryOf(keyState.expires(), today), keyState.secret().name().toLowerCase());
+		return keyState.revoked() == null ? line : line + "  revoked " + dayOf(keyState.revoked());
 	}
 
 	private static String expiryOf(final Instant expires, final LocalDate today)
