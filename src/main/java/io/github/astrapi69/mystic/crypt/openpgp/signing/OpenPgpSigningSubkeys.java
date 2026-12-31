@@ -162,7 +162,18 @@ public final class OpenPgpSigningSubkeys
 			created.plusSeconds(validForSeconds));
 	}
 
-	private static long secondsBetween(final Instant created, final Instant expires)
+	/**
+	 * How long a subkey is valid
+	 *
+	 * @param created
+	 *            when the subkey was made
+	 * @param expires
+	 *            when it is to expire
+	 * @return the seconds between the two, as OpenPGP says when a key expires
+	 * @throws IllegalArgumentException
+	 *             if the format cannot say it
+	 */
+	static long secondsBetween(final Instant created, final Instant expires)
 	{
 		long seconds = Duration.between(created, expires).toSeconds();
 		if (seconds <= 0 || seconds > LONGEST_VALIDITY_SECONDS)

@@ -53,6 +53,7 @@ import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPApi;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.openpgp.api.OpenPGPKeyGenerator;
 import org.bouncycastle.openpgp.api.SignatureParameters;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
 import org.bouncycastle.openpgp.operator.bc.BcPGPContentSignerBuilder;
@@ -182,6 +183,38 @@ public final class ThrowawayOpenPgpKeys
 			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair(), binding,
 				backSignature)
 			.addUserId(userId).build();
+	}
+
+	/**
+	 * A version 4 key with an Ed25519 primary key and Ed25519 subkeys that sign and expire as
+	 * given, the secret parts protected with a passphrase
+	 *
+	 * @param userId
+	 *            the user ID of the key
+	 * @param created
+	 *            when the primary key and the subkeys say they were made
+	 * @param passphrase
+	 *            the passphrase, which stays the caller's: Bouncy Castle overwrites the array it is
+	 *            given, so it gets a copy
+	 * @param subkeysExpireAfterSeconds
+	 *            one number for each subkey, how long after its creation it expires; 0 for never
+	 * @return the key with its secret parts
+	 */
+	public static OpenPGPKey ed25519WithExpiringSubkeys(final String userId, final Instant created,
+		final char[] passphrase, final long... subkeysExpireAfterSeconds) throws PGPException
+	{
+		OpenPGPKeyGenerator.WithPrimaryKey key = API
+			.generateKey(PublicKeyPacket.VERSION_4, Date.from(created))
+			.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair());
+		for (long expiresAfterSeconds : subkeysExpireAfterSeconds)
+		{
+			key.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair(),
+				SignatureParameters.Callback.Util.modifyHashedSubpackets(subpackets -> {
+					subpackets.setKeyExpirationTime(false, expiresAfterSeconds);
+					return subpackets;
+				}), null);
+		}
+		return key.addUserId(userId).build(passphrase.clone());
 	}
 
 	/**

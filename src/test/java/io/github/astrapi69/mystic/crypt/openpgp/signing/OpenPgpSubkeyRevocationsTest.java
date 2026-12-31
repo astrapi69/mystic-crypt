@@ -264,8 +264,7 @@ class OpenPgpSubkeyRevocationsTest
 		assertFalse(component(written(), subkeyOf(key)).isBoundAt(Date.from(NOW)));
 	}
 
-	private static OpenPGPKey withPrimaryKeyExpiredAfterADay(final OpenPGPKey key)
-		throws PGPException
+	static OpenPGPKey withPrimaryKeyExpiredAfterADay(final OpenPGPKey key) throws PGPException
 	{
 		return API.editKey(key).addDirectKeySignature(new SignatureParameters.Callback()
 		{

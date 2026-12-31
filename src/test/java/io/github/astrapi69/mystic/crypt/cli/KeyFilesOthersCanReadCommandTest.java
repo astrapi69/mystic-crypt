@@ -37,14 +37,11 @@ import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Date;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Stream;
 
-import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
-import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
@@ -59,6 +56,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import io.github.astrapi69.crypt.api.algorithm.key.KeyPairGeneratorAlgorithm;
 import io.github.astrapi69.crypt.data.factory.KeyPairFactory;
 import io.github.astrapi69.mystic.crypt.key.KeyFileWriter;
+import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
 
 /**
@@ -86,12 +84,9 @@ class KeyFilesOthersCanReadCommandTest extends AbstractCliTest
 		SecurityProviderSupport.ensureBouncyCastle();
 		rsa = KeyPairFactory.newKeyPair(KeyPairGeneratorAlgorithm.RSA, 2048);
 		ed25519 = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
-		openPgp = new BcOpenPGPApi()
-			.generateKey(PublicKeyPacket.VERSION_4,
-				Date.from(Instant.now().minus(1, ChronoUnit.DAYS)))
-			.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair())
-			.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
-			.addUserId("Signer <signer@example.org>").build(PASSPHRASE.toCharArray());
+		openPgp = ThrowawayOpenPgpKeys.ed25519WithExpiringSubkeys("Signer <signer@example.org>",
+			Instant.now().minus(1, ChronoUnit.DAYS), PASSPHRASE.toCharArray(),
+			ChronoUnit.WEEKS.getDuration().toSeconds());
 		signingSubkey = openPgp.getKeys().stream().filter(component -> !component.isPrimaryKey())
 			.map(component -> HexFormat.of().withUpperCase()
 				.formatHex(component.getPGPPublicKey().getFingerprint()))
@@ -135,6 +130,7 @@ class KeyFilesOthersCanReadCommandTest extends AbstractCliTest
 				test -> test.sign("SHA256withRSA", test.der(rsa.getPrivate()))),
 			command("sign-openpgp --secret-key", KeyFilesOthersCanReadCommandTest::signOpenPgp),
 			command("release-key add-subkey", KeyFilesOthersCanReadCommandTest::addSubkey),
+			command("release-key extend-subkey", KeyFilesOthersCanReadCommandTest::extendSubkey),
 			command("release-key revoke-subkey", KeyFilesOthersCanReadCommandTest::revokeSubkey),
 			command("release-key copy-secret", KeyFilesOthersCanReadCommandTest::copySecret),
 			command("release-key revocation-certificate",
@@ -315,6 +311,17 @@ class KeyFilesOthersCanReadCommandTest extends AbstractCliTest
 			key.toString(), "--key",
 			HexFormat.of().withUpperCase().formatHex(openPgp.getFingerprint()), "--out",
 			path("subkey.asc"), "--expires", "2100-01-01", "--algorithm", "ed25519",
+			"--passphrase-stdin");
+	}
+
+	private Opened extendSubkey() throws IOException
+	{
+		Path key = file("primary.asc", openPgp.toAsciiArmoredString());
+		Files.deleteIfExists(directory.resolve("extended.asc"));
+		return Opened.by(key, PASSPHRASE + "\n", "release-key", "extend-subkey", "--secret-key",
+			key.toString(), "--certificate",
+			file("public.asc", openPgp.toCertificate().toAsciiArmoredString()).toString(),
+			"--subkey", signingSubkey, "--expires", "2100-01-01", "--out", path("extended.asc"),
 			"--passphrase-stdin");
 	}
 
