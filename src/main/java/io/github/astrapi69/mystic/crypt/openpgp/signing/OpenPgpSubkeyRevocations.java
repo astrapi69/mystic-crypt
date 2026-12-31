@@ -37,6 +37,7 @@ import java.util.Date;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentSignature;
@@ -128,8 +129,9 @@ public final class OpenPgpSubkeyRevocations
 	 *             to write is there already
 	 * @throws InvalidKeyException
 	 *             if the certificate holds no subkey with that fingerprint or one that is revoked
-	 *             already, unless it was revoked as superseded and is now as compromised, or the
-	 *             primary key cannot revoke it, with the reason
+	 *             already, unless it was revoked as superseded and is now as compromised, if that
+	 *             earlier revocation is not dated before now, which gpg would go by, or if the
+	 *             primary key cannot revoke the subkey, with the reason
 	 * @throws UnrecoverableKeyException
 	 *             if the passphrase does not open the primary key's secret part
 	 * @throws GeneralSecurityException
@@ -192,19 +194,17 @@ public final class OpenPgpSubkeyRevocations
 		}
 		OpenPGPComponentKey subkey = OpenPgpSecretKeys.keyOf(certificate, fingerprint);
 		OpenPGPComponentSignature revocation = subkey.getRevocation(now);
-		if (revocation == null)
-		{
-			return subkey;
-		}
-		if (endsEverySignature(revocation))
+		if (revocation != null && endsEverySignature(revocation))
 		{
 			throw new InvalidKeyException("the subkey " + fingerprint
 				+ " is revoked already, and nothing it ever signed counts any more");
 		}
-		if (reason == SubkeyRevocationReason.SUPERSEDED)
+		if (revocation != null && reason == SubkeyRevocationReason.SUPERSEDED)
 		{
 			throw new InvalidKeyException("the subkey " + fingerprint + " is revoked already");
 		}
+		OpenPgpSecretKeys.requireLaterThanTheLast(subkey, PGPSignature.SUBKEY_REVOCATION, "revoked",
+			now);
 		return subkey;
 	}
 

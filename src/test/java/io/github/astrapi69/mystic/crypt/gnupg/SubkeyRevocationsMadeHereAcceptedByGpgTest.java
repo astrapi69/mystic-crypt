@@ -115,11 +115,12 @@ class SubkeyRevocationsMadeHereAcceptedByGpgTest
 			for (SubkeyRevocationReason reason : SubkeyRevocationReason.values())
 			{
 				Path revokedFile = directory.resolve(reason.reasonName() + ".asc");
-				OpenPgpSubkeyRevocations.revoke(secretKeys, published, subkey, reason, revokedFile,
-					home.passphrase());
+				OpenPgpSubkeyRevoked revoked = OpenPgpSubkeyRevocations.revoke(secretKeys,
+					published, subkey, reason, revokedFile, home.passphrase());
 				home.importKeys(Files.readAllBytes(revokedFile));
 				assertTrue(home.isRevoked(subkey), "gpg lists the subkey as revoked");
 				Files.write(published, home.exportArmoredPublicKey(primary));
+				ThrowawayGnuPgHome.waitUntilTheSecondIsOver(revoked.revoked());
 			}
 
 			assertFalse(home.isRevoked(primary));

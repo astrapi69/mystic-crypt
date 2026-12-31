@@ -31,7 +31,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -77,7 +76,7 @@ class SubkeyExtensionsMadeHereAcceptedByGpgTest
 			home.takePrimaryOffline(primary);
 			Instant newExpiry = subkey.expires().plus(700, ChronoUnit.DAYS);
 			Path extendedFile = directory.resolve("extended.asc");
-			waitUntilTheSecondIsOver(subkey.created());
+			ThrowawayGnuPgHome.waitUntilTheSecondIsOver(subkey.created());
 
 			OpenPgpSubkeyExtended extended = OpenPgpSubkeyExpiries.extend(offline, certificate,
 				subkey.fingerprint(), newExpiry, extendedFile, home.passphrase());
@@ -114,7 +113,7 @@ class SubkeyExtensionsMadeHereAcceptedByGpgTest
 			Instant newExpiry = subkey.expires().plus(700, ChronoUnit.DAYS);
 			Path extended = directory.resolve("extended.asc");
 			Path newCopy = directory.resolve("copy.asc");
-			waitUntilTheSecondIsOver(subkey.created());
+			ThrowawayGnuPgHome.waitUntilTheSecondIsOver(subkey.created());
 			OpenPgpSubkeyExpiries.extend(oldCopy, certificate, subkey.fingerprint(), newExpiry,
 				extended, home.passphrase());
 
@@ -130,12 +129,6 @@ class SubkeyExtensionsMadeHereAcceptedByGpgTest
 			assertTrue(restored.verify(document, signature)
 				.contains("[GNUPG:] VALIDSIG " + subkey.fingerprint()));
 		}
-	}
-
-	/** A binding counts only from the second after the one before it */
-	private static void waitUntilTheSecondIsOver(final Instant second) throws InterruptedException
-	{
-		Thread.sleep(Duration.between(Instant.now(), second.plusSeconds(1)));
 	}
 
 	private static ListedKey listed(final ThrowawayGnuPgHome home, final String fingerprint)

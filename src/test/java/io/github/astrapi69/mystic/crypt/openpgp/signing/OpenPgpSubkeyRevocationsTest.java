@@ -315,6 +315,33 @@ class OpenPgpSubkeyRevocationsTest
 		assertFalse(Files.exists(revokedFile()));
 	}
 
+	/**
+	 * gpg takes a second revocation into the key only when it is dated later than the first, and
+	 * drops any other without a word: somebody would believe the subkey revoked as compromised
+	 */
+	@ParameterizedTest(name = "{0} seconds after the first revocation, now as {1}")
+	@CsvSource({ "0, COMPROMISED", "-60, COMPROMISED", "-60, SUPERSEDED" })
+	void revoke_refusesARevocation_thatIsNotLaterThanTheOneThere(final int secondsLater,
+		final SubkeyRevocationReason reason) throws Exception
+	{
+		Instant first = NOW.minus(1, ChronoUnit.HOURS);
+		OpenPGPKey key = ThrowawayOpenPgpKeys.withRevokedSigningSubkey(unprotected(),
+			RevocationReasonTags.KEY_SUPERSEDED, first);
+		Path primary = secretKeyFile(key);
+		Path certificate = certificateFile(key);
+		Instant second = first.plusSeconds(secondsLater);
+
+		InvalidKeyException refused = assertThrows(InvalidKeyException.class,
+			() -> OpenPgpSubkeyRevocations.revoke(primary, certificate, subkeyOf(key), reason,
+				revokedFile(), new char[0], at(second), new BcOpenPGPImplementation()));
+
+		assertEquals(
+			"the subkey " + subkeyOf(key) + " was revoked on " + first
+				+ ", which is not before now, " + second + ": is the clock of this computer right?",
+			refused.getMessage());
+		assertFalse(Files.exists(revokedFile()));
+	}
+
 	/** The revocation it had before must not pass for the one that does not verify */
 	@Test
 	void aSubkeyThatWasReplaced_isNotRevokedAgain_withASecretPartOfAnotherKey() throws Exception

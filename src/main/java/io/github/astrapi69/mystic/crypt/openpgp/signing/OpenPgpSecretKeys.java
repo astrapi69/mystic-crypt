@@ -31,6 +31,7 @@ import java.security.InvalidKeyException;
 import java.security.UnrecoverableKeyException;
 import java.util.Date;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -40,6 +41,7 @@ import java.util.regex.Pattern;
 
 import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
 import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
@@ -159,6 +161,39 @@ final class OpenPgpSecretKeys
 	{
 		return certificate.getKeys().stream().filter(key -> fingerprint.equals(fingerprintOf(key)))
 			.findFirst().orElseThrow();
+	}
+
+	/**
+	 * Refuses to sign for a subkey what others would pass over. gpg takes a further binding or
+	 * revocation into a key it has only when it is dated later than the one before, and drops any
+	 * other without a word. It is not later on a computer whose clock is behind, nor within the
+	 * same second
+	 *
+	 * @param subkey
+	 *            the subkey the primary key is about to sign
+	 * @param signatureType
+	 *            the type of the signature, for example {@link PGPSignature#SUBKEY_REVOCATION}
+	 * @param whatItDid
+	 *            what a signature of that type does to a subkey, for the message
+	 * @param now
+	 *            the time the new signature is dated
+	 * @throws InvalidKeyException
+	 *             if the subkey has a signature of that type that is not dated before now
+	 */
+	static void requireLaterThanTheLast(final OpenPGPComponentKey subkey, final int signatureType,
+		final String whatItDid, final Date now) throws InvalidKeyException
+	{
+		for (Iterator<PGPSignature> earlier = subkey.getPGPPublicKey()
+			.getSignaturesOfType(signatureType); earlier.hasNext();)
+		{
+			Date made = earlier.next().getCreationTime();
+			if (!made.before(now))
+			{
+				throw new InvalidKeyException("the subkey " + fingerprintOf(subkey) + " was "
+					+ whatItDid + " on " + made.toInstant() + ", which is not before now, "
+					+ now.toInstant() + ": is the clock of this computer right?");
+			}
+		}
 	}
 
 	/**

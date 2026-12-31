@@ -103,6 +103,7 @@ class RevokedKeysOfAGnuPgHomeTest
 			String subkey = subkeyOf(home, primary);
 			Instant replaced = revoke(home, primary, subkey, SubkeyRevocationReason.SUPERSEDED);
 			KeyState before = stateOf(keysOf(home), subkey);
+			ThrowawayGnuPgHome.waitUntilTheSecondIsOver(replaced);
 
 			revoke(home, primary, subkey, SubkeyRevocationReason.COMPROMISED);
 
