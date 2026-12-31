@@ -44,7 +44,6 @@ import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPKeyPair;
 import org.bouncycastle.openpgp.PGPSecretKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
-import org.bouncycastle.openpgp.operator.PGPDigestCalculator;
 import org.bouncycastle.openpgp.operator.bc.BcPBESecretKeyDecryptorBuilder;
 import org.bouncycastle.openpgp.operator.bc.BcPBESecretKeyEncryptorBuilder;
 import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
@@ -90,7 +89,7 @@ class ImportedKeyFileTest
 	void aKeyProtectedWithACipher_isOpenedByItsPassphrase(final String name, final int cipher)
 		throws Exception
 	{
-		SecretKeyPacket imported = protectedPacket(cipher, HashAlgorithmTags.SHA1, true);
+		SecretKeyPacket imported = protectedPacket(cipher, HashAlgorithmTags.SHA1);
 
 		assertOpens(keyFile("sha1", name, "3", "SHA1", imported));
 	}
@@ -100,25 +99,30 @@ class ImportedKeyFileTest
 	void aKeyWhosePassphraseIsHashedWithAHash_isOpenedByIt(final String name, final int hash)
 		throws Exception
 	{
-		SecretKeyPacket imported = protectedPacket(SymmetricKeyAlgorithmTags.AES_256, hash, true);
+		SecretKeyPacket imported = protectedPacket(SymmetricKeyAlgorithmTags.AES_256, hash);
 
 		assertOpens(keyFile("sha1", "AES256", "3", name, imported));
 	}
 
 	@Test
-	void aKeyWithTheOldChecksum_isOpenedByItsPassphrase() throws Exception
+	void aKeyWithTheOldChecksum_isRefused_andTheRefusalSaysWhatToDo() throws Exception
 	{
-		SecretKeyPacket imported = protectedPacket(SymmetricKeyAlgorithmTags.CAST5,
-			HashAlgorithmTags.SHA1, false);
+		String keyFile = keyFile("sum", "CAST5", "3", "SHA1",
+			protectedPacket(SymmetricKeyAlgorithmTags.CAST5, HashAlgorithmTags.SHA1));
 
-		assertOpens(keyFile("sum", "CAST5", "3", "SHA1", imported));
+		IOException refused = assertThrows(IOException.class, () -> read(keyFile));
+
+		assertEquals(
+			"the imported key is protected with the old checksum of two octets, which does not show"
+				+ " that a key was changed; sign once with gpg, which then protects it its own way",
+			refused.getMessage());
 	}
 
 	@Test
 	void anotherPassphrase_doesNotOpenTheKey() throws Exception
 	{
 		PGPSecretKey secretKey = secretKeyOf(keyFile("sha1", "AES", "3", "SHA1",
-			protectedPacket(SymmetricKeyAlgorithmTags.AES_128, HashAlgorithmTags.SHA1, true)));
+			protectedPacket(SymmetricKeyAlgorithmTags.AES_128, HashAlgorithmTags.SHA1)));
 		char[] another = ("another-" + UUID.randomUUID()).toCharArray();
 
 		PGPException refused = assertThrows(PGPException.class, () -> secretKey
@@ -146,7 +150,8 @@ class ImportedKeyFileTest
 				value(BigIntegers.asUnsignedByteArray(secret.getPrivateExponent()), 0), value("_"),
 				value(BigIntegers.asUnsignedByteArray(secret.getPrimeP()), 0), value("_"),
 				value(BigIntegers.asUnsignedByteArray(secret.getPrimeQ()), 0), value("_"),
-				value(BigIntegers.asUnsignedByteArray(secret.getCrtCoefficient()), 0)),
+				value(BigIntegers
+					.asUnsignedByteArray(secret.getPrimeP().modInverse(secret.getPrimeQ())), 0)),
 			list(value("protection"), value("none")));
 
 		PGPSecretKey secretKey = ImportedKeyFile
@@ -178,7 +183,7 @@ class ImportedKeyFileTest
 		final String mode, final String hash, final String reason) throws Exception
 	{
 		String keyFile = keyFile(checksum, cipher, mode, hash,
-			protectedPacket(SymmetricKeyAlgorithmTags.AES_128, HashAlgorithmTags.SHA1, true));
+			protectedPacket(SymmetricKeyAlgorithmTags.AES_128, HashAlgorithmTags.SHA1));
 
 		IOException refused = assertThrows(IOException.class, () -> read(keyFile));
 
@@ -209,12 +214,11 @@ class ImportedKeyFileTest
 	}
 
 	/** The packet of the Ed25519 key, protected with the passphrase as an exported key is */
-	private static SecretKeyPacket protectedPacket(final int cipher, final int hash,
-		final boolean withSha1) throws Exception
+	private static SecretKeyPacket protectedPacket(final int cipher, final int hash)
+		throws Exception
 	{
-		PGPDigestCalculator checksum = withSha1 ? DIGESTS.get(HashAlgorithmTags.SHA1) : null;
 		byte[] exported = new PGPSecretKey(ed25519.getPrivateKey(), ed25519.getPublicKey(),
-			checksum, true,
+			DIGESTS.get(HashAlgorithmTags.SHA1), true,
 			new BcPBESecretKeyEncryptorBuilder(cipher, DIGESTS.get(hash)).build(PASSPHRASE))
 				.getEncoded();
 		return (SecretKeyPacket)new BCPGInputStream(new ByteArrayInputStream(exported))

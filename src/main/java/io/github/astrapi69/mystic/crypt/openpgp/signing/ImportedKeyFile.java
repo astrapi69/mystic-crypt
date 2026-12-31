@@ -106,23 +106,26 @@ final class ImportedKeyFile
 		{
 			case "none" -> new SecretKeyPacket(publicKey, SymmetricKeyAlgorithmTags.NULL, null,
 				null, secretValuesOf(values, publicKey));
-			case "sha1" -> packetOf(values, protection, SecretKeyPacket.USAGE_SHA1, publicKey);
-			case "sum" -> packetOf(values, protection, SecretKeyPacket.USAGE_CHECKSUM, publicKey);
+			case "sha1" -> protectedPacketOf(values, protection, publicKey);
+			case "sum" -> throw new IOException(
+				"the imported key is protected with the old checksum of two octets, which does not show"
+					+ " that a key was changed; sign once with gpg, which then protects it its own way");
 			default -> throw new IOException("unknown checksum of an imported key: " + checksum);
 		};
 	}
 
 	/** The packet of a protected key, whose secret values and their checksum are one value */
-	private static SecretKeyPacket packetOf(final SExpression values, final SExpression protection,
-		final int usage, final PublicKeyPacket publicKey) throws IOException
+	private static SecretKeyPacket protectedPacketOf(final SExpression values,
+		final SExpression protection, final PublicKeyPacket publicKey) throws IOException
 	{
 		int last = values.getValues().size() - 1;
 		if (!ENCRYPTED.equals(values.getString(last - 1)))
 		{
 			throw new IOException("the secret part of the imported key is not encrypted");
 		}
-		return new SecretKeyPacket(publicKey, cipherOf(protection.getString(2)), usage,
-			passphraseHashingOf(protection), protection.getBytes(3), values.getBytes(last));
+		return new SecretKeyPacket(publicKey, cipherOf(protection.getString(2)),
+			SecretKeyPacket.USAGE_SHA1, passphraseHashingOf(protection), protection.getBytes(3),
+			values.getBytes(last));
 	}
 
 	/** The cipher gpg names so ({@code openpgp_cipher_algo_name}) */
