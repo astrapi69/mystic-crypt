@@ -264,14 +264,16 @@ class OpenPgpSubkeyRevocationsTest
 		assertFalse(component(written(), subkeyOf(key)).isBoundAt(Date.from(NOW)));
 	}
 
+	/** The signature is made after the key, so that it is the latest and its expiry counts */
 	static OpenPGPKey withPrimaryKeyExpiredAfterADay(final OpenPGPKey key) throws PGPException
 	{
+		Instant signed = key.getPrimaryKey().getCreationTime().toInstant().plusSeconds(1);
 		return API.editKey(key).addDirectKeySignature(new SignatureParameters.Callback()
 		{
 			@Override
 			public SignatureParameters apply(final SignatureParameters parameters)
 			{
-				return parameters.setSignatureCreationTime(Date.from(MADE.plusSeconds(1)))
+				return parameters.setSignatureCreationTime(Date.from(signed))
 					.setHashedSubpacketsFunction(subpackets -> {
 						subpackets.setKeyExpirationTime(false, 86_400L);
 						return subpackets;
