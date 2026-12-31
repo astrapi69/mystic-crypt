@@ -37,6 +37,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome.ListedKey;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSecretKeyCopies;
+import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSigner;
 
 /**
  * Copies {@link OpenPgpSecretKeyCopies} made of a key gpg made: gpg imports them into an empty home
@@ -78,6 +79,31 @@ class SecretKeyCopiesTakenByGpgTest
 			restored.importKeys(Files.readAllBytes(primaryAlone));
 			assertEquals(List.of(primary, subkey), secretKeysIn(restored));
 			assertSigns(restored, primary);
+		}
+	}
+
+	@Test
+	void aCopyGpgOnlyImported_signsFromTheHome_withThePassphraseOfTheCopy() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home"));
+			ThrowawayGnuPgHome restored = ThrowawayGnuPgHome.create(directory.resolve("restored")))
+		{
+			String primary = home.generate("Release Signer <release@example.org>", "ed25519",
+				"sign,cert", "0");
+			Path exported = Files.write(directory.resolve("secret.asc"),
+				home.exportArmoredSecretKeys(primary));
+			Path copy = directory.resolve("copy.asc");
+			OpenPgpSecretKeyCopies.copy(exported, List.of(primary), copy, home.passphrase(),
+				restored.passphrase());
+			restored.importKeys(Files.readAllBytes(copy));
+			Path signed = Files.write(directory.resolve("release.zip"), RELEASE);
+			Path signature = directory.resolve("release.zip.asc");
+
+			OpenPgpSigner.signDetachedFromGnuPgHome(signed, signature, restored.directory(),
+				primary, restored.passphrase());
+
+			String status = restored.verify(signed, signature);
+			assertTrue(status.contains("[GNUPG:] VALIDSIG " + primary + " "), status);
 		}
 	}
 

@@ -30,6 +30,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.UnrecoverableKeyException;
 import java.util.List;
+import java.util.Optional;
 
 import org.bouncycastle.bcpg.KeyIdentifier;
 import org.bouncycastle.bcpg.S2K;
@@ -38,6 +39,7 @@ import org.bouncycastle.bcpg.SymmetricKeyAlgorithmTags;
 import org.bouncycastle.gpg.SExprParser;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPPrivateKey;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
 import org.bouncycastle.openpgp.PGPSecretKey;
@@ -46,6 +48,7 @@ import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
+import org.bouncycastle.openpgp.operator.bc.BcPBESecretKeyDecryptorBuilder;
 import org.bouncycastle.openpgp.operator.bc.BcPGPDigestCalculatorProvider;
 import org.bouncycastle.openpgp.operator.jcajce.JcePBEProtectionRemoverFactory;
 
@@ -58,7 +61,9 @@ import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
  * {@link SExprParser} reads both protections gpg writes, {@code openpgp-s2k3-ocb-aes} and the older
  * {@code openpgp-s2k3-sha1-aes-cbc}, and checks the checksum of the latter. It is given the file in
  * the canonical notation {@link KeyFileExpression} puts it in, since gpg writes a salt, a nonce or
- * a point whose bytes are printable as a quoted string, which the parser cannot read as bytes.
+ * a point whose bytes are printable as a quoted string, which the parser cannot read as bytes. A
+ * key gpg has imported and not opened yet lies there as it was imported, which the parser does not
+ * read; {@link ImportedKeyFile} does.
  * <p>
  * The opened key is put into a secret key ring of its certificate's primary key and itself, the
  * primary key as a stub when another key signs, so that the signer treats it as any other secret
@@ -131,16 +136,10 @@ final class GnuPgKeyFile
 	private static PGPSecretKey decrypted(final byte[] canonicalKey, final PGPPublicKey publicKey,
 		final char[] passphrase, final String fingerprint) throws UnrecoverableKeyException
 	{
-		BcPGPDigestCalculatorProvider digests = new BcPGPDigestCalculatorProvider();
 		try
 		{
-			PGPSecretKey asTheFileHoldsIt = new SExprParser(digests).parseSecretKey(
-				new ByteArrayInputStream(canonicalKey),
-				new JcePBEProtectionRemoverFactory(passphrase, digests).setProvider(
-					BouncyCastleProvider.PROVIDER_NAME),
-				new BcKeyFingerprintCalculator());
-			byte[] secretPart = asTheFileHoldsIt.extractPrivateKey(null).getPrivateKeyDataPacket()
-				.getEncoded();
+			byte[] secretPart = privateKeyOf(canonicalKey, publicKey, passphrase)
+				.getPrivateKeyDataPacket().getEncoded();
 			return new PGPSecretKey(new SecretKeyPacket(publicKey.getPublicKeyPacket(),
 				SymmetricKeyAlgorithmTags.NULL, null, null, secretPart), publicKey);
 		}
@@ -151,6 +150,27 @@ final class GnuPgKeyFile
 			unopened.initCause(refused);
 			throw unopened;
 		}
+	}
+
+	/**
+	 * Opens the key in the form gpg keeps it in: as it was imported, or protected gpg's own way
+	 */
+	private static PGPPrivateKey privateKeyOf(final byte[] canonicalKey,
+		final PGPPublicKey publicKey, final char[] passphrase) throws PGPException, IOException
+	{
+		BcPGPDigestCalculatorProvider digests = new BcPGPDigestCalculatorProvider();
+		Optional<PGPSecretKey> imported = ImportedKeyFile.secretKeyOf(canonicalKey, publicKey);
+		if (imported.isPresent())
+		{
+			return imported.get()
+				.extractPrivateKey(new BcPBESecretKeyDecryptorBuilder(digests).build(passphrase));
+		}
+		return new SExprParser(digests)
+			.parseSecretKey(new ByteArrayInputStream(canonicalKey),
+				new JcePBEProtectionRemoverFactory(passphrase, digests).setProvider(
+					BouncyCastleProvider.PROVIDER_NAME),
+				new BcKeyFingerprintCalculator())
+			.extractPrivateKey(null);
 	}
 
 	/**

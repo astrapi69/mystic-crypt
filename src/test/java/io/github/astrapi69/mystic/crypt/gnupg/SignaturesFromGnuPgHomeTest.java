@@ -121,12 +121,11 @@ class SignaturesFromGnuPgHomeTest
 
 	/**
 	 * A key gpg imported in batch mode lies in the home as it came, under the protection
-	 * {@code openpgp-native}: gpg protects it its own way only when it first opens the key itself.
-	 * Until then the passphrase is refused, though it is the right one
+	 * {@code openpgp-native}: gpg protects it its own way only when it first opens the key itself
 	 */
 	@ParameterizedTest(name = "a subkey of algorithm {0}")
 	@ValueSource(strings = { "ed25519", "rsa3072" })
-	void aSubkeyGpgOnlyImported_isRefused_thoughThePassphraseIsRight(final String algorithm)
+	void aSubkeyGpgOnlyImported_signs_withThePassphraseItCameWith(final String algorithm)
 		throws Exception
 	{
 		try (ThrowawayGnuPgHome origin = ThrowawayGnuPgHome.create(directory.resolve("origin"));
@@ -140,14 +139,55 @@ class SignaturesFromGnuPgHomeTest
 			Path plugin = plugin();
 			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
 
+			OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(), subkey,
+				origin.passphrase());
+
+			assertValidFor(home.verify(plugin, signature), subkey, primary);
+		}
+	}
+
+	@Test
+	void aKeyGpgOnlyImported_isNotOpenedByAnotherPassphrase() throws Exception
+	{
+		try (ThrowawayGnuPgHome origin = ThrowawayGnuPgHome.create(directory.resolve("origin"));
+			ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = origin.generate(SIGNER, "ed25519", "sign,cert", "0");
+			home.importKeys(origin.exportArmoredSecretKeys(primary));
+			assertTrue(isKeptAsItCame(home, primary), "gpg did not protect the key its own way");
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
 			UnrecoverableKeyException refused = assertThrows(UnrecoverableKeyException.class,
 				() -> OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(),
-					subkey, origin.passphrase()));
+					primary, home.passphrase()));
 
-			assertEquals("the passphrase does not open the secret key of " + subkey,
+			assertEquals("the passphrase does not open the secret key of " + primary,
 				refused.getMessage());
-			assertEquals("unsupported protection type openpgp-native",
-				refused.getCause().getMessage());
+			assertEquals("checksum mismatch in checksum of 20 bytes",
+				refused.getCause().getMessage(), "the key was read, only not opened");
+			assertFalse(Files.exists(signature), "a refused signature leaves no file behind");
+		}
+	}
+
+	@ParameterizedTest(name = "a key of algorithm {0}")
+	@ValueSource(strings = { "ed25519", "rsa3072" })
+	void anUnprotectedKeyGpgOnlyImported_signs_whateverPassphraseIsGiven(final String algorithm)
+		throws Exception
+	{
+		try (ThrowawayGnuPgHome origin = ThrowawayGnuPgHome.create(directory.resolve("origin"));
+			ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = origin.generateUnprotected(SIGNER, algorithm, "sign,cert");
+			home.importKeys(origin.exportArmoredSecretKeys(primary));
+			assertTrue(isKeptAsItCame(home, primary), "gpg did not protect the key its own way");
+			Path plugin = plugin();
+			Path signature = directory.resolve("checksum-plugin-1.0.0.zip.asc");
+
+			OpenPgpSigner.signDetachedFromGnuPgHome(plugin, signature, home.directory(), primary,
+				new char[0]);
+
+			assertValidFor(home.verify(plugin, signature), primary, primary);
 		}
 	}
 
