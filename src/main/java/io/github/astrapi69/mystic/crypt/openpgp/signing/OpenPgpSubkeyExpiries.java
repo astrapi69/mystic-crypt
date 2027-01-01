@@ -48,6 +48,8 @@ import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 
 import io.github.astrapi69.mystic.crypt.io.OwnersFile;
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeyRevocations;
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures;
 
 /**
  * Extends the expiry of a subkey, as {@code gpg --quick-set-expire} does, without gpg and without a
@@ -66,6 +68,9 @@ import io.github.astrapi69.mystic.crypt.io.OwnersFile;
  * everything the last binding says and the new expiry, and whoever reads the key goes by the latest
  * binding (RFC 9580, 5.2.3.10 and 5.2.3.13). A subkey that has expired already can be extended too,
  * and counts again from then on.
+ * <p>
+ * The certificate is read by itself: a revocation by a designated revoker, another key that may
+ * revoke this one, is not looked for.
  * <p>
  * The passphrase is the caller's: it is read and not cleared here. The copy made of it here is
  * overwritten. Bouncy Castle turns a passphrase into bytes of its own and does not overwrite those,
@@ -171,7 +176,8 @@ public final class OpenPgpSubkeyExpiries
 				+ " is a primary key, and only the expiry of a subkey is extended here");
 		}
 		OpenPGPComponentKey subkey = OpenPgpSecretKeys.keyOf(certificate, fingerprint);
-		if (subkey.getRevocation(now) != null)
+		if (new KeyRevocations(certificate.getPGPPublicKeyRing())
+			.isRevokedAt(subkey.getPGPPublicKey(), now))
 		{
 			throw new InvalidKeyException("the subkey " + fingerprint
 				+ " is revoked: it does not count, whatever its expiry says");
@@ -188,13 +194,9 @@ public final class OpenPgpSubkeyExpiries
 	{
 		OpenPgpSecretKeys.requireLaterThanTheLast(subkey, PGPSignature.SUBKEY_BINDING, "bound",
 			now);
-		OpenPGPComponentSignature binding = subkey.getCertification(now);
-		if (binding == null)
-		{
-			throw new InvalidKeyException("the subkey " + fingerprint
-				+ " is not validly bound to its primary key, so there is no expiry to extend");
-		}
-		return binding;
+		return new KeySelfSignatures(subkey.getCertificate()).overTheKeyAlone(subkey, now)
+			.orElseThrow(() -> new InvalidKeyException("the subkey " + fingerprint
+				+ " is not validly bound to its primary key, so there is no expiry to extend"));
 	}
 
 	private static Instant requireSooner(final Date current, final String fingerprint,
@@ -257,8 +259,9 @@ public final class OpenPgpSubkeyExpiries
 		final OpenPGPComponentKey subkey, final Date now, final Instant newExpiry)
 		throws InvalidKeyException
 	{
-		if (!Date.from(newExpiry)
-			.equals(certificate.getKey(subkey.getKeyIdentifier()).getKeyExpirationDateAt(now)))
+		if (new KeySelfSignatures(certificate)
+			.expirationOf(certificate.getKey(subkey.getKeyIdentifier()), now)
+			.filter(newExpiry::equals).isEmpty())
 		{
 			throw new InvalidKeyException("the secret part of the primary key "
 				+ OpenPgpSecretKeys.fingerprintOf(certificate.getPrimaryKey())

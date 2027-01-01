@@ -47,7 +47,8 @@ import java.time.Instant;
  *            whether the home holds its secret part
  * @param revoked
  *            since when it does not count any more, by a revocation of its own or, for a subkey, by
- *            that of its primary key; null when it was not revoked. Since 14.2
+ *            that of its primary key; null when it was not revoked, and when only a designated
+ *            revoker whose key the home does not hold says that it was. Since 14.2
  * @param revokedForEverythingSigned
  *            whether nothing it ever signed counts any more, because it or its primary key was
  *            revoked as compromised or without a reason, which counts the same (RFC 9580,

@@ -42,6 +42,7 @@ import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPKeyPair;
 import org.bouncycastle.openpgp.PGPSecretKeyRing;
 import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
+import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
 import org.bouncycastle.openpgp.api.OpenPGPKeyEditor;
@@ -49,6 +50,7 @@ import org.bouncycastle.openpgp.api.SignatureParameters;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 
 import io.github.astrapi69.mystic.crypt.io.OwnersFile;
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures;
 import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
@@ -70,6 +72,9 @@ import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
  * The secret part of the subkey is protected with the primary key's passphrase, also when the
  * primary key itself is not protected: AES-256, the key derived from the passphrase with SHA-256
  * over 65,011,712 bytes, the most the format allows. gpg reads this form.
+ * <p>
+ * The certificate is read by itself: a revocation by a designated revoker, another key that may
+ * revoke this one, is not looked for.
  * <p>
  * The passphrase is the caller's: it is read and not cleared here. The copies made of it here are
  * overwritten. Bouncy Castle turns a passphrase into bytes of its own and does not overwrite those,
@@ -221,7 +226,8 @@ public final class OpenPgpSigningSubkeys
 						signedAt(created, subpackets -> {
 						}))
 					.done().getSecretKey(keyPair.getPublicKey().getKeyIdentifier());
-			if (!subkey.getPublicKey().isBoundAt(created))
+			OpenPGPComponentKey bound = subkey.getPublicKey();
+			if (!new KeySelfSignatures(bound.getCertificate()).counts(bound, created))
 			{
 				throw new InvalidKeyException("the secret part of the primary key " + fingerprint
 					+ " does not belong to its certificate: the subkey it bound does not verify"

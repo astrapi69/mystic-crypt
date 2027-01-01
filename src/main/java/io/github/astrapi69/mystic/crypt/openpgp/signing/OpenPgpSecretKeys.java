@@ -301,9 +301,10 @@ final class OpenPgpSecretKeys
 	static void requireBound(final OpenPGPComponentKey key, final Date now,
 		final OpenPGPPolicy policy) throws InvalidKeyException
 	{
-		if (!key.isBoundAt(now))
+		KeySelfSignatures selfSignatures = new KeySelfSignatures(key.getCertificate());
+		if (!selfSignatures.counts(key, now))
 		{
-			throw new InvalidKeyException(whyNotBound(key, now, policy));
+			throw new InvalidKeyException(whyNotBound(key, selfSignatures, now, policy));
 		}
 	}
 
@@ -323,8 +324,8 @@ final class OpenPgpSecretKeys
 	 * then rejects its self-signature as well, and the self-signature is not what the user has to
 	 * change
 	 */
-	private static String whyNotBound(final OpenPGPComponentKey key, final Date now,
-		final OpenPGPPolicy policy)
+	private static String whyNotBound(final OpenPGPComponentKey key,
+		final KeySelfSignatures selfSignatures, final Date now, final OpenPGPPolicy policy)
 	{
 		String name = (key.isPrimaryKey() ? "the primary key " : "the subkey ")
 			+ fingerprintOf(key);
@@ -333,11 +334,11 @@ final class OpenPgpSecretKeys
 			return name + " is too weak for the OpenPGP policy to accept: "
 				+ key.getPGPPublicKey().getBitStrength() + " bits";
 		}
-		if (KeySelfSignatures.isRevoked(key, now))
+		if (selfSignatures.isRevoked(key, now))
 		{
 			return name + " is revoked";
 		}
-		return KeySelfSignatures.expirationBefore(key, now)
+		return selfSignatures.expirationBefore(key, now)
 			.map(expiration -> name + " has expired on " + expiration)
 			.orElse(name + " is not validly bound now");
 	}

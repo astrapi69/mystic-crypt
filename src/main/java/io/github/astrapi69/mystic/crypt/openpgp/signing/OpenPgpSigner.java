@@ -65,6 +65,7 @@ import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 
 import io.github.astrapi69.crypt.api.algorithm.HashAlgorithm;
 import io.github.astrapi69.mystic.crypt.gnupg.GnuPgHome;
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures;
 import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 
 /**
@@ -85,6 +86,11 @@ import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
  * that does not belong to the certificate signs all the same, and such a signature is refused with
  * the reason instead of being written. So is the signature of a file that changes while it is
  * signed.
+ * <p>
+ * The certificate of the key is read by itself. A revocation by a designated revoker, another key
+ * that may revoke this one, is not looked for, also where the revoker's public key is at hand, and
+ * does not keep the key from signing. {@code OpenPgpSignatures} refuses a signature made after it,
+ * gpg does once it has the revoker's public key.
  * <p>
  * The key comes from one of two places. A secret key file is what
  * {@code gpg --armor --export-secret-subkeys} or {@code --export-secret-keys} writes: one or more
@@ -349,7 +355,7 @@ public final class OpenPgpSigner
 		{
 			OpenPgpSecretKeys.requireBound(key, now, policy);
 		}
-		if (!signingKey.isSigningKey(now))
+		if (!new KeySelfSignatures(signingKey.getCertificate()).isForSigning(signingKey, now))
 		{
 			throw new InvalidKeyException("the key " + fingerprint + " is not marked for signing");
 		}

@@ -24,9 +24,12 @@
  */
 /**
  * This package reads what an OpenPGP certificate says about its own keys, where Bouncy Castle's
- * answer is not the one to give:
- * {@link io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures}. It gives no
- * verdict: whether a key counts is judged by Bouncy Castle's OpenPGP implementation and its policy.
+ * answer is not the one to give: the keys of a file with everything the file holds about them
+ * ({@link io.github.astrapi69.mystic.crypt.openpgp.certificate.ImportedKeys}), which signatures of
+ * the primary key have the last word on when a key expires, what it is for and whether it counts
+ * ({@link io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures}), and whether a
+ * key was revoked ({@link io.github.astrapi69.mystic.crypt.openpgp.certificate.KeyRevocations}).
+ * Every signature is verified by Bouncy Castle's OpenPGP implementation.
  * <p>
  * The module does not export this package. That holds on the module path only: on the class path
  * every public type here can be reached, and none of them is API, so their names and signatures can

@@ -164,7 +164,8 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	String generateUnprotected(final String userId, final String algorithm, final String usage)
 		throws IOException
 	{
-		gpg("", "--quick-gen-key", userId, algorithm, usage, "0");
+		// gpg's own default, which Ubuntu's gpg 2.4.8 asks for before it makes an Ed448 key
+		gpg("", "--compliance=gnupg", "--quick-gen-key", userId, algorithm, usage, "0");
 		return primaryFingerprintOf(userId);
 	}
 
@@ -252,6 +253,22 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 		Path certificate = directory.resolve(GnuPgHome.REVOCATIONS).resolve(fingerprint + ".rev");
 		importKeys(Files.readString(certificate, StandardCharsets.UTF_8)
 			.replace("\n:-----BEGIN", "\n-----BEGIN").getBytes(StandardCharsets.UTF_8));
+	}
+
+	/**
+	 * Has the designated revoker of a key revoke it, whose secret key lies in this home without a
+	 * passphrase. gpg asks whether that is wanted, for a reason and for words about it, and once
+	 * more
+	 *
+	 * @param fingerprint
+	 *            the fingerprint of the key that names the revoker
+	 * @return the revoked key as gpg writes it, armored: the key without its subkeys, the
+	 *         revocation behind its primary key
+	 */
+	byte[] revokeAsItsDesignatedRevoker(final String fingerprint) throws IOException
+	{
+		return run("y\n1\n\ny\n".getBytes(StandardCharsets.UTF_8), "--no-batch", "--command-fd",
+			"0", "--desig-revoke", fingerprint);
 	}
 
 	/**

@@ -42,6 +42,8 @@ import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.PGPSignatureList;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeyRevocations;
+
 /**
  * Judges the revocation certificate gpg keeps for a primary key in {@code openpgp-revocs.d}. gpg
  * writes it when the key is generated, as an armored key revocation signature whose first armor

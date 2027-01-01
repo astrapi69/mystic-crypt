@@ -35,15 +35,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPObjectFactory;
-import org.bouncycastle.openpgp.PGPPublicKey;
-import org.bouncycastle.openpgp.PGPPublicKeyRing;
 import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.PGPSignatureException;
 import org.bouncycastle.openpgp.PGPSignatureList;
@@ -53,19 +51,21 @@ import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPUserId;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKeyReader;
+import org.bouncycastle.openpgp.api.OpenPGPPolicy;
 import org.bouncycastle.openpgp.api.OpenPGPSignature.OpenPGPDocumentSignature;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.ImportedKeys;
 import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures;
-import io.github.astrapi69.throwable.RuntimeExceptionDecorator;
 
 /**
  * Verifies a detached OpenPGP signature over a file ({@code <file>.asc}, as Apache projects, JDK
  * builds and this family's releases publish it) against public keys the caller names.
  * <p>
- * What makes a signature valid is judged by Bouncy Castle's OpenPGP implementation and its default
- * policy, not by this class, which only asks it and puts its answer into words. A signature is
- * valid when all of this holds:
+ * Every signature is verified by Bouncy Castle's OpenPGP implementation and has to pass its default
+ * policy, except for the revocation of a key, which counts whatever hash algorithm it was made
+ * with. Which signatures of a primary key have the last word on when it expires and what it is for
+ * is read as gpg reads it. A signature is valid when all of this holds:
  * <ul>
  * <li>the key that made it is a primary key of the given set, or a subkey validly bound to
  * one;</li>
@@ -82,7 +82,10 @@ import io.github.astrapi69.throwable.RuntimeExceptionDecorator;
  * The key file is read as an import into a key ring reads it: copies of one key are merged before
  * anything is judged, so a revocation or a later expiry that only one copy carries counts, and a
  * revocation certificate that stands in the file as a block of its own counts for the key it
- * verifies against.
+ * verifies against. That can be another key as well, one the revoked key names as its designated
+ * revoker. When a revocation names such a one and its public key is not in the file, nobody can say
+ * whether the key is revoked: a signature that the revocation would rule out is not valid then, and
+ * the answer names the key that is missing.
  * <p>
  * What it does not say:
  * <ul>
@@ -95,7 +98,6 @@ import io.github.astrapi69.throwable.RuntimeExceptionDecorator;
  * signed one only in its line endings matches it, as it does for gpg. The answer names the
  * {@link OpenPgpSignatureCheck#kind() kind} of the signature, so that "valid" is not read as "byte
  * for byte" where the signature does not say that.</li>
- * <li>A revocation made by another key, a designated revoker, is not taken into account.</li>
  * </ul>
  */
 public final class OpenPgpSignatures
@@ -213,6 +215,8 @@ public final class OpenPgpSignatures
 				"", List.of(), created);
 		}
 		Signer signer = Signer.of(signingKey, created, kind);
+		Date madeAt = signature.getCreationTime();
+		KeySelfSignatures selfSignatures = givenKeys.selfSignaturesOf(signingKey);
 		OpenPGPDocumentSignature document = new OpenPGPDocumentSignature(signature, signingKey);
 		List<String> userIdsThen;
 		try
@@ -225,13 +229,13 @@ public final class OpenPgpSignatures
 				return signer.notValid("it does not match the file: the file is not the one that "
 					+ "was signed, or the signature belongs to another file");
 			}
-			if (!document.isValidAt(signature.getCreationTime(), implementation.policy()))
+			requireAccepted(document, implementation.policy());
+			Optional<String> whyNot = whyTheKeyDidNotCount(signingKey, selfSignatures, madeAt);
+			if (whyNot.isPresent())
 			{
-				return signer
-					.notValid(whyTheKeyDidNotCount(signingKey, signature.getCreationTime()));
+				return signer.notValid(whyNot.get());
 			}
-			userIdsThen = namesOf(
-				signingKey.getCertificate().getValidUserIds(signature.getCreationTime()));
+			userIdsThen = namesOf(selfSignatures.userIdsThatCount(madeAt));
 		}
 		catch (PGPSignatureException refused)
 		{
@@ -271,33 +275,47 @@ public final class OpenPgpSignatures
 	}
 
 	/**
-	 * Puts into words why the implementation did not count the signing key at the given time; the
-	 * verdict itself is the implementation's. The primary key is asked first: when it does not
-	 * count, no subkey of it does
+	 * Has the implementation refuse a signature its policy does not accept, or one with a critical
+	 * subpacket it does not know: it throws then. What it answers about the key is not read, since
+	 * {@link KeySelfSignatures} says whether the key counted
 	 */
-	private static String whyTheKeyDidNotCount(final OpenPGPComponentKey signingKey, final Date at)
+	private static void requireAccepted(final OpenPGPDocumentSignature document,
+		final OpenPGPPolicy policy) throws PGPSignatureException
 	{
-		OpenPGPComponentKey primaryKey = signingKey.getCertificate().getPrimaryKey();
-		for (OpenPGPComponentKey key : List.of(primaryKey, signingKey))
+		document.isValidAt(document.getCreationTime(), policy);
+	}
+
+	/**
+	 * Puts into words why the signing key did not count at the given time. The primary key is asked
+	 * first: when it does not count, no subkey of it does
+	 */
+	private static Optional<String> whyTheKeyDidNotCount(final OpenPGPComponentKey signingKey,
+		final KeySelfSignatures selfSignatures, final Date at)
+	{
+		return Stream.of(signingKey.getCertificate().getPrimaryKey(), signingKey)
+			.flatMap(key -> whyItDidNotCount(key, selfSignatures, at).stream()).findFirst()
+			.or(() -> selfSignatures.isForSigning(signingKey, at)
+				? Optional.empty()
+				: Optional.of("the key that signed is not marked for signing"));
+	}
+
+	private static Optional<String> whyItDidNotCount(final OpenPGPComponentKey key,
+		final KeySelfSignatures selfSignatures, final Date at)
+	{
+		String name = key.isPrimaryKey() ? "the signer's primary key" : "the subkey that signed";
+		if (selfSignatures.isRevoked(key, at))
 		{
-			if (key.isBoundAt(at))
-			{
-				continue;
-			}
-			String name = key.isPrimaryKey()
-				? "the signer's primary key"
-				: "the subkey that signed";
-			if (KeySelfSignatures.isRevoked(key, at))
-			{
-				return name + " is revoked";
-			}
-			return KeySelfSignatures.expirationBefore(key, at)
-				.map(expiration -> name + " had expired on " + expiration
-					+ ", before the signature was made")
-				.orElse(name + " was not validly bound when the signature was made");
+			return Optional.of(name + " is revoked");
 		}
-		// both keys are bound, so what the implementation missed is the use the key is marked for
-		return "the key that signed is not marked for signing";
+		Optional<String> whyItMayBeRevoked = selfSignatures.whyItMayBeRevoked(key, at);
+		if (whyItMayBeRevoked.isPresent() || selfSignatures.counts(key, at))
+		{
+			return whyItMayBeRevoked.map(name::concat);
+		}
+		return selfSignatures.expirationBefore(key, at)
+			.map(expiration -> name + " had expired on " + expiration
+				+ ", before the signature was made")
+			.or(() -> Optional.of(name + " was not validly bound when the signature was made"));
 	}
 
 	private static List<PGPSignature> readSignatures(final Path signature,
@@ -370,7 +388,7 @@ public final class OpenPgpSignatures
 			blocks = List.of(content);
 		}
 		OpenPGPKeyReader reader = new OpenPGPKeyReader(implementation, implementation.policy());
-		Map<String, OpenPGPCertificate> byFingerprint = new LinkedHashMap<>();
+		List<OpenPGPCertificate> certificates = new ArrayList<>();
 		List<PGPSignature> looseSignatures = new ArrayList<>();
 		int unreadable = 0;
 		for (byte[] block : blocks)
@@ -381,21 +399,15 @@ public final class OpenPgpSignatures
 			List<PGPSignature> loose = read.isEmpty()
 				? looseSignaturesIn(block, implementation)
 				: List.of();
-			read.forEach(
-				certificate -> byFingerprint.merge(fingerprintOf(certificate.getPrimaryKey()),
-					certificate, OpenPgpSignatures::joined));
+			certificates.addAll(read);
 			looseSignatures.addAll(loose);
 			unreadable += read.isEmpty() && loose.isEmpty() ? 1 : 0;
 		}
-		if (byFingerprint.isEmpty())
+		if (certificates.isEmpty())
 		{
 			throw new IOException(keys + " holds no OpenPGP public key that can be read");
 		}
-		List<OpenPGPCertificate> certificates = List.copyOf(byFingerprint.values());
-		return new GivenKeys(looseSignatures.isEmpty()
-			? certificates
-			: certificates.stream()
-				.map(certificate -> with(looseSignatures, certificate, implementation)).toList(),
+		return new GivenKeys(new ImportedKeys(certificates, looseSignatures, implementation),
 			unreadable);
 	}
 
@@ -431,35 +443,6 @@ public final class OpenPgpSignatures
 			// not lost: the caller counts a block that gave neither a key nor a signature
 			return List.of();
 		}
-	}
-
-	/**
-	 * Two copies of one key as one, with the signatures of both: what an import into a key ring
-	 * does with a key it already holds. A copy that cannot be merged ends the check, since leaving
-	 * it out could leave out its revocation
-	 */
-	private static OpenPGPCertificate joined(final OpenPGPCertificate known,
-		final OpenPGPCertificate copy)
-	{
-		return RuntimeExceptionDecorator.decorate(() -> OpenPGPCertificate.join(known, copy));
-	}
-
-	/**
-	 * The key with the loose signatures of the key file on its primary key. The implementation
-	 * counts such a signature only where it verifies as the key's own, so a revocation certificate
-	 * revokes the key it was made for and says nothing about the others
-	 */
-	private static OpenPGPCertificate with(final List<PGPSignature> looseSignatures,
-		final OpenPGPCertificate certificate, final OpenPGPImplementation implementation)
-	{
-		PGPPublicKeyRing keyRing = certificate.getPGPPublicKeyRing();
-		PGPPublicKey primaryKey = keyRing.getPublicKey();
-		for (PGPSignature signature : looseSignatures)
-		{
-			primaryKey = PGPPublicKey.addCertification(primaryKey, signature);
-		}
-		return new OpenPGPCertificate(PGPPublicKeyRing.insertPublicKey(keyRing, primaryKey),
-			implementation, implementation.policy());
 	}
 
 	/**
@@ -519,7 +502,7 @@ public final class OpenPgpSignatures
 	}
 
 	/** The public keys the caller named, and how many blocks of the file could not be read */
-	private record GivenKeys(List<OpenPGPCertificate> certificates, int unreadableBlocks) {
+	private record GivenKeys(ImportedKeys keys, int unreadableBlocks) {
 
 		/**
 		 * The key of the given set that the signature names as its maker, or null: also for a
@@ -527,7 +510,7 @@ public final class OpenPgpSignatures
 		 */
 		OpenPGPComponentKey signingKeyOf(final PGPSignature signature)
 		{
-			for (OpenPGPCertificate certificate : certificates)
+			for (OpenPGPCertificate certificate : keys.certificates())
 			{
 				OpenPGPComponentKey signingKey = certificate.getSigningKeyFor(signature);
 				if (signingKey != null)
@@ -536,6 +519,12 @@ public final class OpenPgpSignatures
 				}
 			}
 			return null;
+		}
+
+		/** What the certificate of a key says of it, read with everything the file holds */
+		KeySelfSignatures selfSignaturesOf(final OpenPGPComponentKey key)
+		{
+			return keys.selfSignaturesOf(key.getCertificate());
 		}
 
 		String whyNoneSigned(final PGPSignature signature)

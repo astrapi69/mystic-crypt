@@ -98,6 +98,27 @@ public final class ThrowawayOpenPgpKeys
 	}
 
 	/**
+	 * A key of a given version with an Ed25519 primary key and an Ed25519 subkey that signs, in the
+	 * form RFC 9580 gives Ed25519 keys, the only one version 6 knows
+	 *
+	 * @param version
+	 *            the version, 4 or 6
+	 * @param userId
+	 *            the user ID of the key
+	 * @param created
+	 *            when the key says it was made
+	 * @return the key with its secret parts
+	 */
+	public static OpenPGPKey ed25519WithSigningSubkey(final int version, final String userId,
+		final Instant created) throws PGPException
+	{
+		return API.generateKey(version, Date.from(created))
+			.withPrimaryKey(generator -> generator.generateEd25519KeyPair())
+			.addSigningSubkey(generator -> generator.generateEd25519KeyPair()).addUserId(userId)
+			.build();
+	}
+
+	/**
 	 * A key as {@link #ed25519WithSigningSubkey(String, Instant)} makes it, with a second user ID
 	 * and a revocation of the first one: an address its owner has given up. Neither key of it is
 	 * revoked by that

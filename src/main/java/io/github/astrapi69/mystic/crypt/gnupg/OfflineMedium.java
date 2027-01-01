@@ -52,6 +52,8 @@ import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.util.encoders.Hex;
 
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures;
+
 /**
  * Reads what an offline medium holds of a release key, the folder lethenon's release-key steps
  * fill: {@code <keyid>-secret.asc}, {@code <keyid>-public.asc}, {@code <keyid>-revoke.asc} and
@@ -166,12 +168,12 @@ public final class OfflineMedium
 				null);
 		}
 		PGPPublicKey primaryKey = publicRing.get().getPublicKey();
-		Date expires = new OpenPGPCertificate(publicRing.get()).getPrimaryKey()
-			.getKeyExpirationDate();
+		OpenPGPCertificate certificate = new OpenPGPCertificate(publicRing.get());
 		return new MediumKey(keyId,
 			Hex.toHexString(primaryKey.getFingerprint()).toUpperCase(Locale.ROOT), secret,
 			publicCopy, revocationIn(copies.revocation, primaryKey),
-			expires == null ? null : expires.toInstant());
+			new KeySelfSignatures(certificate).expirationOf(certificate.getPrimaryKey(), new Date())
+				.orElse(null));
 	}
 
 	private static MediumSecret secretIn(final List<PGPSecretKeyRing> copy, final String keyId)
