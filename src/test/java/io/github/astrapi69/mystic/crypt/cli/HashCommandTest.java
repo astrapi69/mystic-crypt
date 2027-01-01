@@ -28,9 +28,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * Unit tests for the {@code hash} subcommand.
@@ -77,5 +83,22 @@ class HashCommandTest extends AbstractCliTest
 	{
 		assertNotEquals(0, run("hash", "--algorithm", "pbkdf2"),
 			"without a password the command must fail");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "argon2id", "pbkdf2", "bcrypt", "scrypt" })
+	void thePasswordIsOverwrittenOnceItIsHashed(String algorithm)
+	{
+		String password = UUID.randomUUID().toString();
+		List<Object> overwritten = new ArrayList<>();
+
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
+		{
+			assertEquals(0,
+				runWithStdin(password + "\n", "hash", "--algorithm", algorithm, "--password-stdin"),
+				err);
+		}
+
+		assertTheCommandOverwroteItsCharacters(overwritten, password);
 	}
 }

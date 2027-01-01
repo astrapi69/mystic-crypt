@@ -52,6 +52,7 @@ import io.github.astrapi69.crypt.api.algorithm.HashAlgorithm;
 /**
  * The unit test class for the class {@link PasswordEncryptor}
  */
+@SuppressWarnings("deprecation")
 public class PasswordEncryptorTest
 {
 

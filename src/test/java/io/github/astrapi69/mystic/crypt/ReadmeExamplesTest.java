@@ -76,10 +76,12 @@ class ReadmeExamplesTest
 	{
 		PasswordEncryptor passwordEncryptor = PasswordEncryptor.getInstance();
 
-		String stored = passwordEncryptor.hashPasswordArgon2id("correct horse battery staple");
+		char[] password = "correct horse battery staple".toCharArray();
 
-		assertTrue(passwordEncryptor.matchArgon2id("correct horse battery staple", stored));
-		assertFalse(passwordEncryptor.matchArgon2id("wrong password", stored));
+		String stored = passwordEncryptor.hashPasswordArgon2id(password.clone());
+
+		assertTrue(passwordEncryptor.matchArgon2id(password, stored));
+		assertFalse(passwordEncryptor.matchArgon2id("wrong password".toCharArray(), stored));
 	}
 
 	/** README: "Sign and verify" */

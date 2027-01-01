@@ -41,6 +41,7 @@ import javax.crypto.NoSuchPaddingException;
 
 import io.github.astrapi69.crypt.api.algorithm.HashAlgorithm;
 import io.github.astrapi69.crypt.data.hash.HashExtensions;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 import io.github.astrapi69.mystic.crypt.sha.BcryptHasher;
 import io.github.astrapi69.mystic.crypt.sha.Hasher;
@@ -228,10 +229,30 @@ public class PasswordEncryptor implements Serializable
 	 * @param password
 	 *            the password
 	 * @return the encoded Argon2id hash
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #hashPasswordArgon2id(char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public String hashPasswordArgon2id(final String password)
 	{
-		return Argon2Support.hash(password.toCharArray());
+		return hashPasswordArgon2id(password.toCharArray());
+	}
+
+	/**
+	 * Hashes the given password with Argon2id, a memory-hard password-hashing algorithm suitable
+	 * for password storage (unlike {@link #hashPassword(String, String, HashAlgorithm, Charset)},
+	 * which uses a general-purpose hash function that is deliberately fast - the opposite of what
+	 * password hashing needs). A fresh random salt is generated per call; the salt and parameters
+	 * are encoded together with the hash in the returned string (PHC format), so
+	 * {@link #matchArgon2id(char[], String)} needs only the password and this string to verify.
+	 *
+	 * @param password
+	 *            the password, zeroed before this method returns
+	 * @return the encoded Argon2id hash
+	 */
+	public String hashPasswordArgon2id(final char[] password)
+	{
+		return Argon2Support.hash(password);
 	}
 
 	/**
@@ -243,10 +264,28 @@ public class PasswordEncryptor implements Serializable
 	 * @param encodedHash
 	 *            the encoded Argon2id hash to check against
 	 * @return true if the password matches
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #matchArgon2id(char[], String)}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public boolean matchArgon2id(final String password, final String encodedHash)
 	{
-		return Argon2Support.verify(password.toCharArray(), encodedHash);
+		return matchArgon2id(password.toCharArray(), encodedHash);
+	}
+
+	/**
+	 * Verifies the given password against a hash previously produced by
+	 * {@link #hashPasswordArgon2id(char[])}.
+	 *
+	 * @param password
+	 *            the password to check, zeroed before this method returns
+	 * @param encodedHash
+	 *            the encoded Argon2id hash to check against
+	 * @return true if the password matches
+	 */
+	public boolean matchArgon2id(final char[] password, final String encodedHash)
+	{
+		return Argon2Support.verify(password, encodedHash);
 	}
 
 	/**
@@ -261,10 +300,31 @@ public class PasswordEncryptor implements Serializable
 	 * @param password
 	 *            the password
 	 * @return the encoded PBKDF2 hash
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #hashPasswordPbkdf2(char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public String hashPasswordPbkdf2(final String password)
 	{
-		return Pbkdf2Support.hash(password.toCharArray());
+		return hashPasswordPbkdf2(password.toCharArray());
+	}
+
+	/**
+	 * Hashes the given password with PBKDF2-HMAC-SHA256. A fresh random salt is generated per call;
+	 * the salt and iteration count are encoded together with the hash in the returned string, so
+	 * {@link #matchPbkdf2(char[], String)} needs only the password and this string to verify.
+	 * <p>
+	 * Prefer {@link #hashPasswordArgon2id(char[])} for new code: PBKDF2 is not memory-hard and is
+	 * comparatively cheap to attack in parallel on GPUs/ASICs even at a high iteration count. This
+	 * method exists for interop with systems that specifically require PBKDF2.
+	 *
+	 * @param password
+	 *            the password, zeroed before this method returns
+	 * @return the encoded PBKDF2 hash
+	 */
+	public String hashPasswordPbkdf2(final char[] password)
+	{
+		return Pbkdf2Support.hash(password);
 	}
 
 	/**
@@ -276,10 +336,28 @@ public class PasswordEncryptor implements Serializable
 	 * @param encodedHash
 	 *            the encoded PBKDF2 hash to check against
 	 * @return true if the password matches
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #matchPbkdf2(char[], String)}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public boolean matchPbkdf2(final String password, final String encodedHash)
 	{
-		return Pbkdf2Support.verify(password.toCharArray(), encodedHash);
+		return matchPbkdf2(password.toCharArray(), encodedHash);
+	}
+
+	/**
+	 * Verifies the given password against a hash previously produced by
+	 * {@link #hashPasswordPbkdf2(char[])}.
+	 *
+	 * @param password
+	 *            the password to check, zeroed before this method returns
+	 * @param encodedHash
+	 *            the encoded PBKDF2 hash to check against
+	 * @return true if the password matches
+	 */
+	public boolean matchPbkdf2(final char[] password, final String encodedHash)
+	{
+		return Pbkdf2Support.verify(password, encodedHash);
 	}
 
 	/**
@@ -294,10 +372,32 @@ public class PasswordEncryptor implements Serializable
 	 * @param password
 	 *            the password
 	 * @return the encoded bcrypt hash
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #hashPasswordBcrypt(char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public String hashPasswordBcrypt(final String password)
 	{
-		return BcryptHasher.hash(password.toCharArray());
+		return hashPasswordBcrypt(password.toCharArray());
+	}
+
+	/**
+	 * Hashes the given password with bcrypt. The salt and cost travel inside the returned string,
+	 * so {@link #matchBcrypt(char[], String)} needs only the password and this string.
+	 * <p>
+	 * Prefer {@link #hashPasswordArgon2id(char[])} for new code: bcrypt is not memory-hard in the
+	 * way Argon2id is, and it takes at most {@link BcryptHasher#MAX_PASSWORD_BYTES} bytes. This
+	 * exists for interop with systems that already store bcrypt hashes.
+	 *
+	 * @param password
+	 *            the password, zeroed before this method returns
+	 * @return the encoded bcrypt hash
+	 * @throws IllegalArgumentException
+	 *             if the password is longer than bcrypt takes
+	 */
+	public String hashPasswordBcrypt(final char[] password)
+	{
+		return BcryptHasher.hash(password);
 	}
 
 	/**
@@ -309,10 +409,28 @@ public class PasswordEncryptor implements Serializable
 	 * @param encodedHash
 	 *            the encoded bcrypt hash to check against
 	 * @return true if the password matches
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #matchBcrypt(char[], String)}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public boolean matchBcrypt(final String password, final String encodedHash)
 	{
-		return BcryptHasher.verify(password.toCharArray(), encodedHash);
+		return matchBcrypt(password.toCharArray(), encodedHash);
+	}
+
+	/**
+	 * Verifies the given password against a hash previously produced by
+	 * {@link #hashPasswordBcrypt(char[])}.
+	 *
+	 * @param password
+	 *            the password to check, zeroed before this method returns
+	 * @param encodedHash
+	 *            the encoded bcrypt hash to check against
+	 * @return true if the password matches
+	 */
+	public boolean matchBcrypt(final char[] password, final String encodedHash)
+	{
+		return BcryptHasher.verify(password, encodedHash);
 	}
 
 	/**
@@ -323,10 +441,27 @@ public class PasswordEncryptor implements Serializable
 	 * @param password
 	 *            the password
 	 * @return the encoded scrypt hash
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #hashPasswordScrypt(char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public String hashPasswordScrypt(final String password)
 	{
-		return ScryptSupport.hash(password.toCharArray());
+		return hashPasswordScrypt(password.toCharArray());
+	}
+
+	/**
+	 * Hashes the given password with scrypt. A fresh random salt is generated per call; the salt
+	 * and the three cost parameters are encoded together with the hash in the returned string, so
+	 * {@link #matchScrypt(char[], String)} needs only the password and this string.
+	 *
+	 * @param password
+	 *            the password, zeroed before this method returns
+	 * @return the encoded scrypt hash
+	 */
+	public String hashPasswordScrypt(final char[] password)
+	{
+		return ScryptSupport.hash(password);
 	}
 
 	/**
@@ -338,10 +473,28 @@ public class PasswordEncryptor implements Serializable
 	 * @param encodedHash
 	 *            the encoded scrypt hash to check against
 	 * @return true if the password matches
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #matchScrypt(char[], String)}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public boolean matchScrypt(final String password, final String encodedHash)
 	{
-		return ScryptSupport.verify(password.toCharArray(), encodedHash);
+		return matchScrypt(password.toCharArray(), encodedHash);
+	}
+
+	/**
+	 * Verifies the given password against a hash previously produced by
+	 * {@link #hashPasswordScrypt(char[])}.
+	 *
+	 * @param password
+	 *            the password to check, zeroed before this method returns
+	 * @param encodedHash
+	 *            the encoded scrypt hash to check against
+	 * @return true if the password matches
+	 */
+	public boolean matchScrypt(final char[] password, final String encodedHash)
+	{
+		return ScryptSupport.verify(password, encodedHash);
 	}
 
 	/**
@@ -360,16 +513,45 @@ public class PasswordEncryptor implements Serializable
 	 * @return true if the password matches
 	 * @throws IllegalArgumentException
 	 *             if the encoding belongs to no algorithm this class knows
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #matchEncodedHash(char[], String)}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public boolean matchEncodedHash(final String password, final String encodedHash)
 	{
-		return switch (PasswordHashFormat.of(encodedHash))
+		return matchEncodedHash(password.toCharArray(), encodedHash);
+	}
+
+	/**
+	 * Verifies the given password against an encoded hash of any algorithm this class produces,
+	 * reading which one it is from the hash itself.
+	 * <p>
+	 * A stored hash already says how it was made, so asking the caller to name the algorithm again
+	 * only creates a way to get it wrong: naming the wrong one turns "this is a bcrypt hash" into
+	 * "the password does not match", which sends the reader after the password instead of after the
+	 * mismatch.
+	 *
+	 * @param password
+	 *            the password to check, zeroed before this method returns, a refusal included
+	 * @param encodedHash
+	 *            the encoded hash, of any supported algorithm
+	 * @return true if the password matches
+	 * @throws IllegalArgumentException
+	 *             if the encoding belongs to no algorithm this class knows
+	 */
+	public boolean matchEncodedHash(final char[] password, final String encodedHash)
+	{
+		try (SecretCopies copies = SecretCopies.open())
 		{
-			case ARGON2ID -> matchArgon2id(password, encodedHash);
-			case PBKDF2 -> matchPbkdf2(password, encodedHash);
-			case BCRYPT -> matchBcrypt(password, encodedHash);
-			case SCRYPT -> matchScrypt(password, encodedHash);
-		};
+			copies.hold(password);
+			return switch (PasswordHashFormat.of(encodedHash))
+			{
+				case ARGON2ID -> matchArgon2id(password, encodedHash);
+				case PBKDF2 -> matchPbkdf2(password, encodedHash);
+				case BCRYPT -> matchBcrypt(password, encodedHash);
+				case SCRYPT -> matchScrypt(password, encodedHash);
+			};
+		}
 	}
 
 }

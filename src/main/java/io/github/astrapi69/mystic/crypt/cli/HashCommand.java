@@ -27,6 +27,7 @@ package io.github.astrapi69.mystic.crypt.cli;
 import java.util.concurrent.Callable;
 
 import io.github.astrapi69.mystic.crypt.pw.PasswordEncryptor;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -59,16 +60,19 @@ public class HashCommand implements Callable<Integer>
 	@Override
 	public Integer call()
 	{
-		String plainPassword = SecretInput.PASSWORD.resolveText(passwordStdin);
-		PasswordEncryptor passwordEncryptor = PasswordEncryptor.getInstance();
-		String encodedHash = switch (algorithm)
+		try (SecretCopies copies = SecretCopies.open())
 		{
-			case pbkdf2 -> passwordEncryptor.hashPasswordPbkdf2(plainPassword);
-			case bcrypt -> passwordEncryptor.hashPasswordBcrypt(plainPassword);
-			case scrypt -> passwordEncryptor.hashPasswordScrypt(plainPassword);
-			case argon2id -> passwordEncryptor.hashPasswordArgon2id(plainPassword);
-		};
-		System.out.println(encodedHash);
-		return 0;
+			char[] password = copies.hold(SecretInput.PASSWORD.resolve(passwordStdin));
+			PasswordEncryptor passwordEncryptor = PasswordEncryptor.getInstance();
+			String encodedHash = switch (algorithm)
+			{
+				case pbkdf2 -> passwordEncryptor.hashPasswordPbkdf2(password);
+				case bcrypt -> passwordEncryptor.hashPasswordBcrypt(password);
+				case scrypt -> passwordEncryptor.hashPasswordScrypt(password);
+				case argon2id -> passwordEncryptor.hashPasswordArgon2id(password);
+			};
+			System.out.println(encodedHash);
+			return 0;
+		}
 	}
 }
