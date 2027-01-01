@@ -46,12 +46,14 @@ import org.bouncycastle.bcpg.MPInteger;
 import org.bouncycastle.bcpg.SignaturePacket;
 import org.bouncycastle.bcpg.sig.RevocationReasonTags;
 import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
 import org.bouncycastle.openpgp.PGPSecretKey;
 import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.PGPSignatureGenerator;
 import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
 import org.bouncycastle.openpgp.PGPV3SignatureGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.bouncycastle.openpgp.operator.bc.BcPGPContentSignerBuilder;
 import org.bouncycastle.util.Arrays;
 import org.bouncycastle.util.BigIntegers;
@@ -137,7 +139,8 @@ class CertificateOfAGnuPgHomeTest
 
 			byte[] certificate = GnuPgHome.certificateOf(home.directory(), other).orElseThrow();
 
-			assertArrayEquals(before, certificate);
+			assertArrayEquals(withItsNumbersInTheShortestForm(before),
+				withItsNumbersInTheShortestForm(certificate));
 			assertArrayEquals(home.exportPublicKey(other), certificate);
 		}
 	}
@@ -203,14 +206,29 @@ class CertificateOfAGnuPgHomeTest
 			byte[] before = home.exportPublicKey(primary);
 			byte[] signature = aCertificationOfVersion3();
 			home.importKeys(Arrays.concatenate(before, signature));
+			byte[] withTheSignature = home.exportPublicKey(primary);
 			byte[] ofAnUnknownVersion = signature.clone();
 			ofAnUnknownVersion[VERSION_OFFSET] = 9;
 			replaceInTheKeybox(home, signature, ofAnUnknownVersion);
 
 			byte[] certificate = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
 
-			assertArrayEquals(before, certificate);
+			assertArrayEquals(
+				Arrays.copyOf(withTheSignature, withTheSignature.length - signature.length),
+				certificate);
 		}
+	}
+
+	/**
+	 * The certificate as Bouncy Castle writes it, every number of a signature in its shortest form.
+	 * gpg writes a number that starts with a zero byte without that byte when it makes the
+	 * signature, and with it as soon as it writes the key anew, so about one key in 128 is a byte
+	 * longer once something was added to it
+	 */
+	private static byte[] withItsNumbersInTheShortestForm(final byte[] certificate)
+		throws IOException
+	{
+		return new PGPPublicKeyRing(certificate, new BcKeyFingerprintCalculator()).getEncoded();
 	}
 
 	/**
