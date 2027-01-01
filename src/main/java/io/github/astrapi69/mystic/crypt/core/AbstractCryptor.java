@@ -50,6 +50,7 @@ import io.github.astrapi69.crypt.data.factory.KeySpecFactory;
 import io.github.astrapi69.crypt.data.factory.SecretKeyFactoryExtensions;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 
 /**
@@ -365,7 +366,11 @@ public abstract class AbstractCryptor<C, K, T> implements Serializable, Cryptor
 	 */
 	protected KeySpec newKeySpec(final String password, final byte[] salt, final int iterationCount)
 	{
-		return KeySpecFactory.newPBEKeySpec(password, salt, iterationCount);
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			return KeySpecFactory.newPBEKeySpec(copies.hold(password.toCharArray()), salt,
+				iterationCount);
+		}
 	}
 
 	/**
@@ -434,6 +439,10 @@ public abstract class AbstractCryptor<C, K, T> implements Serializable, Cryptor
 		throws NoSuchAlgorithmException, InvalidKeySpecException, NoSuchPaddingException,
 		InvalidKeyException, InvalidAlgorithmParameterException, UnsupportedEncodingException
 	{
-		return CipherFactory.newCipher(password, algorithm, salt, iterationCount, operationMode);
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			return CipherFactory.newCipher(copies.hold(password.toCharArray()), algorithm, salt,
+				iterationCount, operationMode);
+		}
 	}
 }

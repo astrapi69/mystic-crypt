@@ -32,13 +32,10 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
+import io.github.astrapi69.mystic.crypt.secret.EmptiedCharacters;
 import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
@@ -119,16 +116,9 @@ abstract class AbstractCliTest
 			System.setIn(originalIn);
 		}
 
-		assertEquals(emptied(ofReadingAlone, password.length()) + 1,
-			emptied(overwritten, password.length()),
+		assertEquals(EmptiedCharacters.count(ofReadingAlone, password.length()) + 1,
+			EmptiedCharacters.count(overwritten, password.length()),
 			"arrays of the password's length that hold nothing any more");
 	}
 
-	private static int emptied(List<Object> overwritten, int length)
-	{
-		Set<char[]> emptied = Collections.newSetFromMap(new IdentityHashMap<>());
-		overwritten.stream().filter(char[].class::isInstance).map(char[].class::cast)
-			.filter(copy -> Arrays.equals(new char[length], copy)).forEach(emptied::add);
-		return emptied.size();
-	}
 }

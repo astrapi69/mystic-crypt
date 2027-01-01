@@ -39,6 +39,7 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 
 import io.github.astrapi69.crypt.data.factory.KeyStoreFactory;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * The factory class {@link KeyTrustExtensions} holds methods for creating {@link TrustManager}
@@ -76,8 +77,50 @@ public final class KeyTrustExtensions
 	 *             is thrown if there is an error accessing the key store
 	 * @throws UnrecoverableKeyException
 	 *             is thrown if an key entry in the keystore cannot be recovered
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #resolveKeyManagers(String, char[], File, String)}, which takes the
+	 *             password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public static KeyManager[] resolveKeyManagers(final String keystoreType, final String password,
+		final File keystoreFile, final String keyManagerAlgorithm)
+		throws NoSuchAlgorithmException, CertificateException, FileNotFoundException, IOException,
+		KeyStoreException, UnrecoverableKeyException
+	{
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			return resolveKeyManagers(keystoreType, copies.hold(password.toCharArray()),
+				keystoreFile, keyManagerAlgorithm);
+		}
+	}
+
+	/**
+	 * Resolve the {@link KeyManager} array from the keystore that is resolved from the given
+	 * parameters.
+	 *
+	 * @param keystoreType
+	 *            the keystore type
+	 * @param password
+	 *            the password, read and not modified: the caller overwrites it
+	 * @param keystoreFile
+	 *            the keystore file
+	 * @param keyManagerAlgorithm
+	 *            the key manager algorithm
+	 * @return the key manager[]
+	 * @throws NoSuchAlgorithmException
+	 *             is thrown if instantiation of the SecretKeyFactory object fails
+	 * @throws CertificateException
+	 *             is thrown if there is an error with an certificate
+	 * @throws FileNotFoundException
+	 *             is thrown if the keystore file not found
+	 * @throws IOException
+	 *             Signals that an I/O exception has occurred.
+	 * @throws KeyStoreException
+	 *             is thrown if there is an error accessing the key store
+	 * @throws UnrecoverableKeyException
+	 *             is thrown if an key entry in the keystore cannot be recovered
+	 */
+	public static KeyManager[] resolveKeyManagers(final String keystoreType, final char[] password,
 		final File keystoreFile, final String keyManagerAlgorithm)
 		throws NoSuchAlgorithmException, CertificateException, FileNotFoundException, IOException,
 		KeyStoreException, UnrecoverableKeyException
@@ -85,7 +128,7 @@ public final class KeyTrustExtensions
 		final KeyStore keyStore = KeyStoreFactory.loadKeyStore(keystoreFile, keystoreType,
 			password);
 		final KeyManagerFactory keyFactory = KeyManagerFactory.getInstance(keyManagerAlgorithm);
-		keyFactory.init(keyStore, password.toCharArray());
+		keyFactory.init(keyStore, password);
 		final KeyManager[] keyManagers = keyFactory.getKeyManagers();
 		return keyManagers;
 	}
@@ -112,9 +155,47 @@ public final class KeyTrustExtensions
 	 *             Signals that an I/O exception has occurred
 	 * @throws KeyStoreException
 	 *             is thrown if there is an error accessing the key store
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #resolveTrustManagers(String, char[], File, String)}, which takes the
+	 *             password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public static TrustManager[] resolveTrustManagers(final String keystoreType,
 		final String password, final File keystoreFile, final String trustManagerAlgorithm)
+		throws NoSuchAlgorithmException, CertificateException, IOException, KeyStoreException
+	{
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			return resolveTrustManagers(keystoreType, copies.hold(password.toCharArray()),
+				keystoreFile, trustManagerAlgorithm);
+		}
+	}
+
+	/**
+	 * Resolve the {@link TrustManager} array from the keystore that is resolved from the given
+	 * parameters.
+	 *
+	 * @param keystoreType
+	 *            the keystore type
+	 * @param password
+	 *            the password, read and not modified: the caller overwrites it
+	 * @param keystoreFile
+	 *            the keystore file
+	 * @param trustManagerAlgorithm
+	 *            the trust manager algorithm
+	 * @return the trust manager[]
+	 *
+	 * @throws NoSuchAlgorithmException
+	 *             is thrown if instantiation of the SecretKeyFactory object fails
+	 * @throws CertificateException
+	 *             is thrown if there is an error with an certificate
+	 * @throws IOException
+	 *             Signals that an I/O exception has occurred
+	 * @throws KeyStoreException
+	 *             is thrown if there is an error accessing the key store
+	 */
+	public static TrustManager[] resolveTrustManagers(final String keystoreType,
+		final char[] password, final File keystoreFile, final String trustManagerAlgorithm)
 		throws NoSuchAlgorithmException, CertificateException, IOException, KeyStoreException
 	{
 		final KeyStore keyStore = KeyStoreFactory.loadKeyStore(keystoreFile, keystoreType,

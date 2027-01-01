@@ -41,7 +41,6 @@ import javax.crypto.NoSuchPaddingException;
 
 import org.apache.commons.io.FilenameUtils;
 
-import io.github.astrapi69.crypt.data.factory.CipherFactory;
 import io.github.astrapi69.crypt.data.model.CryptModel;
 import io.github.astrapi69.crypt.data.model.CryptObjectDecorator;
 import io.github.astrapi69.mystic.crypt.core.AbstractFileEncryptor;
@@ -104,7 +103,7 @@ public class FileEncryptor extends AbstractFileEncryptor
 		throws NoSuchAlgorithmException, InvalidKeySpecException, NoSuchPaddingException,
 		InvalidKeyException, InvalidAlgorithmParameterException, UnsupportedEncodingException
 	{
-		return CipherFactory.newCipher(key, algorithm, salt, iterationCount, operationMode);
+		return super.newCipher(key, algorithm, salt, iterationCount, operationMode);
 	}
 
 	/**

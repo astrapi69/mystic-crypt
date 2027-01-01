@@ -81,7 +81,7 @@ public final class PrivateKeyBruteForceProcessor
 			// ever growing attempt space, which was the previous behaviour and hung the caller.
 			String attempt = processor.getCurrentAttempt();
 			Security.addProvider(new BouncyCastleProvider());
-			EncryptedPrivateKeyReader.getKeyPair(privateKeyFile, attempt);
+			EncryptedPrivateKeyReader.getKeyPair(privateKeyFile, attempt.toCharArray());
 			return Optional.of(attempt);
 		}
 		catch (IOException | PKCSException e)
