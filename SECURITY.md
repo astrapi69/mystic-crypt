@@ -18,7 +18,7 @@ not when a version number moves.
 
 | Version | Supported          | Required JDK | Needs crypt-data |
 |---------|--------------------|--------------|------------------|
-| 14.x    | :white_check_mark: | 25 and above | 13.4             |
+| 14.x    | :white_check_mark: | 25 and above | 13.4 - 13.5      |
 | 13.x    | :x:                | 25 and above | 12.3 - 13.3.2    |
 | 12.x    | :x:                | 25 and above | 12.0.0 - 12.2    |
 | 11.x    | :x:                | 25 and above | 11.0.0 - 11.2    |
