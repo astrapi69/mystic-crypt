@@ -31,24 +31,38 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Date;
 import java.util.stream.Stream;
 
 import org.bouncycastle.bcpg.BCPGInputStream;
+import org.bouncycastle.bcpg.HashAlgorithmTags;
 import org.bouncycastle.bcpg.MPInteger;
 import org.bouncycastle.bcpg.SignaturePacket;
 import org.bouncycastle.bcpg.sig.RevocationReasonTags;
 import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPSecretKey;
 import org.bouncycastle.openpgp.PGPSignature;
+import org.bouncycastle.openpgp.PGPSignatureGenerator;
+import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
+import org.bouncycastle.openpgp.PGPV3SignatureGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.openpgp.operator.bc.BcPGPContentSignerBuilder;
+import org.bouncycastle.util.Arrays;
 import org.bouncycastle.util.BigIntegers;
 import org.bouncycastle.util.encoders.Hex;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
@@ -63,6 +77,13 @@ class CertificateOfAGnuPgHomeTest
 
 	/** The bytes of one of the two numbers of an Ed25519 signature */
 	private static final int NUMBER_LENGTH = 32;
+
+	private static final int SHA1_LENGTH = 20;
+
+	/** Where a signature packet of 256 bytes and more says its version: behind tag and length */
+	private static final int VERSION_OFFSET = 3;
+
+	private static final String OWNER = "Owner <owner@example.org>";
 
 	@TempDir
 	Path directory;
@@ -79,8 +100,7 @@ class CertificateOfAGnuPgHomeTest
 	{
 		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
 		{
-			String primary = home.generate("Owner <owner@example.org>", "ed25519", "sign,cert",
-				"0");
+			String primary = home.generate(OWNER, "ed25519", "sign,cert", "0");
 			home.addSubkey(primary, "ed25519", "sign", "1y");
 
 			byte[] certificate = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
@@ -95,8 +115,7 @@ class CertificateOfAGnuPgHomeTest
 	{
 		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
 		{
-			String primary = home.generate("Owner <owner@example.org>", "ed25519", "sign,cert",
-				"0");
+			String primary = home.generate(OWNER, "ed25519", "sign,cert", "0");
 			home.revokeWithItsCertificate(primary);
 
 			byte[] certificate = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
@@ -111,7 +130,7 @@ class CertificateOfAGnuPgHomeTest
 	{
 		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
 		{
-			String owner = home.generate("Owner <owner@example.org>", "ed25519", "sign,cert", "0");
+			String owner = home.generate(OWNER, "ed25519", "sign,cert", "0");
 			String other = home.generate("Other <other@example.org>", "ed25519", "sign,cert", "0");
 			byte[] before = GnuPgHome.certificateOf(home.directory(), other).orElseThrow();
 			home.signLocally(owner, other);
@@ -129,8 +148,8 @@ class CertificateOfAGnuPgHomeTest
 	{
 		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
 		{
-			OpenPGPKey key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(
-				"Owner <owner@example.org>", Instant.now().minus(Duration.ofDays(1)));
+			OpenPGPKey key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(OWNER,
+				Instant.now().minus(Duration.ofDays(1)));
 			String primary = ThrowawayOpenPgpKeys.fingerprintOf(key);
 			SignaturePacket revocation = aRevocationWithANumberThatStartsWithAZeroByte(key);
 			byte[] numbers = asGpgWritesThem(revocation.getSignature());
@@ -145,6 +164,123 @@ class CertificateOfAGnuPgHomeTest
 
 			assertArrayEquals(exported, certificate);
 		}
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("certificationsByOthers")
+	@DisplayName("a signature of somebody else on the key is handed on")
+	void certificateOf_aSignatureOfSomebodyElse_isWhatGpgExports(final String certification,
+		final byte[] signature) throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(OWNER, "ed25519", "sign,cert", "0");
+			byte[] before = home.exportPublicKey(primary);
+			home.importKeys(Arrays.concatenate(before, signature));
+
+			byte[] certificate = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
+
+			assertTrue(Hex.toHexString(certificate)
+				.endsWith(Hex.toHexString(signature).substring(2 * VERSION_OFFSET)));
+			assertArrayEquals(home.exportPublicKey(primary), certificate);
+		}
+	}
+
+	static Stream<Arguments> certificationsByOthers() throws Exception
+	{
+		return Stream.of(
+			Arguments.of("of version 3, which has no subpackets", aCertificationOfVersion3()),
+			Arguments.of("that says it may be exported", aCertificationThatMayBeExported()));
+	}
+
+	@Test
+	@DisplayName("a signature of a version nobody knows is left out, and the rest stands")
+	void certificateOf_aSignatureOfAnUnknownVersion_leavesItOut() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String primary = home.generate(OWNER, "ed25519", "sign,cert", "0");
+			byte[] before = home.exportPublicKey(primary);
+			byte[] signature = aCertificationOfVersion3();
+			home.importKeys(Arrays.concatenate(before, signature));
+			byte[] ofAnUnknownVersion = signature.clone();
+			ofAnUnknownVersion[VERSION_OFFSET] = 9;
+			replaceInTheKeybox(home, signature, ofAnUnknownVersion);
+
+			byte[] certificate = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
+
+			assertArrayEquals(before, certificate);
+		}
+	}
+
+	/**
+	 * A certification of version 3, the format before RFC 2440, by a key the home does not hold:
+	 * gpg keeps such a signature without checking it
+	 */
+	private static byte[] aCertificationOfVersion3() throws PGPException, IOException
+	{
+		PGPSecretKey signer = somebodyElse();
+		PGPV3SignatureGenerator generator = new PGPV3SignatureGenerator(contentSignerOf(signer));
+		generator.init(PGPSignature.DEFAULT_CERTIFICATION, signer.extractPrivateKey(null));
+		generator.update(OWNER.getBytes(StandardCharsets.UTF_8));
+		return generator.generate().getEncoded();
+	}
+
+	/**
+	 * A certification of version 4 with the subpacket that marks a local one, set to the contrary
+	 */
+	private static byte[] aCertificationThatMayBeExported() throws PGPException, IOException
+	{
+		PGPSecretKey signer = somebodyElse();
+		PGPSignatureGenerator generator = new PGPSignatureGenerator(contentSignerOf(signer),
+			signer.getPublicKey());
+		generator.init(PGPSignature.DEFAULT_CERTIFICATION, signer.extractPrivateKey(null));
+		PGPSignatureSubpacketGenerator hashed = new PGPSignatureSubpacketGenerator();
+		hashed.setSignatureCreationTime(false, new Date());
+		hashed.setExportable(true, true);
+		generator.setHashedSubpackets(hashed.generate());
+		PGPSignatureSubpacketGenerator unhashed = new PGPSignatureSubpacketGenerator();
+		unhashed.setIssuerKeyID(false, signer.getKeyID());
+		generator.setUnhashedSubpackets(unhashed.generate());
+		generator.update(OWNER.getBytes(StandardCharsets.UTF_8));
+		return generator.generate().getEncoded();
+	}
+
+	private static PGPSecretKey somebodyElse() throws PGPException
+	{
+		return ThrowawayOpenPgpKeys.rsaWithoutSubkey("Other <other@example.org>", Instant.now())
+			.getPGPSecretKeyRing().getSecretKey();
+	}
+
+	private static BcPGPContentSignerBuilder contentSignerOf(final PGPSecretKey signer)
+	{
+		return new BcPGPContentSignerBuilder(signer.getPublicKey().getAlgorithm(),
+			HashAlgorithmTags.SHA256);
+	}
+
+	/**
+	 * Replaces bytes of the keybox by as many others. Every blob of a keybox begins with its length
+	 * in four bytes, and the blob of a key ends with the SHA-1 of what stands before
+	 */
+	private static void replaceInTheKeybox(final ThrowawayGnuPgHome home, final byte[] present,
+		final byte[] replacement) throws IOException, NoSuchAlgorithmException
+	{
+		Path file = home.directory().resolve(GnuPgHome.KEYBOX);
+		byte[] keybox = Files.readAllBytes(file);
+		int position = Hex.toHexString(keybox).indexOf(Hex.toHexString(present)) / 2;
+		assertTrue(position > 0, "the keybox holds the bytes to replace");
+		System.arraycopy(replacement, 0, keybox, position, replacement.length);
+		ByteBuffer blobs = ByteBuffer.wrap(keybox);
+		int blob = 0;
+		while (blob + blobs.getInt(blob) <= position)
+		{
+			blob += blobs.getInt(blob);
+		}
+		int checksum = blob + blobs.getInt(blob) - SHA1_LENGTH;
+		byte[] digest = MessageDigest.getInstance("SHA-1")
+			.digest(Arrays.copyOfRange(keybox, blob, checksum));
+		System.arraycopy(digest, 0, keybox, checksum, SHA1_LENGTH);
+		Files.write(file, keybox);
 	}
 
 	/** About one signature in 128 has such a number, so the key is revoked until one comes */

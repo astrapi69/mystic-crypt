@@ -24,8 +24,6 @@
  */
 package io.github.astrapi69.mystic.crypt.gnupg;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -38,12 +36,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-import org.bouncycastle.bcpg.BCPGInputStream;
-import org.bouncycastle.bcpg.BCPGOutputStream;
-import org.bouncycastle.bcpg.ContainedPacket;
-import org.bouncycastle.bcpg.Packet;
-import org.bouncycastle.bcpg.PacketFormat;
-import org.bouncycastle.bcpg.PacketTags;
 import org.bouncycastle.gpg.keybox.KeyBlob;
 import org.bouncycastle.gpg.keybox.PublicKeyRingBlob;
 import org.bouncycastle.gpg.keybox.bc.BcKeyBox;
@@ -152,35 +144,11 @@ public final class GnuPgHome
 	public static Optional<byte[]> certificateOf(final Path home, final String fingerprint)
 		throws IOException
 	{
-		Optional<PGPPublicKeyRing> ring = ringHolding(home, fullFingerprint(fingerprint));
-		if (ring.isEmpty())
-		{
-			return Optional.empty();
-		}
-		return Optional.of(asExported(ring.get()));
-	}
-
-	/**
-	 * The certificate without what gpg keeps for itself: signatures marked as local, and the trust
-	 * packets of the keybox (RFC 9580, 5.10). Bouncy Castle 1.87 leaves both out when it encodes
-	 * for a transfer, but for the trust packets behind the signatures of the primary key itself
-	 */
-	private static byte[] asExported(final PGPPublicKeyRing ring) throws IOException
-	{
-		ByteArrayOutputStream forTransfer = new ByteArrayOutputStream();
-		ring.encode(forTransfer, true);
-		ByteArrayOutputStream exported = new ByteArrayOutputStream();
-		BCPGInputStream packets = new BCPGInputStream(
-			new ByteArrayInputStream(forTransfer.toByteArray()));
-		BCPGOutputStream out = new BCPGOutputStream(exported, PacketFormat.ROUNDTRIP);
-		for (Packet packet = packets.readPacket(); packet != null; packet = packets.readPacket())
-		{
-			if (packet.getPacketTag() != PacketTags.TRUST)
-			{
-				out.writePacket((ContainedPacket)packet);
-			}
-		}
-		return exported.toByteArray();
+		Optional<KeyboxCertificate> certificate = certificateHolding(home,
+			fullFingerprint(fingerprint));
+		return certificate.isEmpty()
+			? Optional.empty()
+			: Optional.of(certificate.get().asExported());
 	}
 
 	/**
@@ -203,12 +171,12 @@ public final class GnuPgHome
 		throws IOException
 	{
 		String wanted = fullFingerprint(fingerprint);
-		Optional<PGPPublicKeyRing> ring = ringHolding(home, wanted);
-		if (ring.isEmpty())
+		Optional<KeyboxCertificate> certificate = certificateHolding(home, wanted);
+		if (certificate.isEmpty())
 		{
 			return Optional.empty();
 		}
-		PGPPublicKey key = ring.get().getPublicKey(Hex.decode(wanted));
+		PGPPublicKey key = certificate.get().ring().getPublicKey(Hex.decode(wanted));
 		return SecretKeyFiles.in(home.resolve(PRIVATE_KEYS))
 			.fileOf(key.getPublicKeyPacket().getKey());
 	}
@@ -220,17 +188,17 @@ public final class GnuPgHome
 	}
 
 	/** The certificate of the home that holds the key with the given fingerprint */
-	private static Optional<PGPPublicKeyRing> ringHolding(final Path home, final String wanted)
-		throws IOException
+	private static Optional<KeyboxCertificate> certificateHolding(final Path home,
+		final String wanted) throws IOException
 	{
 		requireHome(home);
-		for (PGPPublicKeyRing ring : keyRingsOf(home))
+		for (KeyboxCertificate certificate : certificatesOf(home))
 		{
-			for (PGPPublicKey key : ring)
+			for (PGPPublicKey key : certificate.ring())
 			{
 				if (wanted.equals(fingerprintOf(key)))
 				{
-					return Optional.of(ring);
+					return Optional.of(certificate);
 				}
 			}
 		}
@@ -264,6 +232,11 @@ public final class GnuPgHome
 
 	private static List<PGPPublicKeyRing> keyRingsOf(final Path home) throws IOException
 	{
+		return certificatesOf(home).stream().map(KeyboxCertificate::ring).toList();
+	}
+
+	private static List<KeyboxCertificate> certificatesOf(final Path home) throws IOException
+	{
 		Path keybox = home.resolve(KEYBOX);
 		if (!Files.isRegularFile(keybox))
 		{
@@ -278,7 +251,7 @@ public final class GnuPgHome
 		byte[] content = Files.readAllBytes(keybox);
 		try
 		{
-			return keyRingsIn(content);
+			return certificatesIn(content);
 		}
 		catch (IOException | RuntimeException unreadable)
 		{
@@ -291,17 +264,18 @@ public final class GnuPgHome
 	}
 
 	/** The OpenPGP certificates of a keybox; a certificate gpgsm keeps there is passed over */
-	private static List<PGPPublicKeyRing> keyRingsIn(final byte[] keybox) throws IOException
+	private static List<KeyboxCertificate> certificatesIn(final byte[] keybox) throws IOException
 	{
-		List<PGPPublicKeyRing> rings = new ArrayList<>();
+		List<KeyboxCertificate> certificates = new ArrayList<>();
 		for (KeyBlob blob : new BcKeyBox(keybox).getKeyBlobs())
 		{
 			if (blob instanceof PublicKeyRingBlob publicKeys)
 			{
-				rings.add(publicKeys.getPGPPublicKeyRing());
+				certificates.add(new KeyboxCertificate(publicKeys.getPGPPublicKeyRing(),
+					publicKeys.getKeyBytes()));
 			}
 		}
-		return rings;
+		return certificates;
 	}
 
 	private static void requireNoLegacyKeyring(final Path home) throws IOException
