@@ -25,12 +25,33 @@
 package io.github.astrapi69.mystic.crypt.gnupg;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.stream.Stream;
 
+import org.bouncycastle.bcpg.BCPGInputStream;
+import org.bouncycastle.bcpg.MPInteger;
+import org.bouncycastle.bcpg.SignaturePacket;
+import org.bouncycastle.bcpg.sig.RevocationReasonTags;
+import org.bouncycastle.openpgp.PGPException;
+import org.bouncycastle.openpgp.PGPSignature;
+import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.util.BigIntegers;
+import org.bouncycastle.util.encoders.Hex;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
+import io.github.astrapi69.mystic.crypt.provider.SecurityProviderSupport;
 
 /**
  * {@link GnuPgHome#certificateOf} against {@code gpg --export}: gpg keeps what it notes about a key
@@ -40,8 +61,17 @@ import org.junit.jupiter.api.io.TempDir;
 class CertificateOfAGnuPgHomeTest
 {
 
+	/** The bytes of one of the two numbers of an Ed25519 signature */
+	private static final int NUMBER_LENGTH = 32;
+
 	@TempDir
 	Path directory;
+
+	@BeforeAll
+	static void registerBouncyCastle()
+	{
+		SecurityProviderSupport.ensureBouncyCastle();
+	}
 
 	@Test
 	@DisplayName("the certificate is byte for byte the one gpg exports, without gpg's trust packets")
@@ -91,5 +121,77 @@ class CertificateOfAGnuPgHomeTest
 			assertArrayEquals(before, certificate);
 			assertArrayEquals(home.exportPublicKey(other), certificate);
 		}
+	}
+
+	@Test
+	@DisplayName("a number of a signature that starts with a zero byte keeps that byte, as gpg keeps and exports it")
+	void certificateOf_aNumberThatStartsWithAZeroByte_isWhatGpgExports() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			OpenPGPKey key = ThrowawayOpenPgpKeys.ed25519WithSigningSubkey(
+				"Owner <owner@example.org>", Instant.now().minus(Duration.ofDays(1)));
+			String primary = ThrowawayOpenPgpKeys.fingerprintOf(key);
+			SignaturePacket revocation = aRevocationWithANumberThatStartsWithAZeroByte(key);
+			byte[] numbers = asGpgWritesThem(revocation.getSignature());
+			home.importKeys(
+				ThrowawayOpenPgpKeys.publicKeyOf(key).getBytes(StandardCharsets.US_ASCII));
+			home.importKeys(withNumbers(revocation, numbers));
+			byte[] exported = home.exportPublicKey(primary);
+			assertTrue(Hex.toHexString(exported).contains(Hex.toHexString(numbers)),
+				"gpg hands the numbers on as they were given to it, else this test checks nothing");
+
+			byte[] certificate = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
+
+			assertArrayEquals(exported, certificate);
+		}
+	}
+
+	/** About one signature in 128 has such a number, so the key is revoked until one comes */
+	private static SignaturePacket aRevocationWithANumberThatStartsWithAZeroByte(
+		final OpenPGPKey key) throws PGPException, IOException
+	{
+		Instant revokedAt = key.getPrimaryKey().getCreationTime().toInstant();
+		while (true)
+		{
+			revokedAt = revokedAt.plusSeconds(1);
+			OpenPGPKey revoked = ThrowawayOpenPgpKeys.revoked(key, RevocationReasonTags.KEY_RETIRED,
+				revokedAt);
+			PGPSignature signature = revoked.getPrimaryKey().getPGPPublicKey()
+				.getSignaturesOfType(PGPSignature.KEY_REVOCATION).next();
+			SignaturePacket revocation = (SignaturePacket)new BCPGInputStream(
+				new ByteArrayInputStream(signature.getEncoded())).readPacket();
+			if (Stream.of(revocation.getSignature())
+				.anyMatch(number -> number.getValue().bitLength() <= 8 * (NUMBER_LENGTH - 1)))
+			{
+				return revocation;
+			}
+		}
+	}
+
+	/**
+	 * The numbers of an Ed25519 signature as the revocation certificate holds them that gpg writes
+	 * beside a new key: all bytes of each, a zero byte in front included, and then the length that
+	 * counts that byte. Bouncy Castle writes the shortest form
+	 */
+	private static byte[] asGpgWritesThem(final MPInteger... numbers)
+	{
+		ByteBuffer written = ByteBuffer.allocate(numbers.length * (2 + NUMBER_LENGTH));
+		for (MPInteger number : numbers)
+		{
+			byte[] allBytes = BigIntegers.asUnsignedByteArray(NUMBER_LENGTH, number.getValue());
+			int bits = allBytes[0] == 0 ? 8 * NUMBER_LENGTH : number.getValue().bitLength();
+			written.putShort((short)bits).put(allBytes);
+		}
+		return written.array();
+	}
+
+	private static byte[] withNumbers(final SignaturePacket signature, final byte[] numbers)
+		throws IOException
+	{
+		return new SignaturePacket(signature.getVersion(), signature.getSignatureType(),
+			signature.getKeyID(), signature.getKeyAlgorithm(), signature.getHashAlgorithm(),
+			signature.getHashedSubPackets(), signature.getUnhashedSubPackets(),
+			signature.getFingerPrint(), numbers, null).getEncoded();
 	}
 }
