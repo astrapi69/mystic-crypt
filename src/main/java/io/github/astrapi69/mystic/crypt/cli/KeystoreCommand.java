@@ -233,14 +233,19 @@ public class KeystoreCommand implements Runnable
 	 * What every keystore subcommand has in common: the options of the key store, and that the
 	 * password is overwritten once the subcommand is done, whether it did its work or refused it.
 	 */
-	abstract static class StoreCommand implements Callable<Integer>
+	public abstract static class StoreCommand implements Callable<Integer>
 	{
 
 		@Mixin
 		StoreOptions store;
 
+		/** Only the subcommands of {@link KeystoreCommand} are made of this */
+		StoreCommand()
+		{
+		}
+
 		@Override
-		public final Integer call() throws Exception
+		public Integer call() throws Exception
 		{
 			try
 			{

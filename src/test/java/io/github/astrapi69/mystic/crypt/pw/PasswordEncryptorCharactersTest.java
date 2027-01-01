@@ -64,9 +64,12 @@ class PasswordEncryptorCharactersTest
 	 *            compares characters with an encoded hash
 	 * @param hashOfText
 	 *            hashes a text
+	 * @param matchOfText
+	 *            compares a text with an encoded hash
 	 */
 	private record Algorithm(PasswordHashFormat format, Function<char[], String> hash,
-		BiPredicate<char[], String> match, Function<String, String> hashOfText) {
+		BiPredicate<char[], String> match, Function<String, String> hashOfText,
+		BiPredicate<String, String> matchOfText) {
 
 		@Override
 		public String toString()
@@ -92,15 +95,14 @@ class PasswordEncryptorCharactersTest
 	@SuppressWarnings("deprecation")
 	private static Stream<Algorithm> algorithms()
 	{
-		return Stream.of(
-			new Algorithm(PasswordHashFormat.ARGON2ID, ENCRYPTOR::hashPasswordArgon2id,
-				ENCRYPTOR::matchArgon2id, ENCRYPTOR::hashPasswordArgon2id),
+		return Stream.of(new Algorithm(PasswordHashFormat.ARGON2ID, ENCRYPTOR::hashPasswordArgon2id,
+			ENCRYPTOR::matchArgon2id, ENCRYPTOR::hashPasswordArgon2id, ENCRYPTOR::matchArgon2id),
 			new Algorithm(PasswordHashFormat.PBKDF2, ENCRYPTOR::hashPasswordPbkdf2,
-				ENCRYPTOR::matchPbkdf2, ENCRYPTOR::hashPasswordPbkdf2),
+				ENCRYPTOR::matchPbkdf2, ENCRYPTOR::hashPasswordPbkdf2, ENCRYPTOR::matchPbkdf2),
 			new Algorithm(PasswordHashFormat.BCRYPT, ENCRYPTOR::hashPasswordBcrypt,
-				ENCRYPTOR::matchBcrypt, ENCRYPTOR::hashPasswordBcrypt),
+				ENCRYPTOR::matchBcrypt, ENCRYPTOR::hashPasswordBcrypt, ENCRYPTOR::matchBcrypt),
 			new Algorithm(PasswordHashFormat.SCRYPT, ENCRYPTOR::hashPasswordScrypt,
-				ENCRYPTOR::matchScrypt, ENCRYPTOR::hashPasswordScrypt));
+				ENCRYPTOR::matchScrypt, ENCRYPTOR::hashPasswordScrypt, ENCRYPTOR::matchScrypt));
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -125,6 +127,20 @@ class PasswordEncryptorCharactersTest
 		assertTrue(algorithm.match().test(password.toCharArray(), encodedHash));
 		assertTrue(ENCRYPTOR.matchEncodedHash(password.toCharArray(), encodedHash));
 		assertFalse(ENCRYPTOR.matchEncodedHash((password + "x").toCharArray(), encodedHash));
+	}
+
+	@SuppressWarnings("deprecation")
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("algorithms")
+	@DisplayName("a hash made from characters is matched by the same text and by no other")
+	void aHashFromCharacters_isMatchedByTheSameText(final Algorithm algorithm)
+	{
+		String encodedHash = algorithm.hash().apply(password.toCharArray());
+
+		assertTrue(algorithm.matchOfText().test(password, encodedHash));
+		assertFalse(algorithm.matchOfText().test(password + "x", encodedHash));
+		assertTrue(ENCRYPTOR.matchEncodedHash(password, encodedHash));
+		assertFalse(ENCRYPTOR.matchEncodedHash(password + "x", encodedHash));
 	}
 
 	@ParameterizedTest(name = "{0}")
