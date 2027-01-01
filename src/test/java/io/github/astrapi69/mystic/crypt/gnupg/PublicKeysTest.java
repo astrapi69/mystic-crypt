@@ -44,6 +44,7 @@ import java.util.Iterator;
 import java.util.List;
 
 import org.bouncycastle.bcpg.PublicKeyPacket;
+import org.bouncycastle.bcpg.sig.KeyFlags;
 import org.bouncycastle.bcpg.sig.RevocationReasonTags;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
@@ -55,6 +56,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.github.astrapi69.mystic.crypt.openpgp.GpgShapedOpenPgpKey;
+import io.github.astrapi69.mystic.crypt.openpgp.KeyPackets;
 import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 
 /**
@@ -260,6 +263,26 @@ class PublicKeysTest
 		assertEquals(List.of(), comparison.publishedUserIds());
 		assertEquals(List.of(OWNER), comparison.userIdsNotPublished());
 		assertFalse(comparison.isUpToDate());
+	}
+
+	@Test
+	@DisplayName("a copy without any user ID does not say when the primary key expires, and still when a subkey does")
+	void aCopyWithoutAUserId_isComparedByTheExpiryOfItsSubkeys() throws Exception
+	{
+		Instant later = NOW.plus(20, ChronoUnit.DAYS);
+		GpgShapedOpenPgpKey history = GpgShapedOpenPgpKey.madeAt(MADE).certified(OWNER, MADE,
+			NOW.plus(10, ChronoUnit.DAYS), false);
+		OpenPGPKey expiring = history.key();
+		PGPPublicKeyRing published = withoutUserIds(ringOf(expiring));
+		byte[] boundAgain = history.bindingOfTheSubkey(NOW.minus(1, ChronoUnit.DAYS),
+			history.saying(KeyFlags.SIGN_DATA, later)).getEncoded();
+
+		assertEquals(List.of(), compared(encoded(expiring), published.getEncoded()).differences());
+		assertEquals(
+			List.of(new KeyDifference(fingerprintOf(subkeyOf(published)), false,
+				KeyDifferenceKind.ANOTHER_EXPIRY, null, later)),
+			compared(encoded(expiring), KeyPackets.joined(published.getEncoded(), boundAgain))
+				.differences());
 	}
 
 	@Test

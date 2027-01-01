@@ -423,6 +423,28 @@ public final class GpgShapedOpenPgpKey
 	}
 
 	/**
+	 * Has the primary key revoke a user ID in a signature that says somebody else made it
+	 *
+	 * @param userId
+	 *            the user ID
+	 * @param givenUp
+	 *            when the signature says it was made
+	 * @param named
+	 *            the key it names as its maker, in the signed part
+	 * @return this key
+	 */
+	public GpgShapedOpenPgpKey revokedInTheNameOf(final String userId, final Instant givenUp,
+		final PGPPublicKey named) throws PGPException
+	{
+		PGPSignatureSubpacketGenerator says = new PGPSignatureSubpacketGenerator();
+		says.setIssuerFingerprint(false, named);
+		primaryKey = PGPPublicKey.addCertification(primaryKey, userId,
+			generatorNamingNoMaker(made, PGPSignature.CERTIFICATION_REVOCATION, givenUp, says,
+				HashAlgorithmTags.SHA512).generateCertification(userId, primaryKey));
+		return this;
+	}
+
+	/**
 	 * The key as it is now
 	 *
 	 * @return the key with its secret parts
