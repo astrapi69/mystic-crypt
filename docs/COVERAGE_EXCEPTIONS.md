@@ -2,7 +2,7 @@
 
 Every line, branch and mutant that the suites do not cover or kill, with the reason. Companion to
 [TESTING.md](TESTING.md); measured on the same trees as the numbers there (2026-08-26; the
-`mystic-crypt` section again on 2026-12-30, commit `5b06c6c7`). The
+`mystic-crypt` section again on 2027-01-01, commit `5df3ae33`). The
 "equivalent mutant" judgements are reasoning from the source, checked by an adversarial
 verification stage that tried to construct a distinguishing test for each one - not a formal proof,
 except where noted below as verified by bytecode inspection (`javap -c`) or exhaustive fuzzing,
@@ -49,7 +49,7 @@ reset digest). Removing the guards killed the mutants and simplified the method 
 (PR #5). See ["Why not literal 100%"](#why-not-literal-100) for how the remaining three were told
 apart from those two.
 
-## `mystic-crypt` - 6 lines / 0 branches uncovered; 11 mutants not detected of 2639
+## `mystic-crypt` - 6 lines / 0 branches uncovered; 11 mutants not detected of 3040
 
 Uncovered lines:
 
@@ -97,14 +97,14 @@ Surviving mutants, each with its argument:
   the strip condition is observable from outside the method; see
   `FeldmanVSSEdgeCasesTest.reconstructSecretBytes_withANegativeExpectedLength_failsAfterTheLeadingZeroStrip`.
 
-- `OpenPgpSignatures.armored` (line 500, `ConditionalsBoundaryMutator`, `end >= 0` to `end > 0`): the
+- `OpenPgpSignatures.armored` (line 463, `ConditionalsBoundaryMutator`, `end >= 0` to `end > 0`): the
   last line of a block is searched from its first line on, or from the start of the text when there
   is no first line, in which case `begin >= 0` has already ended the loop. With a first line at or
   after 0 a last line can never start at 0, so the two variants differ for no input.
 
 **A return value nobody reads:**
 
-- `OpenPgpSigningSubkeys.signedAt` (line 242, `NullReturnValsMutator`, the lambda returns null
+- `OpenPgpSigningSubkeys.signedAt` (line 259, `NullReturnValsMutator`, the lambda returns null
   instead of `subpackets`): Bouncy Castle's `SignatureSubpacketsFunction` has to return a generator,
   and version 1.87 does not read it. `Utils.applyDefaultSubpackets`, the only caller of
   `SignatureParameters.applyToHashedSubpackets`, drops the answer and goes on with the generator it
@@ -241,11 +241,11 @@ earns its keep:
 ## Why not literal 100%
 
 `crypt-api` and `crypt-data` are at 100.0%. `mystic-crypt` is at 99.6% (10 survivors and 1 mutant
-without coverage of 2639, measured 2026-12-30 on `5b06c6c7`). This section is the answer to "why not
+without coverage of 3040, measured 2027-01-01 on `5df3ae33`). This section is the answer to "why not
 push those to 100% too" - worked through for every survivor that is argued to stay, not asserted in
 general: the ones below, and the seven argued in the `mystic-crypt` section alone
-(`WipingCharWriter.ensureRoomFor:115`, `OpenPgpSignatures.armored:500` and
-`OpenPgpSigningSubkeys.signedAt:242`, equivalent; `SecretInput.terminal:289`, `OwnersFile:378` and
+(`WipingCharWriter.ensureRoomFor:115`, `OpenPgpSignatures.armored:463` and
+`OpenPgpSigningSubkeys.signedAt:259`, equivalent; `SecretInput.terminal:289`, `OwnersFile:378` and
 `:187` and `KeystoreCommand.store:145`, bound to the environment). It was written
 after four rounds of exactly that push: the first round (PR #69) killed everything killable and
 argued the rest was equivalent; the second round (PR #5, PR #76) went back over every argued
