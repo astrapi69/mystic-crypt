@@ -35,6 +35,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import org.bouncycastle.gpg.keybox.KeyBlob;
 import org.bouncycastle.gpg.keybox.PublicKeyRingBlob;
@@ -98,14 +101,42 @@ public final class GnuPgHome
 	 */
 	public static List<KeyRingState> read(final Path home) throws IOException
 	{
+		return statesOf(home, every -> true).toList();
+	}
+
+	/**
+	 * Reads the one certificate that holds the key with the given fingerprint, a primary key or a
+	 * subkey, as {@link #read} does: what the other keys of the home say of it counts, for example
+	 * a revocation by its designated revoker. The state of no other certificate is worked out
+	 *
+	 * @param home
+	 *            the GnuPG home, for example {@code ~/.gnupg}
+	 * @param fingerprint
+	 *            the full fingerprint of the key, upper or lower case, with or without the spaces
+	 *            gpg prints between its groups
+	 * @return the certificate, empty when none of the home holds that key
+	 * @throws IOException
+	 *             when the home does not exist, holds a keyring of the format before GnuPG 2.1, or
+	 *             its keybox cannot be read
+	 */
+	public static Optional<KeyRingState> readCertificateOf(final Path home,
+		final String fingerprint) throws IOException
+	{
+		String wanted = fullFingerprint(fingerprint);
+		return statesOf(home, certificate -> isHeldBy(certificate, wanted)).findFirst();
+	}
+
+	private static Stream<KeyRingState> statesOf(final Path home,
+		final Predicate<PGPPublicKeyRing> wanted) throws IOException
+	{
 		requireHome(home);
 		SecretKeyFiles secretKeyFiles = SecretKeyFiles.in(home.resolve(PRIVATE_KEYS));
 		ImportedKeys keys = ImportedKeys
 			.ofAKeyRing(keyRingsOf(home).stream().map(OpenPGPCertificate::new).toList());
-		return keys
-			.certificates().stream().map(certificate -> stateOf(certificate,
-				keys.selfSignaturesOf(certificate), secretKeyFiles, home.resolve(REVOCATIONS)))
-			.toList();
+		return keys.certificates().stream()
+			.filter(certificate -> wanted.test(certificate.getPGPPublicKeyRing()))
+			.map(certificate -> stateOf(certificate, keys.selfSignaturesOf(certificate),
+				secretKeyFiles, home.resolve(REVOCATIONS)));
 	}
 
 	/**
@@ -195,17 +226,15 @@ public final class GnuPgHome
 		final String wanted) throws IOException
 	{
 		requireHome(home);
-		for (KeyboxCertificate certificate : certificatesOf(home))
-		{
-			for (PGPPublicKey key : certificate.ring())
-			{
-				if (wanted.equals(fingerprintOf(key)))
-				{
-					return Optional.of(certificate);
-				}
-			}
-		}
-		return Optional.empty();
+		return certificatesOf(home).stream()
+			.filter(certificate -> isHeldBy(certificate.ring(), wanted)).findFirst();
+	}
+
+	/** Whether one of the keys of a certificate has the given fingerprint */
+	private static boolean isHeldBy(final PGPPublicKeyRing certificate, final String wanted)
+	{
+		return StreamSupport.stream(certificate.spliterator(), false)
+			.anyMatch(key -> wanted.equals(fingerprintOf(key)));
 	}
 
 	private static void requireHome(final Path home) throws NoSuchFileException

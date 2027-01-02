@@ -87,10 +87,11 @@ import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
  * the reason instead of being written. So is the signature of a file that changes while it is
  * signed.
  * <p>
- * The certificate of the key is read by itself. A revocation by a designated revoker, another key
- * that may revoke this one, is not looked for, also where the revoker's public key is at hand, and
- * does not keep the key from signing. {@code OpenPgpSignatures} refuses a signature made after it,
- * gpg does once it has the revoker's public key.
+ * A revocation by a designated revoker, another key that may revoke this one, needs the public key
+ * of the revoker to be checked. A GnuPG home that holds it keeps the revoked key from signing, as
+ * gpg does. From a secret key file the certificate of the key is read by itself: such a revocation
+ * is not looked for there and does not keep the key from signing. {@code OpenPgpSignatures} refuses
+ * a signature made after it, gpg does once it has the revoker's public key.
  * <p>
  * The key comes from one of two places. A secret key file is what
  * {@code gpg --armor --export-secret-subkeys} or {@code --export-secret-keys} writes: one or more
@@ -314,6 +315,7 @@ public final class OpenPgpSigner
 			.getKey(new KeyIdentifier(HexFormat.of().parseHex(fingerprint)));
 		Date now = Date.from(clock.instant());
 		requireAbleToSign(signingKey, fingerprint, now, implementation.policy());
+		requireNotRevokedIn(gnupgHome, fingerprint);
 		Path keyFile = GnuPgHome.secretKeyFileOf(gnupgHome, fingerprint)
 			.orElseThrow(() -> new InvalidKeyException(gnupgHome
 				+ " holds no secret part of the key " + fingerprint + ": it lies elsewhere"));
@@ -358,6 +360,24 @@ public final class OpenPgpSigner
 		if (!new KeySelfSignatures(signingKey.getCertificate()).isForSigning(signingKey, now))
 		{
 			throw new InvalidKeyException("the key " + fingerprint + " is not marked for signing");
+		}
+	}
+
+	/**
+	 * Refuses a key that counts by what its certificate says and is revoked by what the home holds
+	 * besides: a revocation its designated revoker made, whose key lies there too
+	 */
+	private static void requireNotRevokedIn(final Path gnupgHome, final String fingerprint)
+		throws IOException, InvalidKeyException
+	{
+		// a subkey is revoked as well when its primary key is
+		boolean revoked = GnuPgHome.readCertificateOf(gnupgHome, fingerprint).stream()
+			.flatMap(certificate -> certificate.keys().stream())
+			.anyMatch(key -> key.fingerprint().equals(fingerprint) && key.revoked() != null);
+		if (revoked)
+		{
+			throw new InvalidKeyException(gnupgHome + " holds a revocation of the key "
+				+ fingerprint + " or of its primary key");
 		}
 	}
 

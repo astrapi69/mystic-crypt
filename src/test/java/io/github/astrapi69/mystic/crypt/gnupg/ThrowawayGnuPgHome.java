@@ -187,6 +187,20 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 		return primaryFingerprintOf(userId);
 	}
 
+	/**
+	 * Generates a primary key that never expires and names another key of this home as its
+	 * designated revoker, the one that may revoke it
+	 *
+	 * @return the fingerprint of the new primary key
+	 */
+	String generateNaming(final String revoker, final String userId, final String algorithm,
+		final String usage) throws IOException
+	{
+		generating(passphrase, "--add-desig-revoker", revoker, "--quick-gen-key", userId, algorithm,
+			usage, "0");
+		return primaryFingerprintOf(userId);
+	}
+
 	/** Adds a subkey to the key with the given fingerprint */
 	public void addSubkey(final String fingerprint, final String algorithm, final String usage,
 		final String expiry) throws IOException
@@ -289,6 +303,27 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	{
 		return run("y\n1\n\ny\n".getBytes(StandardCharsets.UTF_8), "--no-batch", "--command-fd",
 			"0", "--desig-revoke", fingerprint);
+	}
+
+	/**
+	 * Has the designated revoker of a key revoke it and takes the revocation into this home. gpg
+	 * adds it, and then ends with an error all the same: it takes the file it wrote itself for an
+	 * invalid revocation of the revoker as well. So the key listing says whether it arrived
+	 */
+	void revokeWithItsDesignatedRevoker(final String fingerprint) throws IOException
+	{
+		byte[] revoked = revokeAsItsDesignatedRevoker(fingerprint);
+		try
+		{
+			importKeys(revoked);
+		}
+		catch (IOException exception)
+		{
+			if (!isRevoked(fingerprint))
+			{
+				throw exception;
+			}
+		}
 	}
 
 	/**
