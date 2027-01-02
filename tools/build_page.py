@@ -9,7 +9,7 @@ REPO = "https://github.com/astrapi69/mystic-crypt"
 DESCRIPTION = ("Java cryptography library: AES-GCM, Ed25519, X25519, ML-KEM and ML-DSA, "
                "PEM/PKCS#8 and OpenPGP key reading, Argon2id. Requires JDK 25.")
 TITLE = "mystic-crypt: Java encryption, signature and key library"
-VERSION = "14.1"
+VERSION = "14.2"
 
 FAQ = [
  ("Which Java version does mystic-crypt need?",
@@ -159,7 +159,7 @@ HEADER = f"""<body>
 &lt;/dependency&gt;</code></pre>
 
         <h3>Command line</h3>
-        <p>The published <code>-all</code> jar runs the command line tool. Pass secrets through standard input
+        <p>The runnable <code>-all</code> jar of the <a href="{REPO}/releases/latest">GitHub release</a> runs the command line tool. Pass secrets through standard input
           rather than as arguments, because an argument is visible to other processes and lands in the shell history:</p>
         <pre><code>java -jar mystic-crypt-{VERSION}-all.jar hash --password-stdin &lt; password.txt</code></pre>
       </div>
@@ -268,7 +268,7 @@ SecretKey received = MlKemKeyExchange.decapsulate(recipient.getPrivate(),
     <section id="cli">
       <div class="wrap">
         <h2>Command line</h2>
-        <p>The published <code>-all</code> artifact is a runnable jar:</p>
+        <p>The <code>-all</code> jar is a runnable jar. Since 14.2 it is attached to the <a href="{REPO}/releases/latest">GitHub release</a> with its signature; up to 14.1 it is on Maven Central:</p>
         <pre><code>java -jar mystic-crypt-{VERSION}-all.jar --help
 java -jar mystic-crypt-{VERSION}-all.jar hash --password-stdin &lt; password.txt
 java -jar mystic-crypt-{VERSION}-all.jar checksum --algorithm SHA-256 build.gradle</code></pre>
@@ -293,7 +293,7 @@ java -jar mystic-crypt-{VERSION}-all.jar checksum --algorithm SHA-256 build.grad
               <tr><td><code>share</code></td><td>Split a secret into shares and combine them back (Shamir secret sharing)</td></tr>
               <tr><td><code>keyx</code></td><td>Exchange a shared secret with another person: <code>new</code> on the recipient's side, <code>send</code> on the sender's, <code>receive</code> back on the recipient's</td></tr>
               <tr><td><code>convert</code></td><td>Say what a key or certificate file is, and convert it between PEM and DER or between PKCS#1 and PKCS#8</td></tr>
-              <tr><td><code>release-key</code></td><td>Look after an OpenPGP release key: <code>status</code> reads its state in a GnuPG home and changes nothing; <code>add-subkey</code> makes a new signing subkey, <code>revoke-subkey</code> revokes the one it takes the place of, and <code>copy-secret</code> copies single secret keys. Each of the three writes a new file and runs no gpg</td></tr>
+              <tr><td><code>release-key</code></td><td>Look after an OpenPGP release key: <code>status</code> reads its state in a GnuPG home and changes nothing; <code>add-subkey</code> makes a new signing subkey, <code>extend-subkey</code> gives one a later expiry, <code>revoke-subkey</code> revokes one that was replaced or that somebody else may have, <code>copy-secret</code> copies single secret keys, <code>revocation-certificate</code> prepares for the day the primary key is lost, and <code>export-public</code> and <code>check-public</code> write the public key and compare it with the copy others get. Each that writes puts a new file down and none runs gpg</td></tr>
             </tbody>
           </table>
         </div>
