@@ -81,6 +81,13 @@ id alone, in the CHANGELOG ("Releasing" in the README has the steps).
 
 Published so far:
 
+- [GHSA-fjg5-qr6j-mrjj](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-fjg5-qr6j-mrjj):
+  from 13.13 up to 14.1, `OpenPgpSignatures.verifyDetached` and `verify-openpgp`
+  could report a signature as valid although the key that made it had been
+  revoked or had expired before, for the forms of a revocation and of an expiry
+  the advisory lists, and could name a user ID the key never certified; fixed in
+  14.2. Check a signature again that one of these versions called valid and a
+  decision rests on.
 - [GHSA-5j32-45m9-432x](https://github.com/astrapi69/mystic-crypt/security/advisories/GHSA-5j32-45m9-432x):
   up to 13.17, `PrivateKeyDecryptor` decrypted with whatever RSA transformation
   its model names, PKCS #1 v1.5 padding included, so a service set to it that
