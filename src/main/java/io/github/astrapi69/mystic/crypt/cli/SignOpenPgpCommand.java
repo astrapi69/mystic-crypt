@@ -62,6 +62,7 @@ import picocli.CommandLine.Option;
  * terminal without echoing it; there is no option that takes it as an argument.
  */
 @Command(name = "sign-openpgp", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Make a detached OpenPGP signature (.asc) over a file, or over each of several, "
 		+ "with the key named by its full fingerprint, as gpg --local-user '<fingerprint>!' "
 		+ "--armor --detach-sign does; exit code 0 means written, 1 the key cannot sign, 2 an "

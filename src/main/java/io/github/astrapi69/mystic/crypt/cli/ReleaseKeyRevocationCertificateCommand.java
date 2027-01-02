@@ -44,6 +44,7 @@ import picocli.CommandLine.Option;
  * prevented it, a file that is there already for one.
  */
 @Command(name = "revocation-certificate", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Make the revocation certificate of a primary key, as gpg "
 		+ "--generate-revocation does, and write it into a new file: whoever imports it ends the "
 		+ "key for good, so keep it apart from the key. A colon in the file keeps it from being "

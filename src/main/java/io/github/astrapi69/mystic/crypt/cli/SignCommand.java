@@ -43,6 +43,7 @@ import picocli.CommandLine.Option;
  * {@code verify-signature} subcommand checks such a signature.
  */
 @Command(name = "sign", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	footer = InputLimit.HELP_SIGNATURE, //
 	description = "Sign a file (or standard input) with an RSA, ECDSA, DSA, Ed25519, ML-DSA or "
 		+ "SLH-DSA private key, from a PEM or DER file.")

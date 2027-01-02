@@ -34,6 +34,7 @@ import picocli.CommandLine.Option;
  * Hashes a password with Argon2id or PBKDF2 and prints the encoded hash.
  */
 @Command(name = "hash", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Hash a password with Argon2id or PBKDF2 and print the encoded hash.")
 public class HashCommand implements Callable<Integer>
 {

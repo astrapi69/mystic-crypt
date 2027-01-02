@@ -37,6 +37,7 @@ import picocli.CommandLine.Command;
  * subcommand writes into a GnuPG home.
  */
 @Command(name = "release-key", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Read the state of an OpenPGP release key, make a signing subkey for it, extend "
 		+ "or revoke one, copy single secret keys, make its revocation certificate, write the "
 		+ "public key into a file and compare it with the copy others get, with Bouncy Castle: "

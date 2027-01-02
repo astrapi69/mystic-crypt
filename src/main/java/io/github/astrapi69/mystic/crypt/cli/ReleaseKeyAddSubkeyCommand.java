@@ -47,6 +47,7 @@ import picocli.CommandLine.Option;
  * something else prevented it, a file that is there already for one.
  */
 @Command(name = "add-subkey", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Make a subkey that signs, bind it to the primary key and write it into a file "
 		+ "of its own, as gpg --export-secret-subkeys '<fingerprint>!' writes one: the primary "
 		+ "key is only a stub there. The primary key's file and every GnuPG home stay as they "

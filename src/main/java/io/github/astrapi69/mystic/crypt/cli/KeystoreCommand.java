@@ -64,6 +64,7 @@ import picocli.CommandLine.Spec;
  * type PKCS12, JKS or JCEKS.
  */
 @Command(name = "keystore", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Inspect and manage a Java key store (PKCS12, JKS or JCEKS).", //
 	subcommands = { KeystoreCommand.ListCommand.class, KeystoreCommand.CreateCommand.class,
 			KeystoreCommand.AddKeyPairCommand.class, KeystoreCommand.ImportCertificateCommand.class,
@@ -220,6 +221,7 @@ public class KeystoreCommand implements Runnable
 
 	/** Lists what a key store holds, one line per alias, followed by the entry count. */
 	@Command(name = "list", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		description = "List what a key store holds: alias, entry kind, algorithm, subject, "
 			+ "validity end and SHA-256 fingerprint.")
 	public static class ListCommand implements Callable<Integer>
@@ -274,6 +276,7 @@ public class KeystoreCommand implements Runnable
 
 	/** Creates a new, empty key store file. */
 	@Command(name = "create", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		description = "Create a new, empty key store.")
 	public static class CreateCommand implements Callable<Integer>
 	{
@@ -313,6 +316,7 @@ public class KeystoreCommand implements Runnable
 	 * the given alias.
 	 */
 	@Command(name = "add-keypair", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		description = "Generate a key pair with a self-signed certificate and store it under an alias.")
 	public static class AddKeyPairCommand implements Callable<Integer>
 	{
@@ -395,6 +399,7 @@ public class KeystoreCommand implements Runnable
 
 	/** Imports a certificate from a PEM or DER file and stores it under the given alias. */
 	@Command(name = "import-cert", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		description = "Import a certificate from a PEM or DER file.")
 	public static class ImportCertificateCommand implements Callable<Integer>
 	{
@@ -440,6 +445,7 @@ public class KeystoreCommand implements Runnable
 
 	/** Writes the certificate stored under an alias as PEM. */
 	@Command(name = "export-cert", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		description = "Write the certificate of an alias as PEM.")
 	public static class ExportCertificateCommand implements Callable<Integer>
 	{
@@ -484,6 +490,7 @@ public class KeystoreCommand implements Runnable
 
 	/** Removes an alias from a key store file. */
 	@Command(name = "delete", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		description = "Remove an alias from a key store.")
 	public static class DeleteCommand implements Callable<Integer>
 	{

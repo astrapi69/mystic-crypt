@@ -49,3 +49,13 @@ tasks.withType(AbstractArchiveTask).configureEach {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
 }
+
+// `mystic-crypt --version` reads the version from this resource, since the manifest of an application
+// that merges this library into its own jar names the application's version.
+processResources {
+    def release = [projectVersion: project.version.toString()]
+    inputs.properties(release)
+    filesMatching('io/github/astrapi69/mystic/crypt/cli/release.properties') {
+        expand(release)
+    }
+}

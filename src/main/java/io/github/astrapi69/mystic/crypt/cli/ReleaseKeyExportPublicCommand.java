@@ -43,6 +43,7 @@ import picocli.CommandLine.Option;
  * cannot be written, one that is there already for one.
  */
 @Command(name = "export-public", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Write the public key a GnuPG home holds into a new file, as gpg --armor "
 		+ "--export does. Exit codes: 0 written, 1 the key is not in the home, 2 an error.")
 public class ReleaseKeyExportPublicCommand implements Callable<Integer>
