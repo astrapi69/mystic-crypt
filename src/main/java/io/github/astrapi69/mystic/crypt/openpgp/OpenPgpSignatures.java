@@ -40,6 +40,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import org.bouncycastle.bcpg.SignaturePacket;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPObjectFactory;
 import org.bouncycastle.openpgp.PGPSignature;
@@ -98,6 +99,9 @@ import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures;
  * signed one only in its line endings matches it, as it does for gpg. The answer names the
  * {@link OpenPgpSignatureCheck#kind() kind} of the signature, so that "valid" is not read as "byte
  * for byte" where the signature does not say that.</li>
+ * <li>A signature gpg made with an Ed448 key cannot be checked here: gpg writes it in version 5,
+ * for which the implementation computes another hash. The answer is "not valid", and its reason
+ * says so.</li>
  * </ul>
  */
 public final class OpenPgpSignatures
@@ -226,8 +230,7 @@ public final class OpenPgpSignatures
 			update(signature, file);
 			if (!document.verify())
 			{
-				return signer.notValid("it does not match the file: the file is not the one that "
-					+ "was signed, or the signature belongs to another file");
+				return signer.notValid(whyItDoesNotMatch(signature));
 			}
 			requireAccepted(document, implementation.policy());
 			Optional<String> whyNot = whyTheKeyDidNotCount(signingKey, selfSignatures, madeAt);
@@ -250,6 +253,19 @@ public final class OpenPgpSignatures
 				.toString(unverifiable.getMessage(), unverifiable.getClass().getSimpleName()));
 		}
 		return signer.judgedNow(document, now, userIdsThen);
+	}
+
+	/**
+	 * For version 5 gpg hashes six more bytes of a detached signature than the implementation does,
+	 * so such a signature never matches, whether the file was changed or not
+	 */
+	private static String whyItDoesNotMatch(final PGPSignature signature)
+	{
+		return signature.getVersion() == SignaturePacket.VERSION_5
+			? "it has version 5, as gpg writes it for an Ed448 key, and such a signature over a "
+				+ "file cannot be checked here; gpg --verify checks it"
+			: "it does not match the file: the file is not the one that was signed, or the "
+				+ "signature belongs to another file";
 	}
 
 	private static OpenPgpSignatureKind kindOf(final PGPSignature signature)
