@@ -1,6 +1,75 @@
 ## Change log
 ----------------------
 
+Version 14.2
+---------------
+
+A minor release: `release-key` extends the expiry of a subkey, revokes one somebody else may have, prepares the
+revocation certificate of the primary key and compares the public key with the copy others get, all without gpg. A key
+that gpg only imported signs from its home, and the runnable jar comes with the GitHub release instead of from Maven
+Central. Everything 14.1 wrote is read as before.
+
+SECURITY:
+
+- Security fix; its advisory is published after this release.
+
+ADDED:
+
+- `release-key extend-subkey` gives a subkey a later expiry, without gpg, one that has expired already too: it reads the
+  primary key from its secret key file and the subkey from the public key, and writes the public key with the new day
+  into a new file, which `gpg --import` takes. The subkey stays the same key: a GnuPG home that has its secret part goes
+  on signing once it has imported the file. A secret key file keeps the old expiry; `copy-secret --certificate` makes a
+  copy of it with the new one. In the library it is `OpenPgpSubkeyExpiries.extend` (PR #502).
+- `release-key revoke-subkey --reason compromised` revokes a subkey whose secret part somebody else may have. As before,
+  it writes the public key with the revocation into a new file and changes nothing else: for whoever has imported that
+  file, nothing the subkey ever signed counts any more. Without the option the reason stays "superseded", and a subkey
+  revoked so can still be revoked as compromised, dated later than the first time, since gpg drops a revocation that is
+  not. In the library it is `OpenPgpSubkeyRevocations.revoke` with a `SubkeyRevocationReason` (PR #504).
+- `release-key revocation-certificate` makes the revocation certificate of a primary key from its secret key file, in the
+  form gpg gives its own. In the library it is `OpenPgpRevocationCertificates.make` (PR #501).
+- `release-key export-public` writes the public key of a GnuPG home into a new file, and `release-key check-public`
+  compares the public key in the home with a copy others get, for example a file downloaded from a key server, and says
+  which subkeys, expiries and revocations differ and which user IDs the copy lacks. In the library they are
+  `PublicKeys.armored` and `PublicKeys.compare` (PR #500).
+- `release-key copy-secret --certificate` makes a copy of a secret key that also says what the public key says of it, a
+  later expiry for one; without it a copy says what the file with the secret keys said when it was written. In the
+  library it is `OpenPgpSecretKeyCopies.copy` with the file of the public key (PR #503).
+
+CHANGED:
+
+- The runnable jar, `mystic-crypt-14.2-all.jar`, is attached to the GitHub release with its signature and is no longer on
+  Maven Central; up to 14.1 it stays there. Whoever loads it from there, with the classifier `all` or as the variant
+  `shadowRuntimeElements` of the Gradle metadata, changes the address (PR #494).
+- The javadoc jar carries no web fonts and is 4 MB smaller (PR #495).
+- The record `KeyState` has two components more, `revoked` and `revokedForEverythingSigned`, and
+  `release-key status --json` two fields of the same names for each key. The constructor of 14.1 stays; a record pattern
+  over its seven components does not compile any more (PR #497, PR #504).
+- crypt-data 13.5 instead of 13.4. Its runtime dependencies are those of 13.4, so no other dependency moves with it
+  (PR #508).
+- test-results-complete 1.2 for the build (PR #508).
+
+FIXED:
+
+- Signing from a GnuPG home (`sign-openpgp --gnupg-home`, `OpenPgpSigner.signDetachedFromGnuPgHome`) also works with a
+  key that `gpg --batch --import` has taken and gpg has not used itself yet; until 14.1 the right passphrase was refused
+  as wrong. One imported under the old checksum of two octets is still refused, with that as the reason (PR #496).
+- `release-key status`, `GnuPgHome.read` and `KeyState` say since when a key is revoked, and whether nothing it signed
+  counts any more; until 14.1 a revoked key or subkey was shown like one in use (PR #497, PR #504).
+- `verify-openpgp` no longer ends with an error when a primary key that can only encrypt stands twice in the file of
+  public keys, and no longer refuses a good signature because a subkey or a user ID of its key stands there twice
+  (PR #509).
+- `verify-openpgp` and `release-key status` take a revocation made by a designated revoker into account when the
+  revoker's public key is in the key file or in the home. When it is not in the key file, `verify-openpgp` does not
+  accept a signature that revocation would rule out, and names the fingerprint that is missing. Signing and the commands
+  that change a key do not look for such a revocation (PR #509).
+- `GnuPgHome.certificateOf` gives the certificate as `gpg --export` writes it; until 14.1 it also held the trust packets
+  of the key ring, which are gpg's own notes, and the signatures marked as local, which are not meant for others. The
+  packets are copied as gpg keeps them (PR #498, PR #507).
+- A primary key whose first user ID was revoked, an address that was given up, signs, gets and revokes subkeys and has
+  its signatures accepted, as long as another user ID counts; once it has expired, it is refused as expired. Until 14.1
+  `sign-openpgp`, `verify-openpgp`, `release-key add-subkey` and `release-key revoke-subkey` said that the key is revoked
+  (PR #505, PR #509).
+
 Version 14.1
 ---------------
 

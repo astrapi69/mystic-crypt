@@ -50,7 +50,7 @@ JDK 21) instead of carrying Bouncy Castle fallbacks for what the JDK already pro
 
 ## Installation
 
-Latest release on Maven Central: 14.1
+Latest release on Maven Central: 14.2
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.astrapi69/mystic-crypt.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.astrapi69/mystic-crypt)
 
@@ -58,7 +58,7 @@ Latest release on Maven Central: 14.1
 
 ```toml
 [versions]
-mystic-crypt-version = "14.1"
+mystic-crypt-version = "14.2"
 
 [libraries]
 mystic-crypt = { module = "io.github.astrapi69:mystic-crypt", version.ref = "mystic-crypt-version" }
@@ -74,7 +74,7 @@ dependencies {
 
 ```groovy
 dependencies {
-    implementation "io.github.astrapi69:mystic-crypt:14.1"
+    implementation "io.github.astrapi69:mystic-crypt:14.2"
 }
 ```
 
@@ -84,7 +84,7 @@ dependencies {
 <dependency>
     <groupId>io.github.astrapi69</groupId>
     <artifactId>mystic-crypt</artifactId>
-    <version>14.1</version>
+    <version>14.2</version>
 </dependency>
 ```
 
@@ -221,7 +221,7 @@ involved, and, just as importantly, what is deliberately *not* implemented and w
 Maven Central, beside the library:
 
 ```shell
-java -jar mystic-crypt-14.1-all.jar --help
+java -jar mystic-crypt-14.2-all.jar --help
 ```
 
 | Command | Description |
@@ -255,8 +255,8 @@ accounts can read that file, with the command that changes it. It is a remark: t
 code and the file stay the same.
 
 ```shell
-java -jar mystic-crypt-14.1-all.jar hash --password-stdin < password.txt
-java -jar mystic-crypt-14.1-all.jar checksum --algorithm SHA-256 build.gradle
+java -jar mystic-crypt-14.2-all.jar hash --password-stdin < password.txt
+java -jar mystic-crypt-14.2-all.jar checksum --algorithm SHA-256 build.gradle
 ```
 
 ## Documentation
@@ -382,8 +382,8 @@ described the fix about two hours before the advisory was published (#337).
 Pull requests are welcome, fork [astrapi69/mystic-crypt](https://github.com/astrapi69/mystic-crypt/fork)
 and [open a PR](https://github.com/astrapi69/mystic-crypt/pull/new/develop) against `develop`.
 
-Please add tests for your change. Measured 2026-12-30 at `5b06c6c7`: 3200 tests, 99.89% line and
-100% branch coverage, and a PIT mutation score of 99.6% (2628 of 2639 mutants; each survivor is
+Please add tests for your change. Measured 2027-01-01 at `5df3ae33`: 3533 tests, 99.90% line and
+100% branch coverage, and a PIT mutation score of 99.6% (3029 of 3040 mutants; each survivor is
 named in [docs/COVERAGE_EXCEPTIONS.md](docs/COVERAGE_EXCEPTIONS.md), the numbers are in
 [docs/TESTING.md](docs/TESTING.md#numbers)). The [conventions for contributors](docs/TESTING.md#conventions-for-contributors)
 describe what a good test looks like here, parameterized with records, a property assertion plus
