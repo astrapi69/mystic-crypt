@@ -249,22 +249,22 @@ public class KeystoreCommand implements Runnable
 		{
 			try
 			{
-				return workOnTheStore();
+				workOnTheStore();
 			}
 			finally
 			{
 				store.forgetThePassword();
 			}
+			return 0;
 		}
 
 		/**
 		 * Does what the subcommand is for.
 		 *
-		 * @return the exit code
 		 * @throws Exception
 		 *             if the key store cannot be read or written, or the call is refused
 		 */
-		abstract Integer workOnTheStore() throws Exception;
+		abstract void workOnTheStore() throws Exception;
 	}
 
 	/** Lists what a key store holds, one line per alias, followed by the entry count. */
@@ -286,7 +286,7 @@ public class KeystoreCommand implements Runnable
 		}
 
 		@Override
-		Integer workOnTheStore() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			KeyStore keyStore = store.open();
 			int count = 0;
@@ -314,7 +314,6 @@ public class KeystoreCommand implements Runnable
 				count++;
 			}
 			System.out.println(count + " entries");
-			return 0;
 		}
 	}
 
@@ -336,7 +335,7 @@ public class KeystoreCommand implements Runnable
 		}
 
 		@Override
-		Integer workOnTheStore() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			if (store.file.exists())
 			{
@@ -347,7 +346,6 @@ public class KeystoreCommand implements Runnable
 			empty.load(null, store.password());
 			store(empty, store.file, store.password());
 			System.out.println("created " + store.file);
-			return 0;
 		}
 	}
 
@@ -397,7 +395,7 @@ public class KeystoreCommand implements Runnable
 		CommandSpec spec;
 
 		@Override
-		Integer workOnTheStore() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			KeyPairGeneratorAlgorithm keyAlgorithm = CliSupport.parseKeyPairAlgorithm(algorithm);
 			String signatureAlgorithm = signatureAlgorithmFor(keyAlgorithm);
@@ -429,7 +427,6 @@ public class KeystoreCommand implements Runnable
 				new Certificate[] { certificate });
 			store(keyStore, store.file, store.password());
 			System.out.println("added '" + alias + "' (" + keyAlgorithm + ")");
-			return 0;
 		}
 	}
 
@@ -459,7 +456,7 @@ public class KeystoreCommand implements Runnable
 		File certificate;
 
 		@Override
-		Integer workOnTheStore() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			KeyStore keyStore = store.open();
 			if (keyStore.containsAlias(alias))
@@ -471,7 +468,6 @@ public class KeystoreCommand implements Runnable
 			keyStore.setCertificateEntry(alias, imported);
 			store(keyStore, store.file, store.password());
 			System.out.println("imported the certificate as '" + alias + "'");
-			return 0;
 		}
 	}
 
@@ -501,7 +497,7 @@ public class KeystoreCommand implements Runnable
 		File out;
 
 		@Override
-		Integer workOnTheStore() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			KeyStore keyStore = store.open();
 			Certificate certificate = KeyStoreExtensions.getCertificate(keyStore, alias);
@@ -512,7 +508,6 @@ public class KeystoreCommand implements Runnable
 			}
 			CertificateWriter.writeInPemFormat(x509, out);
 			System.out.println("exported '" + alias + "' to " + out);
-			return 0;
 		}
 	}
 
@@ -537,7 +532,7 @@ public class KeystoreCommand implements Runnable
 		String alias;
 
 		@Override
-		Integer workOnTheStore() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			// deliberately not KeyStoreExtensions.deleteAlias: that loads the file as JKS
 			// regardless of its real type and would write a PKCS12 store back in another format
@@ -550,7 +545,6 @@ public class KeystoreCommand implements Runnable
 			keyStore.deleteEntry(alias);
 			store(keyStore, store.file, store.password());
 			System.out.println("deleted '" + alias + "'");
-			return 0;
 		}
 	}
 }
