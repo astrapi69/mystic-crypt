@@ -24,6 +24,7 @@
  */
 package io.github.astrapi69.mystic.crypt.openpgp.certificate;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -31,10 +32,12 @@ import java.time.Instant;
 import java.util.List;
 
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
+import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPUserId;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 import org.junit.jupiter.api.Test;
 
+import io.github.astrapi69.mystic.crypt.openpgp.GpgShapedOpenPgpKey;
 import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 
 /**
@@ -62,5 +65,34 @@ class ImportedKeysTest
 		assertSame(keys.selfSignaturesOf(first), keys.selfSignaturesOf(first));
 		assertNotSame(keys.selfSignaturesOf(first),
 			keys.selfSignaturesOf(keys.certificates().getLast()));
+	}
+
+	/** Made again it would say the same, and for a large one that takes long */
+	@Test
+	void aKeyThatStandsInTheFileOnce_isTheOneThatWasRead() throws Exception
+	{
+		OpenPGPCertificate read = newCertificate();
+
+		assertSame(read, new ImportedKeys(List.of(read), List.of(), new BcOpenPGPImplementation())
+			.certificates().getFirst());
+	}
+
+	@Test
+	void twoCopiesOfAKey_areOneWithTheUserIdsOfBoth() throws Exception
+	{
+		Instant made = Instant.now();
+		String first = "Release <release@example.org>";
+		String second = "Release <release@example.com>";
+		OpenPGPKey one = GpgShapedOpenPgpKey.madeAt(made).certified(first, made, null, false).key();
+		OpenPGPKey another = GpgShapedOpenPgpKey.anotherCopyOf(one)
+			.certified(second, made, null, false).key();
+
+		List<OpenPGPCertificate> keys = new ImportedKeys(
+			List.of(one.toCertificate(), another.toCertificate()), List.of(),
+			new BcOpenPGPImplementation()).certificates();
+
+		assertEquals(1, keys.size());
+		assertEquals(List.of(first, second),
+			keys.getFirst().getAllUserIds().stream().map(OpenPGPUserId::getUserId).toList());
 	}
 }

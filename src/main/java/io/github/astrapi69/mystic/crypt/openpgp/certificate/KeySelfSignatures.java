@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.bouncycastle.bcpg.PublicKeyPacket;
@@ -294,10 +295,11 @@ public final class KeySelfSignatures
 	public Optional<OpenPGPComponentSignature> overTheKeyAlone(final OpenPGPComponentKey key,
 		final Date at)
 	{
+		Predicate<OpenPGPComponentSignature> holdsThen = signature -> signature.isEffectiveAt(at);
 		return key.isPrimaryKey()
-			? latest(verifiedOver(key).filter(signature -> signature.isEffectiveAt(at)))
+			? latest(verifiedOver(key).filter(holdsThen))
 			: latest(verifiedOver(key).filter(signature -> !signature.getCreationTime().after(at)))
-				.filter(signature -> signature.isEffectiveAt(at));
+				.filter(holdsThen);
 	}
 
 	/** For a primary key the certification of every user ID and picture that counts */

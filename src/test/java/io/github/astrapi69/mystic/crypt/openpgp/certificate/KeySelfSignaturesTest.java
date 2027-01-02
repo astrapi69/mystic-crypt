@@ -24,6 +24,7 @@
  */
 package io.github.astrapi69.mystic.crypt.openpgp.certificate;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -33,14 +34,20 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 
+import org.bouncycastle.bcpg.sig.KeyFlags;
+import org.bouncycastle.openpgp.PGPSignature;
+import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
+import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPUserId;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.junit.jupiter.api.Test;
 
 import io.github.astrapi69.mystic.crypt.openpgp.GpgShapedOpenPgpKey;
 import io.github.astrapi69.mystic.crypt.openpgp.KeyPackets;
 import io.github.astrapi69.mystic.crypt.openpgp.KeyPackets.Place;
+import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 
 /**
  * What a key says of itself is asked for once, however often the key repeats it. What it says is
@@ -51,6 +58,29 @@ class KeySelfSignaturesTest
 
 	private static final Instant MADE = Instant.now().minus(400, ChronoUnit.DAYS)
 		.truncatedTo(ChronoUnit.SECONDS);
+
+	private static final Date NOW = new Date();
+
+	private static final String OWNER = "Release <release@example.org>";
+
+	private static Instant daysAgo(final int days)
+	{
+		return NOW.toInstant().minus(days, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+	}
+
+	/** What a signature says that holds for twenty days itself */
+	private static PGPSignatureSubpacketGenerator forTwentyDays(
+		final PGPSignatureSubpacketGenerator says)
+	{
+		says.setSignatureExpirationTime(false, Duration.ofDays(20).toSeconds());
+		return says;
+	}
+
+	private static List<String> userIdsThatCount(final OpenPGPKey key)
+	{
+		return new KeySelfSignatures(key.toCertificate()).userIdsThatCount(NOW).stream()
+			.map(OpenPGPUserId::getUserId).toList();
+	}
 
 	/**
 	 * A picture that stands in the key many times is asked once. Asked each time, with the
@@ -76,5 +106,66 @@ class KeySelfSignaturesTest
 
 		assertTrue(assertTimeout(Duration.ofSeconds(1),
 			() -> selfSignatures.counts(certificate.getPrimaryKey(), new Date())));
+	}
+
+	/** The earlier one, which has not run out, says what the key is for */
+	@Test
+	void aSignatureOverTheKeyThatHeldForTwentyDays_isPassedOverAfterwards() throws Exception
+	{
+		GpgShapedOpenPgpKey history = GpgShapedOpenPgpKey.madeAt(MADE);
+		OpenPGPCertificate certificate = history
+			.certified(OWNER, MADE, history.saying(GpgShapedOpenPgpKey.NOT_SAID, null))
+			.signedAlone(MADE, GpgShapedOpenPgpKey.SIGNS, null)
+			.signedAlone(daysAgo(60),
+				forTwentyDays(history.saying(GpgShapedOpenPgpKey.CERTIFIES, null)))
+			.key().toCertificate();
+		KeySelfSignatures selfSignatures = new KeySelfSignatures(certificate);
+
+		assertTrue(selfSignatures.isForSigning(certificate.getPrimaryKey(), NOW));
+	}
+
+	/** What it signed in between was signed by a subkey that was bound */
+	@Test
+	void aSubkeyThatWasBoundAgain_wasBoundBefore() throws Exception
+	{
+		GpgShapedOpenPgpKey history = GpgShapedOpenPgpKey.madeAt(MADE).certified(OWNER, MADE, null,
+			false);
+		OpenPGPKey key = history.key();
+		byte[] again = history
+			.bindingOfTheSubkey(daysAgo(10), history.saying(KeyFlags.SIGN_DATA, null)).getEncoded();
+		OpenPGPCertificate certificate = KeyPackets.keyWith(key, again, Place.AT_THE_END)
+			.toCertificate();
+
+		assertTrue(new KeySelfSignatures(certificate).isVouchedFor(
+			certificate.getSubkeys().values().iterator().next(), Date.from(daysAgo(60))));
+	}
+
+	/** A signature counts for the key it names, and the user ID was not given up by that one */
+	@Test
+	void aUserIdRevokedInTheNameOfAnotherKey_counts() throws Exception
+	{
+		OpenPGPKey another = ThrowawayOpenPgpKeys
+			.ed25519WithSigningSubkey("Other <other@example.org>", MADE);
+
+		assertEquals(List.of(OWNER),
+			userIdsThatCount(GpgShapedOpenPgpKey.madeAt(MADE).certified(OWNER, MADE, null, false)
+				.revokedInTheNameOf(OWNER, daysAgo(60), another.getPrimaryKey().getPGPPublicKey())
+				.key()));
+	}
+
+	@Test
+	void aUserIdBeforeASignatureOverTheKeyThatHasRunOut_counts() throws Exception
+	{
+		GpgShapedOpenPgpKey history = GpgShapedOpenPgpKey.madeAt(MADE).certified(OWNER, MADE, null,
+			false);
+		OpenPGPKey key = history.key();
+		PGPSignature overTheKey = history
+			.signedAlone(daysAgo(60),
+				forTwentyDays(history.saying(GpgShapedOpenPgpKey.SIGNS, null)))
+			.key().getPrimaryKey().getPGPPublicKey().getSignaturesOfType(PGPSignature.DIRECT_KEY)
+			.next();
+
+		assertEquals(List.of(OWNER), userIdsThatCount(
+			KeyPackets.keyWith(key, overTheKey.getEncoded(), Place.BEHIND_THE_USER_IDS)));
 	}
 }
