@@ -306,6 +306,7 @@ class PassphraseEnvelopeTest
 	 * answers it acts on are runtime exceptions (#182). Compiling this method is the first half of
 	 * the assertion - it declares nothing but GeneralSecurityException and calls every entry point
 	 */
+	@SuppressWarnings("deprecation")
 	@Test
 	@DisplayName("every entry point compiles in a method that declares only GeneralSecurityException")
 	void everyEntryPoint_needsNothingWiderThanGeneralSecurityException()
@@ -464,6 +465,7 @@ class PassphraseEnvelopeTest
 			"another marker is not this one");
 	}
 
+	@SuppressWarnings("deprecation")
 	@Test
 	@DisplayName("the passphrase can be handed over as a String, and that reads the same file")
 	void theStringOverload_readsWhatTheCharacterOverloadWrote() throws Exception
@@ -479,6 +481,7 @@ class PassphraseEnvelopeTest
 			PassphraseEnvelope.encrypt(VAULT_MAGIC, plaintext, PASSPHRASE.clone()), passphrase));
 	}
 
+	@SuppressWarnings("deprecation")
 	@Test
 	@DisplayName("the derived key is the one the cost and the salt say it is")
 	void theDerivedKey_followsSaltAndCost() throws Exception

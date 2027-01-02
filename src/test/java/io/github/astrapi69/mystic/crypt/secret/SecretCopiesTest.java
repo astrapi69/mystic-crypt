@@ -127,6 +127,7 @@ class SecretCopiesTest
 		assertTrue(shown.isEmpty(), "nothing to overwrite and nothing to show: " + shown);
 	}
 
+	@SuppressWarnings("deprecation")
 	@Test
 	@DisplayName("deriving a key from a String leaves no copy of the passphrase or the key behind")
 	void deriveKey_fromAString_leavesEveryCopyOverwritten() throws Exception
