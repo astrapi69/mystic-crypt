@@ -11,7 +11,7 @@ Central. Everything 14.1 wrote is read as before.
 
 SECURITY:
 
-- Security fix; its advisory is published after this release.
+- Security fix; its advisory is published after this release (GHSA-fjg5-qr6j-mrjj).
 
 ADDED:
 
