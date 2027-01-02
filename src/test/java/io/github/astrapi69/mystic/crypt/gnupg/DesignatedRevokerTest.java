@@ -35,12 +35,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 
 import org.bouncycastle.bcpg.HashAlgorithmTags;
@@ -120,6 +122,14 @@ class DesignatedRevokerTest
 			void happens(final DesignatedRevokerTest to) throws Exception
 			{
 				to.revoked(to.naming(to.revoker), SHA_512);
+			}
+		},
+
+		WITH_SHA_1 {
+			@Override
+			void happens(final DesignatedRevokerTest to) throws Exception
+			{
+				to.revoked(to.naming(to.revoker), SHA_1);
 			}
 		},
 
@@ -407,6 +417,30 @@ class DesignatedRevokerTest
 		assertEquals(List.of("", ""), reasons(publicKeys, signed));
 	}
 
+	/** gpg passes over it there; a revocation by the key itself counts wherever it stands */
+	@Test
+	void aRevocationByTheRevoker_countsWhereverItStands() throws Exception
+	{
+		history = naming(revoker);
+		byte[] key = publicKeyOf(history.key());
+		byte[] theRevoker = publicKeyOf(revoker);
+		byte[] revocation = revocationBy(revoker, REVOKED, SHA_512).getEncoded();
+		Instant signed = NOW.minusSeconds(60);
+		List<String> revoked = List.of(IS_REVOKED, IS_REVOKED);
+
+		assertEquals(revoked, reasons(fileOf(key, revocation, theRevoker), signed));
+		assertEquals(revoked, reasons(fileOf(key, theRevoker, revocation), signed));
+		assertEquals(revoked, reasons(fileOf(PublicKeys.armored(key),
+			PublicKeys.armored(theRevoker), inABlockOfItsOwn(revocation)), signed));
+	}
+
+	/** As gpg writes a revocation certificate */
+	private static byte[] inABlockOfItsOwn(final byte[] revocation) throws IOException
+	{
+		return new String(PublicKeys.armored(revocation), StandardCharsets.US_ASCII)
+			.replace("PGP SIGNATURE", "PGP PUBLIC KEY BLOCK").getBytes(StandardCharsets.US_ASCII);
+	}
+
 	/** RFC 9580, 5.2.1.12: gpg does not read it */
 	@Test
 	void aSubkeyTheDesignatedRevokerRevoked_isRevoked() throws Exception
@@ -476,6 +510,25 @@ class DesignatedRevokerTest
 	}
 
 	/**
+	 * gpg reads a revocation only with the key it stands with, and says "Good signature" of both
+	 */
+	@Test
+	void aRevocationNobodyCanCheck_isFoundWhereverItStands() throws Exception
+	{
+		history = naming(revoker);
+		byte[] key = publicKeyOf(history.key());
+		byte[] revocation = revocationBy(revoker, REVOKED, SHA_512).getEncoded();
+		byte[] another = publicKeyOf(naming(revoker).key());
+		Instant signed = NOW.minusSeconds(60);
+		List<String> mayBeRevoked = List.of(mayBeRevoked("the signer's primary key"),
+			mayBeRevoked("the signer's primary key"));
+
+		assertEquals(mayBeRevoked, reasons(fileOf(key, another, revocation), signed));
+		assertEquals(mayBeRevoked, reasons(fileOf(PublicKeys.armored(key),
+			PublicKeys.armored(another), inABlockOfItsOwn(revocation)), signed));
+	}
+
+	/**
 	 * Two bytes of the digest tell whose revocation it is, and nothing protects them: a copy of the
 	 * key in which they differ takes nothing away from the other one. gpg says "Good signature"
 	 */
@@ -538,7 +591,12 @@ class DesignatedRevokerTest
 			reasons(fileOf(publicKeyOf(history.key())), NOW.minusSeconds(60)));
 	}
 
-	/** gpg makes an Ed448 key in the format of version 5, and its revocation of any key as well */
+	/**
+	 * gpg makes an Ed448 key in the format of version 5, and its revocation of any key as well. The
+	 * revocation stands in the file as gpg wrote it: Bouncy Castle leaves out a zero byte a number
+	 * of the signature begins with, and gpg does not take the shorter number of an Ed448 signature
+	 * for what it wrote itself
+	 */
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = { "ed448", "ed25519", "nistp256", "rsa2048" })
 	void aRevocationMadeByGpg_counts(final String algorithm) throws Exception
@@ -546,16 +604,15 @@ class DesignatedRevokerTest
 		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome
 			.create(Files.createTempDirectory(directory, "home")))
 		{
-			byte[] theRevoker = home.exportPublicKey(
-				home.generateUnprotected("Revoker <revoker@example.org>", algorithm, "sign"));
+			byte[] theRevoker = aRevokerBothKnowByOneFingerprint(home, algorithm);
 			PGPSignatureSubpacketGenerator says = new PGPSignatureSubpacketGenerator();
 			says.addCustomSubpacket(subpacketNaming(primaryKeyOf(theRevoker), NAMES_A_REVOKER));
 			history = newKey().signedAlone(MADE, says);
 			home.importKeys(publicKeyOf(history.key()));
-			history.with(primaryKeyOf(
-				home.revokeAsItsDesignatedRevoker(fingerprintOf(history.key().getPrimaryKey())))
-					.getSignaturesOfType(PGPSignature.KEY_REVOCATION).next());
-			byte[] key = publicKeyOf(history.key());
+			byte[] revocation = KeyPackets.firstSignatureIn(dearmored(
+				home.revokeAsItsDesignatedRevoker(fingerprintOf(history.key().getPrimaryKey()))));
+			byte[] key = KeyPackets.publicKeyWith(history.key(), revocation,
+				KeyPackets.Place.BEHIND_THE_PRIMARY_KEY);
 			Instant signed = NOW.minusSeconds(60);
 
 			assertGpgSays("REVKEYSIG", fileOf(key, theRevoker), signed);
@@ -564,11 +621,55 @@ class DesignatedRevokerTest
 		}
 	}
 
+	/**
+	 * Has gpg make the key of a revoker. Bouncy Castle leaves out a zero byte the public point of
+	 * an Ed448 key begins with, as one in 256 does, and then computes another fingerprint than gpg,
+	 * so gpg does not find the revoker that is named by it. Such a key is followed by another
+	 */
+	private static byte[] aRevokerBothKnowByOneFingerprint(final ThrowawayGnuPgHome home,
+		final String algorithm) throws IOException
+	{
+		for (int number = 1; number <= 5; number++)
+		{
+			String fingerprint = home.generateUnprotected(
+				"Revoker %1$d <revoker-%1$d@example.org>".formatted(number), algorithm, "sign");
+			byte[] publicKey = home.exportPublicKey(fingerprint);
+			if (fingerprint.equals(
+				HexFormat.of().withUpperCase().formatHex(primaryKeyOf(publicKey).getFingerprint())))
+			{
+				return publicKey;
+			}
+		}
+		throw new IOException("gpg made five " + algorithm
+			+ " keys, and Bouncy Castle computes another fingerprint for each");
+	}
+
 	private static PGPPublicKey primaryKeyOf(final byte[] publicKey) throws IOException
 	{
-		return new PGPPublicKeyRing(
-			PGPUtil.getDecoderStream(new ByteArrayInputStream(publicKey)).readAllBytes(),
-			new BcKeyFingerprintCalculator()).getPublicKey();
+		return new PGPPublicKeyRing(dearmored(publicKey), new BcKeyFingerprintCalculator())
+			.getPublicKey();
+	}
+
+	private static byte[] dearmored(final byte[] written) throws IOException
+	{
+		return PGPUtil.getDecoderStream(new ByteArrayInputStream(written)).readAllBytes();
+	}
+
+	/** As PGP made them before OpenPGP; gpg still reads such a signature */
+	@Test
+	void aRevocationInTheFormatOfVersion3_counts() throws Exception
+	{
+		revoker = ThrowawayOpenPgpKeys.rsaWithoutSubkey("Revoker <revoker@example.org>", MADE);
+		history = naming(revoker);
+		history.with(history.revocationOfVersion3By(revoker));
+		byte[] key = publicKeyOf(history.key());
+		Path publicKeys = fileOf(key, publicKeyOf(revoker));
+		Instant signed = NOW.minusSeconds(60);
+
+		assertGpgSays("REVKEYSIG", publicKeys, signed);
+		assertEquals(List.of(IS_REVOKED, IS_REVOKED), reasons(publicKeys, signed));
+		assertEquals(List.of(mayBeRevoked("the signer's primary key"),
+			mayBeRevoked("the signer's primary key")), reasons(fileOf(key), signed));
 	}
 
 	/** Which gpg does not read, whichever of the two is one */

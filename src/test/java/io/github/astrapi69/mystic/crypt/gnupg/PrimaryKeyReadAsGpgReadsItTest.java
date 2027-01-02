@@ -149,6 +149,18 @@ class PrimaryKeyReadAsGpgReadsItTest
 	static Stream<State> statesOverTheKeyAlone()
 	{
 		return Stream.of(
+			new State("the signature over the key names the expiry, the later user ID names none",
+				key -> key.signedAlone(MADE, SIGNS, PASSED).certified(FIRST, daysAgo(60), null,
+					false),
+				PASSED, List.of(FIRST)),
+			new State("the signature over the key names the expiry, the later user ID another",
+				key -> key.signedAlone(MADE, SIGNS, PASSED).certified(FIRST, daysAgo(60), TO_COME,
+					false),
+				PASSED, List.of(FIRST)),
+			new State("the signature over the key names none, an earlier user ID names it",
+				key -> key.certified(FIRST, MADE, PASSED, false).signedAlone(daysAgo(60), SIGNS,
+					null),
+				PASSED, List.of(FIRST)),
 			new State("the signature over the key and the user ID name the same",
 				key -> key.signedAlone(MADE, SIGNS, TO_COME).certified(FIRST, MADE, TO_COME, false),
 				TO_COME, List.of(FIRST)),
@@ -160,6 +172,11 @@ class PrimaryKeyReadAsGpgReadsItTest
 				"the signature over the key held for twenty days, the user ID names the expiry",
 				key -> key.certified(FIRST, MADE, PASSED, false).signedAlone(daysAgo(60),
 					holdingFor(20, key.saying(SIGNS, TO_COME))),
+				PASSED, List.of(FIRST)),
+			new State("the last of two signatures over the key held for twenty days",
+				key -> key.signedAlone(MADE, SIGNS, PASSED)
+					.signedAlone(daysAgo(60), holdingFor(20, key.saying(SIGNS, null)))
+					.certified(FIRST, MADE, null, false),
 				PASSED, List.of(FIRST)));
 	}
 
@@ -181,9 +198,34 @@ class PrimaryKeyReadAsGpgReadsItTest
 					.certified(SECOND, daysAgo(200), PASSED, false).revoked(FIRST, daysAgo(100))
 					.certified(SECOND, daysAgo(60), TO_COME, false),
 				TO_COME, List.of(SECOND)),
+			new State("the first user ID given up, then shortened, the second the primary one",
+				key -> key.certified(FIRST, MADE, null, false)
+					.certified(SECOND, daysAgo(200), null, true).revoked(FIRST, daysAgo(100))
+					.certified(SECOND, daysAgo(60), PASSED, true),
+				PASSED, List.of(SECOND)),
+			new State("the first user ID given up, then shortened, none the primary one",
+				key -> key.certified(FIRST, MADE, null, false)
+					.certified(SECOND, daysAgo(200), null, false).revoked(FIRST, daysAgo(100))
+					.certified(SECOND, daysAgo(60), PASSED, false),
+				PASSED, List.of(SECOND)),
+			new State("only the later user ID names an expiry",
+				key -> key.certified(FIRST, MADE, null, false).certified(SECOND, daysAgo(60),
+					PASSED, false),
+				PASSED, List.of(FIRST, SECOND)),
+			new State("only the earlier user ID names an expiry",
+				key -> key.certified(SECOND, daysAgo(60), null, false).certified(FIRST, MADE,
+					PASSED, false),
+				PASSED, List.of(FIRST, SECOND)),
+			new State("only a picture names an expiry",
+				key -> key.certified(FIRST, MADE, null, false).withAPicture(daysAgo(60), PASSED),
+				PASSED, List.of(FIRST)),
 			new State("a picture is certified last",
 				key -> key.certified(FIRST, MADE, PASSED, false).withAPicture(daysAgo(60), TO_COME),
 				TO_COME, List.of(FIRST)),
+			new State("the user ID certified twice in one second",
+				key -> key.certified(FIRST, MADE, TO_COME, false).certified(FIRST, MADE, PASSED,
+					false),
+				PASSED, List.of(FIRST)),
 			new State("two user IDs certified in one second",
 				key -> key.certified(FIRST, MADE, PASSED, false).certified(SECOND, MADE, TO_COME,
 					false),
@@ -192,10 +234,16 @@ class PrimaryKeyReadAsGpgReadsItTest
 				key -> key.certified(FIRST, MADE, TO_COME, false).revoked(FIRST, daysAgo(100))
 					.certified(FIRST, daysAgo(60), PASSED, false),
 				PASSED, List.of(FIRST)),
-			new State("the last certification of the first user ID held for fifty days",
-				key -> key.certified(SECOND, daysAgo(200), PASSED, false)
-					.certified(FIRST, daysAgo(100), TO_COME, false)
-					.certified(FIRST, daysAgo(60), holdingFor(50, key.saying(SIGNS, null))),
+			new State("the last certification of the first user ID held for fifty days", key -> key
+				.certified(SECOND, daysAgo(200), PASSED, false)
+				.certified(FIRST, daysAgo(100), TO_COME, false).certified(FIRST, daysAgo(60),
+					holdingFor(50, key.saying(SIGNS, null))),
+				PASSED, List.of(SECOND)),
+			new State("the first user ID certified by somebody else only",
+				key -> key.certifiedBy(FIRST,
+					ThrowawayOpenPgpKeys.rsaWithoutSubkey("Other <other@example.org>",
+						daysAgo(500)),
+					daysAgo(390)).certified(SECOND, MADE, PASSED, false),
 				PASSED, List.of(SECOND)),
 			new State("the oldest user ID given up, the first in the key",
 				key -> key.certified(FIRST, MADE, TO_COME, false)
@@ -259,6 +307,15 @@ class PrimaryKeyReadAsGpgReadsItTest
 		}
 		assertEquals(state.expires(), OfflineMedium.read(medium).keys().getFirst().expires(),
 			"on the medium");
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("statesOverTheUserIds")
+	void aCopyThatExpiresAtAnotherTime_isReportedWithTheExpiryOfTheKey(final State state)
+		throws Exception
+	{
+		assertTheExpiryDiffers(state,
+			copy -> copy.certified(SECOND, daysAgo(1), daysAgo(-10), false));
 	}
 
 	@ParameterizedTest(name = "{0}")
@@ -500,6 +557,10 @@ class PrimaryKeyReadAsGpgReadsItTest
 				key -> key.certified(FIRST, MADE, null, false).certified(SECOND, daysAgo(60),
 					key.saying(NOT_SAID, null)),
 				true),
+			new ChangedUse("the signature over the key says that it only certifies",
+				key -> key.signedAlone(MADE, CERTIFIES, null).certified(FIRST, daysAgo(60), null,
+					false),
+				false),
 			new ChangedUse("the signature over the key says that it signs",
 				key -> key.signedAlone(MADE, SIGNS, null).certified(FIRST, daysAgo(60),
 					key.saying(CERTIFIES, null)),

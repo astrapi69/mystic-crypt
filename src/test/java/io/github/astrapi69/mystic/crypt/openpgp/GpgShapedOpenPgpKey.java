@@ -44,6 +44,7 @@ import org.bouncycastle.openpgp.PGPSignatureGenerator;
 import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
 import org.bouncycastle.openpgp.PGPUserAttributeSubpacketVector;
 import org.bouncycastle.openpgp.PGPUserAttributeSubpacketVectorGenerator;
+import org.bouncycastle.openpgp.PGPV3SignatureGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.operator.bc.BcPGPContentSignerBuilder;
 
@@ -360,6 +361,45 @@ public final class GpgShapedOpenPgpKey
 	}
 
 	/**
+	 * A revocation of the primary key in the format before OpenPGP, version 3, as PGP made them. It
+	 * says no reason, and it is dated now
+	 *
+	 * @param revoker
+	 *            whose primary key signs it, an RSA key
+	 * @return the signature
+	 */
+	public PGPSignature revocationOfVersion3By(final OpenPGPKey revoker)
+		throws PGPException, IOException
+	{
+		return revocationOfVersion3(revoker, primaryKey);
+	}
+
+	/**
+	 * A revocation of a primary key of version 4 in the format of version 3
+	 *
+	 * @param revoker
+	 *            whose primary key signs it, an RSA key
+	 * @param revoked
+	 *            the primary key it revokes
+	 * @return the signature
+	 */
+	public static PGPSignature revocationOfVersion3(final OpenPGPKey revoker,
+		final PGPPublicKey revoked) throws PGPException, IOException
+	{
+		PGPV3SignatureGenerator generator = new PGPV3SignatureGenerator(
+			new BcPGPContentSignerBuilder(revoker.getPrimaryKey().getAlgorithm(),
+				HashAlgorithmTags.SHA512));
+		generator.init(PGPSignature.KEY_REVOCATION,
+			revoker.getPrimarySecretKey().unlock().getKeyPair().getPrivateKey());
+		byte[] content = revoked.getPublicKeyPacket().getEncodedContents();
+		// Bouncy Castle leaves out what stands before the key in what is signed (RFC 4880, 5.2.4)
+		generator
+			.update(new byte[] { (byte)0x99, (byte)(content.length >> 8), (byte)content.length });
+		generator.update(content);
+		return generator.generate();
+	}
+
+	/**
 	 * A signature that binds the subkey to the primary key once more, which the key does not hold
 	 * yet
 	 *
@@ -420,6 +460,24 @@ public final class GpgShapedOpenPgpKey
 		PGPSignatureSubpacketGenerator says = new PGPSignatureSubpacketGenerator();
 		says.setRevocationReason(false, reason, "");
 		return signed(made, userId, PGPSignature.CERTIFICATION_REVOCATION, givenUp, says);
+	}
+
+	/**
+	 * Adds a user ID that only somebody else certified, not the key itself
+	 *
+	 * @param userId
+	 *            the user ID
+	 * @param somebodyElse
+	 *            whose key certifies it
+	 * @param certified
+	 *            when the signature says it was made
+	 * @return this key
+	 */
+	public GpgShapedOpenPgpKey certifiedBy(final String userId, final OpenPGPKey somebodyElse,
+		final Instant certified) throws PGPException
+	{
+		return signed(somebodyElse, userId, PGPSignature.POSITIVE_CERTIFICATION, certified,
+			new PGPSignatureSubpacketGenerator());
 	}
 
 	/**
