@@ -42,6 +42,7 @@ import io.github.astrapi69.collection.array.ArrayFactory;
  * @author Asterios Raptis
  * @version 1.0
  */
+@SuppressWarnings("deprecation")
 public class PasswordByteDecryptorTest
 {
 

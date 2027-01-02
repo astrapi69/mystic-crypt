@@ -68,7 +68,7 @@ public class SimpleDecryptor implements StringDecryptor, Cryptor
 	{
 		Objects.requireNonNull(privateKey);
 		this.privateKey = privateKey;
-		this.decryptor = new PasswordByteDecryptor(privateKey);
+		this.decryptor = new PasswordByteDecryptor(privateKey.toCharArray());
 	}
 
 	/**

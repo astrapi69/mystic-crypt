@@ -26,7 +26,6 @@ package io.github.astrapi69.mystic.crypt.pw;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.text.Normalizer;
 import java.util.Objects;
 
 import javax.crypto.Cipher;
@@ -54,10 +53,8 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 	/** The target this decryptor was made with, or null to name one after each encrypted file */
 	private final File decryptedFile;
 
-	/**
-	 * The normalized password.
-	 */
-	private String normalizedPassword;
+	/** The password, kept until it is reset */
+	private final HeldPassword heldPassword;
 
 	/**
 	 * Instantiates a new {@link PasswordFileDecryptor} with the given password
@@ -68,12 +65,31 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 	 *            is the target of the result from the decryption, if null the default file will be
 	 *            created. If null the name convention is given name of the encrypted file with the
 	 *            extension '.decrypted'.
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #PasswordFileDecryptor(char[], File)}, which takes the password as
+	 *             characters
 	 */
+	@Deprecated(since = "14.3")
 	public PasswordFileDecryptor(final String password, final File decryptedFile)
 	{
-		Objects.requireNonNull(password);
+		this(Objects.requireNonNull(password).toCharArray(), decryptedFile);
+	}
+
+	/**
+	 * Instantiates a new {@link PasswordFileDecryptor} with the given password
+	 *
+	 * @param password
+	 *            the password, zeroed before this constructor returns; what this object keeps of it
+	 *            is overwritten by {@link #resetPassword()}
+	 * @param decryptedFile
+	 *            is the target of the result from the decryption, if null the default file will be
+	 *            created. If null the name convention is given name of the encrypted file with the
+	 *            extension '.decrypted'.
+	 */
+	public PasswordFileDecryptor(final char[] password, final File decryptedFile)
+	{
 		this.decryptedFile = decryptedFile;
-		this.normalizedPassword = Normalizer.normalize(password, Normalizer.Form.NFC);
+		this.heldPassword = new HeldPassword(password);
 	}
 
 	/**
@@ -103,8 +119,7 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 				throw new IllegalArgumentException(
 					"encrypted file too short to contain a salt prefix");
 			}
-			Cipher cipher = PbeCipherSupport.newCipher(normalizedPassword, newOperationMode(),
-				salt);
+			Cipher cipher = heldPassword.newCipher(newOperationMode(), salt);
 			DecryptedFiles.write(fis, cipher, target, encrypted);
 		}
 		return target;
@@ -117,7 +132,7 @@ public class PasswordFileDecryptor implements FileDecryptor, Cryptor
 	 */
 	public synchronized void resetPassword()
 	{
-		this.normalizedPassword = null;
+		heldPassword.reset();
 	}
 
 	/**

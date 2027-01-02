@@ -51,6 +51,7 @@ import io.github.astrapi69.file.delete.DeleteFileExtensions;
 import io.github.astrapi69.mystic.crypt.core.AbstractFileDecryptor;
 import io.github.astrapi69.mystic.crypt.decorator.CryptObjectDecoratorExtensions;
 import io.github.astrapi69.mystic.crypt.io.DecryptedFiles;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * The class {@link PBEFileDecryptor} can decrypt files from the given crypt model bean.
@@ -322,8 +323,10 @@ public class PBEFileDecryptor extends AbstractFileDecryptor
 		InvalidKeyException, InvalidAlgorithmParameterException, UnsupportedEncodingException
 	{
 		String normalizedPassword = Normalizer.normalize(privateKey, Normalizer.Form.NFC);
-		Cipher cipher = CipherFactory.newPBECipher(normalizedPassword.toCharArray(), operationMode,
-			algorithm, salt, iterationCount);
-		return cipher;
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			return CipherFactory.newPBECipher(copies.hold(normalizedPassword.toCharArray()),
+				operationMode, algorithm, salt, iterationCount);
+		}
 	}
 }

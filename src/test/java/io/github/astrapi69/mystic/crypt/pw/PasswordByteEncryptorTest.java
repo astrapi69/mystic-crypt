@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
  * @author Asterios Raptis
  * @version 1.0
  */
+@SuppressWarnings("deprecation")
 public class PasswordByteEncryptorTest
 {
 

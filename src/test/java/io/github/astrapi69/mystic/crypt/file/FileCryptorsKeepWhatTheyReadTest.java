@@ -99,7 +99,7 @@ public class FileCryptorsKeepWhatTheyReadTest
 		newCryptModel(), target, ".enc", true)::encrypt;
 
 	private static final FileCryptorFactory PASSWORD_ENCRYPTOR = target -> new PasswordFileEncryptor(
-		KEY, target)::encrypt;
+		KEY.toCharArray(), target)::encrypt;
 
 	private static final FileCryptorFactory FILE_DECRYPTOR = target -> new FileDecryptor(
 		newCryptModel(), target)::decrypt;
@@ -111,7 +111,7 @@ public class FileCryptorsKeepWhatTheyReadTest
 		newCryptModel(), target, ".decrypted", true)::decrypt;
 
 	private static final FileCryptorFactory PASSWORD_DECRYPTOR = target -> new PasswordFileDecryptor(
-		KEY, target)::decrypt;
+		KEY.toCharArray(), target)::decrypt;
 
 	/** Every encryptor with the decryptor that reads what it writes */
 	static Stream<Arguments> pairs()

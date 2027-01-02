@@ -82,7 +82,7 @@ final class PbeCipherSupport
 	 * Builds a new PBE {@link Cipher} for the given password, operation mode and salt.
 	 *
 	 * @param normalizedPassword
-	 *            the NFC-normalized password
+	 *            the NFC-normalized password, read and not modified
 	 * @param operationMode
 	 *            the operation mode
 	 * @param salt
@@ -99,12 +99,12 @@ final class PbeCipherSupport
 	 * @throws InvalidAlgorithmParameterException
 	 *             is thrown if initialization of the cipher object fails.
 	 */
-	static Cipher newCipher(final String normalizedPassword, final int operationMode,
+	static Cipher newCipher(final char[] normalizedPassword, final int operationMode,
 		final byte[] salt) throws NoSuchAlgorithmException, InvalidKeySpecException,
 		NoSuchPaddingException, InvalidKeyException, InvalidAlgorithmParameterException
 	{
-		return CipherFactory.newPBECipher(normalizedPassword.toCharArray(), operationMode,
-			ALGORITHM, salt, ITERATION_COUNT);
+		return CipherFactory.newPBECipher(normalizedPassword, operationMode, ALGORITHM, salt,
+			ITERATION_COUNT);
 	}
 
 }

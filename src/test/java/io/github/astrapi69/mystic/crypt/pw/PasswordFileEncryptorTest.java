@@ -54,6 +54,7 @@ import io.github.astrapi69.file.write.StoreFileExtensions;
  * @author Asterios Raptis
  * @version 1.0
  */
+@SuppressWarnings("deprecation")
 public class PasswordFileEncryptorTest
 {
 

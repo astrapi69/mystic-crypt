@@ -26,6 +26,7 @@ package io.github.astrapi69.mystic.crypt.pw;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Objects;
 
 /**
  * The class {@link PasswordStringDecryptor} can decrypt encrypted String objects with the given
@@ -47,10 +48,35 @@ public class PasswordStringDecryptor
 	 *
 	 * @param password
 	 *            The password
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #PasswordStringDecryptor(char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public PasswordStringDecryptor(final String password)
 	{
+		this(Objects.requireNonNull(password).toCharArray());
+	}
+
+	/**
+	 * Instantiates a new {@link PasswordStringDecryptor} with the given password
+	 *
+	 * @param password
+	 *            the password, zeroed before this constructor returns; what this object keeps of it
+	 *            is overwritten by {@link #resetPassword()}
+	 */
+	public PasswordStringDecryptor(final char[] password)
+	{
 		this.decryptor = new PasswordByteDecryptor(password);
+	}
+
+	/**
+	 * Resets the password, wiping it from memory. The password is needed on every
+	 * {@link #decrypt(String)} call, so calling this makes any subsequent {@code decrypt} call
+	 * fail.
+	 */
+	public void resetPassword()
+	{
+		decryptor.resetPassword();
 	}
 
 	/**

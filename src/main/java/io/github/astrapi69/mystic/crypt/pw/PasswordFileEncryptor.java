@@ -26,7 +26,6 @@ package io.github.astrapi69.mystic.crypt.pw;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.text.Normalizer;
 import java.util.Objects;
 
 import javax.crypto.Cipher;
@@ -56,18 +55,31 @@ public class PasswordFileEncryptor implements FileEncryptor, Cryptor
 	/** The target this encryptor was made with, or null to name one after each file */
 	private final File encryptedFile;
 
-	/**
-	 * The normalized password.
-	 */
-	private String normalizedPassword;
+	/** The password, kept until it is reset */
+	private final HeldPassword heldPassword;
 
 	/**
 	 * Instantiates a new {@link PasswordFileEncryptor} with the given password
 	 *
 	 * @param password
 	 *            The password
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #PasswordFileEncryptor(char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public PasswordFileEncryptor(final String password)
+	{
+		this(password, null);
+	}
+
+	/**
+	 * Instantiates a new {@link PasswordFileEncryptor} with the given password
+	 *
+	 * @param password
+	 *            the password, zeroed before this constructor returns; what this object keeps of it
+	 *            is overwritten by {@link #resetPassword()}
+	 */
+	public PasswordFileEncryptor(final char[] password)
 	{
 		this(password, null);
 	}
@@ -81,12 +93,31 @@ public class PasswordFileEncryptor implements FileEncryptor, Cryptor
 	 *            The file that is the target of the result from the encryption, if null the default
 	 *            file will be created. If null the name convention is given name of the file that
 	 *            has to be encrypted with the extension '.enc'.
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #PasswordFileEncryptor(char[], File)}, which takes the password as
+	 *             characters
 	 */
+	@Deprecated(since = "14.3")
 	public PasswordFileEncryptor(final String password, final File encryptedFile)
 	{
-		Objects.requireNonNull(password);
+		this(Objects.requireNonNull(password).toCharArray(), encryptedFile);
+	}
+
+	/**
+	 * Instantiates a new {@link PasswordFileEncryptor} with the given password
+	 *
+	 * @param password
+	 *            the password, zeroed before this constructor returns; what this object keeps of it
+	 *            is overwritten by {@link #resetPassword()}
+	 * @param encryptedFile
+	 *            The file that is the target of the result from the encryption, if null the default
+	 *            file will be created. If null the name convention is given name of the file that
+	 *            has to be encrypted with the extension '.enc'.
+	 */
+	public PasswordFileEncryptor(final char[] password, final File encryptedFile)
+	{
 		this.encryptedFile = encryptedFile;
-		this.normalizedPassword = Normalizer.normalize(password, Normalizer.Form.NFC);
+		this.heldPassword = new HeldPassword(password);
 	}
 
 	/**
@@ -102,7 +133,7 @@ public class PasswordFileEncryptor implements FileEncryptor, Cryptor
 		File target = targetOf(toEncrypt);
 		SourceFiles.refuseAsTarget(toEncrypt, target);
 		byte[] salt = PbeCipherSupport.newSalt();
-		Cipher cipher = PbeCipherSupport.newCipher(normalizedPassword, newOperationMode(), salt);
+		Cipher cipher = heldPassword.newCipher(newOperationMode(), salt);
 		try (CryptoCipherInputStream ciphertext = new CryptoCipherInputStream(
 			new FileInputStream(toEncrypt), cipher))
 		{
@@ -130,7 +161,7 @@ public class PasswordFileEncryptor implements FileEncryptor, Cryptor
 	 */
 	public synchronized void resetPassword()
 	{
-		this.normalizedPassword = null;
+		heldPassword.reset();
 	}
 
 	/**
