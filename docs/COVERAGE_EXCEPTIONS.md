@@ -180,7 +180,7 @@ The other two stay:
 **A file that only an administrator can set up:**
 
 - `OwnersFile.takeOverPermissions` (line 378) and `OwnersFile.update` (line 187), each an empty
-  list instead of the sentences on what could not be kept, and `KeystoreCommand.store` (line 145), which
+  list instead of the sentences on what could not be kept, and `KeystoreCommand.store` (line 146), which
   no longer prints them. There is such a sentence only when the file belongs to another user, or to a
   group the user is not in, in a directory that lets the user replace it all the same. An ordinary
   user cannot set that up, and the tests run as one. The sentences themselves are tested:
@@ -246,7 +246,7 @@ push those to 100% too" - worked through for every survivor that is argued to st
 general: the ones below, and the seven argued in the `mystic-crypt` section alone
 (`WipingCharWriter.ensureRoomFor:115`, `OpenPgpSignatures.armored:463` and
 `OpenPgpSigningSubkeys.signedAt:259`, equivalent; `SecretInput.terminal:289`, `OwnersFile:378` and
-`:187` and `KeystoreCommand.store:145`, bound to the environment). It was written
+`:187` and `KeystoreCommand.store:146`, bound to the environment). It was written
 after four rounds of exactly that push: the first round (PR #69) killed everything killable and
 argued the rest was equivalent; the second round (PR #5, PR #76) went back over every argued
 survivor a second time and found seven that were not equivalent at all, but dead code that

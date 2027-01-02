@@ -44,6 +44,7 @@ import io.github.astrapi69.file.search.PathFinder;
 /**
  * The unit test class for the class {@link KeyTrustExtensions}
  */
+@SuppressWarnings("deprecation")
 public class KeyTrustExtensionsTest
 {
 

@@ -24,12 +24,19 @@
  */
 package io.github.astrapi69.mystic.crypt.cli;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+
+import io.github.astrapi69.mystic.crypt.secret.EmptiedCharacters;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * Base for the CLI tests: runs the root command with a subcommand's arguments via
@@ -85,4 +92,33 @@ abstract class AbstractCliTest
 			System.setIn(originalIn);
 		}
 	}
+
+	/**
+	 * Asserts that a command overwrote the characters of the password it read: reading the line
+	 * overwrites buffers of its own, so the command has to overwrite one array more than that
+	 *
+	 * @param overwritten
+	 *            what {@link SecretCopies#watch} showed while the command ran
+	 * @param password
+	 *            the password the command read from standard input
+	 */
+	protected void assertTheCommandOverwroteItsCharacters(List<Object> overwritten, String password)
+	{
+		List<Object> ofReadingAlone = new ArrayList<>();
+		InputStream originalIn = System.in;
+		System.setIn(new ByteArrayInputStream((password + "\n").getBytes(StandardCharsets.UTF_8)));
+		try (SecretCopies.Watch _ = SecretCopies.watch(ofReadingAlone::add))
+		{
+			SecretInput.PASSWORD.resolve(true);
+		}
+		finally
+		{
+			System.setIn(originalIn);
+		}
+
+		assertEquals(EmptiedCharacters.count(ofReadingAlone, password.length()) + 1,
+			EmptiedCharacters.count(overwritten, password.length()),
+			"arrays of the password's length that hold nothing any more");
+	}
+
 }

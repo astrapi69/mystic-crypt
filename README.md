@@ -114,10 +114,14 @@ there is no second column to manage:
 ```java
 PasswordEncryptor passwordEncryptor = PasswordEncryptor.getInstance();
 
-String stored = passwordEncryptor.hashPasswordArgon2id("correct horse battery staple");
+char[] password = "correct horse battery staple".toCharArray();
 
-boolean ok = passwordEncryptor.matchArgon2id("correct horse battery staple", stored);
+String stored = passwordEncryptor.hashPasswordArgon2id(password.clone());
+
+boolean ok = passwordEncryptor.matchArgon2id(password, stored);
 ```
+
+Both calls overwrite the array they are given, which is why the first one gets a copy.
 
 ### Sign and verify
 

@@ -28,6 +28,7 @@ import java.util.concurrent.Callable;
 
 import io.github.astrapi69.mystic.crypt.pw.PasswordEncryptor;
 import io.github.astrapi69.mystic.crypt.pw.PasswordHashFormat;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
@@ -65,11 +66,11 @@ public class VerifyCommand implements Callable<Integer>
 	@Override
 	public Integer call()
 	{
-		try
+		try (SecretCopies copies = SecretCopies.open())
 		{
-			String plainPassword = SecretInput.PASSWORD.resolveText(passwordStdin);
+			char[] password = copies.hold(SecretInput.PASSWORD.resolve(passwordStdin));
 			PasswordHashFormat format = PasswordHashFormat.of(hash);
-			boolean matches = PasswordEncryptor.getInstance().matchEncodedHash(plainPassword, hash);
+			boolean matches = PasswordEncryptor.getInstance().matchEncodedHash(password, hash);
 			System.out.println((matches ? "matches" : "does not match") + " (" + format + ")");
 			return matches ? 0 : 1;
 		}

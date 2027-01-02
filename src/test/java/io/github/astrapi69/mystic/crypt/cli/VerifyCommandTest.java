@@ -28,10 +28,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 
 /**
  * Unit tests for the {@code verify} subcommand: exit code 0 = matches, 1 = does not match, 2 = the
@@ -130,5 +136,22 @@ class VerifyCommandTest extends AbstractCliTest
 		assertNotEquals(hash("scrypt", "same"), hash("scrypt", "same"),
 			"a fresh salt per hash must make two hashes of the same password differ");
 		assertNotEquals(hash("bcrypt", "same"), hash("bcrypt", "same"));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "the right password, '', 0", "a wrong password, x, 1", "no hash at all, '', 2" })
+	void thePasswordIsOverwrittenWhateverTheAnswerIs(String what, String ending, int expected)
+	{
+		String password = UUID.randomUUID().toString();
+		String encodedHash = expected == 2 ? what : hash("pbkdf2", password);
+		List<Object> overwritten = new ArrayList<>();
+
+		try (SecretCopies.Watch _ = SecretCopies.watch(overwritten::add))
+		{
+			assertEquals(expected, runWithStdin(password + ending + "\n", "verify", "--hash",
+				encodedHash, "--password-stdin"), err);
+		}
+
+		assertTheCommandOverwroteItsCharacters(overwritten, password + ending);
 	}
 }

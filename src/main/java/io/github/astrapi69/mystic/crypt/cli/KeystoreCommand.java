@@ -49,6 +49,7 @@ import io.github.astrapi69.crypt.data.key.KeyStoreExtensions;
 import io.github.astrapi69.crypt.data.key.reader.CertificateReader;
 import io.github.astrapi69.crypt.data.key.writer.CertificateWriter;
 import io.github.astrapi69.mystic.crypt.io.OwnersFile;
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
 import io.github.astrapi69.mystic.crypt.secret.SecretRandom;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
@@ -139,10 +140,10 @@ public class KeystoreCommand implements Runnable
 	 * @throws Exception
 	 *             if writing fails
 	 */
-	private static void store(KeyStore keyStore, File file, String password) throws Exception
+	private static void store(KeyStore keyStore, File file, char[] password) throws Exception
 	{
 		ByteArrayOutputStream content = new ByteArrayOutputStream();
-		keyStore.store(content, password.toCharArray());
+		keyStore.store(content, password);
 		OwnersFile.update(file.toPath(), content.toByteArray()).forEach(CliSupport::report);
 	}
 
@@ -166,7 +167,10 @@ public class KeystoreCommand implements Runnable
 		 * the password once resolved; subcommands need it more than once and standard input can
 		 * only be read once
 		 */
-		private String resolvedPassword;
+		private char[] resolvedPassword;
+
+		/** overwrites {@link #resolvedPassword} once the subcommand is done */
+		private final SecretCopies copies = SecretCopies.open();
 
 		/**
 		 * The store type to use, restricted to the file-based types this command supports; PKCS11
@@ -194,13 +198,20 @@ public class KeystoreCommand implements Runnable
 		 *
 		 * @return the store password
 		 */
-		String password()
+		char[] password()
 		{
 			if (resolvedPassword == null)
 			{
-				resolvedPassword = SecretInput.KEY_STORE_PASSWORD.resolveText(passwordStdin);
+				resolvedPassword = copies
+					.hold(SecretInput.KEY_STORE_PASSWORD.resolve(passwordStdin));
 			}
 			return resolvedPassword;
+		}
+
+		/** Overwrites the password, if one was resolved */
+		void forgetThePassword()
+		{
+			copies.close();
 		}
 
 		/**
@@ -219,12 +230,50 @@ public class KeystoreCommand implements Runnable
 		}
 	}
 
+	/**
+	 * What every keystore subcommand has in common: the options of the key store, and that the
+	 * password is overwritten once the subcommand is done, whether it did its work or refused it.
+	 */
+	public abstract static class StoreCommand implements Callable<Integer>
+	{
+
+		@Mixin
+		StoreOptions store;
+
+		/** Only the subcommands of {@link KeystoreCommand} are made of this */
+		StoreCommand()
+		{
+		}
+
+		@Override
+		public Integer call() throws Exception
+		{
+			try
+			{
+				workOnTheStore();
+			}
+			finally
+			{
+				store.forgetThePassword();
+			}
+			return 0;
+		}
+
+		/**
+		 * Does what the subcommand is for.
+		 *
+		 * @throws Exception
+		 *             if the key store cannot be read or written, or the call is refused
+		 */
+		abstract void workOnTheStore() throws Exception;
+	}
+
 	/** Lists what a key store holds, one line per alias, followed by the entry count. */
 	@Command(name = "list", mixinStandardHelpOptions = true, //
 		versionProvider = ReleaseVersion.class, //
 		description = "List what a key store holds: alias, entry kind, algorithm, subject, "
 			+ "validity end and SHA-256 fingerprint.")
-	public static class ListCommand implements Callable<Integer>
+	public static class ListCommand extends StoreCommand
 	{
 
 		/**
@@ -238,11 +287,8 @@ public class KeystoreCommand implements Runnable
 		{
 		}
 
-		@Mixin
-		StoreOptions store;
-
 		@Override
-		public Integer call() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			KeyStore keyStore = store.open();
 			int count = 0;
@@ -270,7 +316,6 @@ public class KeystoreCommand implements Runnable
 				count++;
 			}
 			System.out.println(count + " entries");
-			return 0;
 		}
 	}
 
@@ -278,7 +323,7 @@ public class KeystoreCommand implements Runnable
 	@Command(name = "create", mixinStandardHelpOptions = true, //
 		versionProvider = ReleaseVersion.class, //
 		description = "Create a new, empty key store.")
-	public static class CreateCommand implements Callable<Integer>
+	public static class CreateCommand extends StoreCommand
 	{
 
 		/**
@@ -292,11 +337,8 @@ public class KeystoreCommand implements Runnable
 		{
 		}
 
-		@Mixin
-		StoreOptions store;
-
 		@Override
-		public Integer call() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			if (store.file.exists())
 			{
@@ -304,10 +346,9 @@ public class KeystoreCommand implements Runnable
 					"'" + store.file + "' already exists; delete it first or choose another file.");
 			}
 			KeyStore empty = KeyStore.getInstance(store.type().getType());
-			empty.load(null, store.password().toCharArray());
+			empty.load(null, store.password());
 			store(empty, store.file, store.password());
 			System.out.println("created " + store.file);
-			return 0;
 		}
 	}
 
@@ -318,7 +359,7 @@ public class KeystoreCommand implements Runnable
 	@Command(name = "add-keypair", mixinStandardHelpOptions = true, //
 		versionProvider = ReleaseVersion.class, //
 		description = "Generate a key pair with a self-signed certificate and store it under an alias.")
-	public static class AddKeyPairCommand implements Callable<Integer>
+	public static class AddKeyPairCommand extends StoreCommand
 	{
 
 		/**
@@ -331,9 +372,6 @@ public class KeystoreCommand implements Runnable
 		public AddKeyPairCommand()
 		{
 		}
-
-		@Mixin
-		StoreOptions store;
 
 		@Option(names = { "-a", "--alias" }, required = true, //
 			description = "The alias to store the new entry under.")
@@ -361,7 +399,7 @@ public class KeystoreCommand implements Runnable
 		CommandSpec spec;
 
 		@Override
-		public Integer call() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			KeyPairGeneratorAlgorithm keyAlgorithm = CliSupport.parseKeyPairAlgorithm(algorithm);
 			String signatureAlgorithm = signatureAlgorithmFor(keyAlgorithm);
@@ -389,11 +427,10 @@ public class KeystoreCommand implements Runnable
 			X509Certificate certificate = CertFactory.newX509CertificateV3(keyPair, name,
 				SecretRandom.certificateSerialNumber(), Date.from(now),
 				Date.from(now.plus(daysValid, ChronoUnit.DAYS)), name, signatureAlgorithm);
-			keyStore.setKeyEntry(alias, keyPair.getPrivate(), store.password().toCharArray(),
+			keyStore.setKeyEntry(alias, keyPair.getPrivate(), store.password(),
 				new Certificate[] { certificate });
 			store(keyStore, store.file, store.password());
 			System.out.println("added '" + alias + "' (" + keyAlgorithm + ")");
-			return 0;
 		}
 	}
 
@@ -401,7 +438,7 @@ public class KeystoreCommand implements Runnable
 	@Command(name = "import-cert", mixinStandardHelpOptions = true, //
 		versionProvider = ReleaseVersion.class, //
 		description = "Import a certificate from a PEM or DER file.")
-	public static class ImportCertificateCommand implements Callable<Integer>
+	public static class ImportCertificateCommand extends StoreCommand
 	{
 
 		/**
@@ -415,9 +452,6 @@ public class KeystoreCommand implements Runnable
 		{
 		}
 
-		@Mixin
-		StoreOptions store;
-
 		@Option(names = { "-a", "--alias" }, required = true, //
 			description = "The alias to store the imported certificate under.")
 		String alias;
@@ -427,7 +461,7 @@ public class KeystoreCommand implements Runnable
 		File certificate;
 
 		@Override
-		public Integer call() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			KeyStore keyStore = store.open();
 			if (keyStore.containsAlias(alias))
@@ -439,7 +473,6 @@ public class KeystoreCommand implements Runnable
 			keyStore.setCertificateEntry(alias, imported);
 			store(keyStore, store.file, store.password());
 			System.out.println("imported the certificate as '" + alias + "'");
-			return 0;
 		}
 	}
 
@@ -447,7 +480,7 @@ public class KeystoreCommand implements Runnable
 	@Command(name = "export-cert", mixinStandardHelpOptions = true, //
 		versionProvider = ReleaseVersion.class, //
 		description = "Write the certificate of an alias as PEM.")
-	public static class ExportCertificateCommand implements Callable<Integer>
+	public static class ExportCertificateCommand extends StoreCommand
 	{
 
 		/**
@@ -461,9 +494,6 @@ public class KeystoreCommand implements Runnable
 		{
 		}
 
-		@Mixin
-		StoreOptions store;
-
 		@Option(names = { "-a", "--alias" }, required = true, //
 			description = "The alias whose certificate is exported.")
 		String alias;
@@ -473,7 +503,7 @@ public class KeystoreCommand implements Runnable
 		File out;
 
 		@Override
-		public Integer call() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			KeyStore keyStore = store.open();
 			Certificate certificate = KeyStoreExtensions.getCertificate(keyStore, alias);
@@ -484,7 +514,6 @@ public class KeystoreCommand implements Runnable
 			}
 			CertificateWriter.writeInPemFormat(x509, out);
 			System.out.println("exported '" + alias + "' to " + out);
-			return 0;
 		}
 	}
 
@@ -492,7 +521,7 @@ public class KeystoreCommand implements Runnable
 	@Command(name = "delete", mixinStandardHelpOptions = true, //
 		versionProvider = ReleaseVersion.class, //
 		description = "Remove an alias from a key store.")
-	public static class DeleteCommand implements Callable<Integer>
+	public static class DeleteCommand extends StoreCommand
 	{
 
 		/**
@@ -506,14 +535,11 @@ public class KeystoreCommand implements Runnable
 		{
 		}
 
-		@Mixin
-		StoreOptions store;
-
 		@Option(names = { "-a", "--alias" }, required = true, description = "The alias to remove.")
 		String alias;
 
 		@Override
-		public Integer call() throws Exception
+		void workOnTheStore() throws Exception
 		{
 			// deliberately not KeyStoreExtensions.deleteAlias: that loads the file as JKS
 			// regardless of its real type and would write a PKCS12 store back in another format
@@ -526,7 +552,6 @@ public class KeystoreCommand implements Runnable
 			keyStore.deleteEntry(alias);
 			store(keyStore, store.file, store.password());
 			System.out.println("deleted '" + alias + "'");
-			return 0;
 		}
 	}
 }
