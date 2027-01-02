@@ -46,6 +46,9 @@ import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPUserId;
 import org.bouncycastle.util.encoders.Hex;
 
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.ImportedKeys;
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeySelfSignatures;
+
 /**
  * Reads a GnuPG home with Bouncy Castle's OpenPGP readers, for display: the certificates of its
  * keybox, for every key where its secret part is and whether it was revoked, and whether gpg keeps
@@ -97,12 +100,12 @@ public final class GnuPgHome
 	{
 		requireHome(home);
 		SecretKeyFiles secretKeyFiles = SecretKeyFiles.in(home.resolve(PRIVATE_KEYS));
-		List<KeyRingState> rings = new ArrayList<>();
-		for (PGPPublicKeyRing ring : keyRingsOf(home))
-		{
-			rings.add(stateOf(ring, secretKeyFiles, home.resolve(REVOCATIONS)));
-		}
-		return rings;
+		ImportedKeys keys = ImportedKeys
+			.ofAKeyRing(keyRingsOf(home).stream().map(OpenPGPCertificate::new).toList());
+		return keys
+			.certificates().stream().map(certificate -> stateOf(certificate,
+				keys.selfSignaturesOf(certificate), secretKeyFiles, home.resolve(REVOCATIONS)))
+			.toList();
 	}
 
 	/**
@@ -288,33 +291,36 @@ public final class GnuPgHome
 		}
 	}
 
-	private static KeyRingState stateOf(final PGPPublicKeyRing ring,
-		final SecretKeyFiles secretKeyFiles, final Path revocations)
+	private static KeyRingState stateOf(final OpenPGPCertificate certificate,
+		final KeySelfSignatures selfSignatures, final SecretKeyFiles secretKeyFiles,
+		final Path revocations)
 	{
-		OpenPGPCertificate certificate = new OpenPGPCertificate(ring);
+		PGPPublicKey primaryKey = certificate.getPrimaryKey().getPGPPublicKey();
 		List<KeyState> keys = new ArrayList<>();
 		for (OpenPGPComponentKey key : certificate.getKeys())
 		{
-			keys.add(stateOf(key, ring.getPublicKey(), secretKeyFiles));
+			keys.add(stateOf(key, selfSignatures, secretKeyFiles));
 		}
-		String fingerprint = fingerprintOf(ring.getPublicKey());
+		String fingerprint = fingerprintOf(primaryKey);
 		RevocationCertificate revocationCertificate = RevocationCertificates
-			.judge(revocations.resolve(fingerprint + ".rev"), ring.getPublicKey());
+			.judge(revocations.resolve(fingerprint + ".rev"), primaryKey);
 		return new KeyRingState(fingerprint, firstUserIdOf(certificate), keys,
 			revocationCertificate);
 	}
 
-	private static KeyState stateOf(final OpenPGPComponentKey key, final PGPPublicKey primaryKey,
-		final SecretKeyFiles secretKeyFiles)
+	private static KeyState stateOf(final OpenPGPComponentKey key,
+		final KeySelfSignatures selfSignatures, final SecretKeyFiles secretKeyFiles)
 	{
 		PGPPublicKey publicKey = key.getPGPPublicKey();
-		Date expires = key.getKeyExpirationDate();
+		Date now = new Date();
 		return new KeyState(fingerprintOf(publicKey), key.isPrimaryKey(),
-			KeyNames.algorithmOf(publicKey), KeyNames.usageOf(key.getKeyFlags()),
-			publicKey.getCreationTime().toInstant(), expires == null ? null : expires.toInstant(),
+			KeyNames.algorithmOf(publicKey),
+			KeyNames.usageOf(selfSignatures.usageOf(key, now).orElse(null)),
+			publicKey.getCreationTime().toInstant(),
+			selfSignatures.expirationOf(key, now).orElse(null),
 			secretKeyFiles.of(publicKey.getPublicKeyPacket().getKey()),
-			KeyRevocations.revokedSince(publicKey, primaryKey).orElse(null),
-			KeyRevocations.nothingSignedCounts(publicKey, primaryKey));
+			selfSignatures.revocations().revokedSince(publicKey).orElse(null),
+			selfSignatures.revocations().nothingSignedCounts(publicKey));
 	}
 
 	private static String firstUserIdOf(final OpenPGPCertificate certificate)

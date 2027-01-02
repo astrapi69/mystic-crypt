@@ -29,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.IOException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -40,21 +39,20 @@ import java.util.Optional;
 
 import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.bcpg.sig.RevocationReasonTags;
-import org.bouncycastle.openpgp.PGPObjectFactory;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPSignature;
-import org.bouncycastle.openpgp.PGPSignatureList;
 import org.bouncycastle.openpgp.api.OpenPGPApi;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
-import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import io.github.astrapi69.mystic.crypt.openpgp.KeyPackets;
 import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeyRevocations;
 
 /**
  * {@link KeyRevocations} on keys made at run time, among them signatures gpg would never write into
@@ -98,8 +96,7 @@ class KeyRevocationsTest
 	private static List<Optional<Instant>> revokedSince(final OpenPGPKey one)
 	{
 		List<PGPPublicKey> keys = publicKeysOf(one);
-		return keys.stream()
-			.map(publicKey -> KeyRevocations.revokedSince(publicKey, keys.getFirst())).toList();
+		return keys.stream().map(new KeyRevocations(keys)::revokedSince).toList();
 	}
 
 	@Test
@@ -154,7 +151,8 @@ class KeyRevocationsTest
 				ThrowawayOpenPgpKeys.withRevokedSigningSubkey(key, SUPERSEDED, daysAgo(days))));
 		}
 
-		assertEquals(Optional.of(daysAgo(7)), KeyRevocations.revokedSince(subkey, primary));
+		assertEquals(Optional.of(daysAgo(7)),
+			new KeyRevocations(List.of(primary, subkey)).revokedSince(subkey));
 	}
 
 	@ParameterizedTest(name = "code {0}: {1}")
@@ -166,9 +164,10 @@ class KeyRevocationsTest
 		List<PGPPublicKey> keys = publicKeysOf(
 			ThrowawayOpenPgpKeys.withRevokedSigningSubkey(key, code, daysAgo(3)));
 
-		assertEquals(nothing,
-			KeyRevocations.isRevokedForEverythingSigned(keys.getLast(), keys.getFirst()));
-		assertFalse(KeyRevocations.isRevokedForEverythingSigned(keys.getFirst(), keys.getFirst()),
+		KeyRevocations revocations = new KeyRevocations(keys);
+
+		assertEquals(nothing, revocations.isRevokedForEverythingSigned(keys.getLast()));
+		assertFalse(revocations.isRevokedForEverythingSigned(keys.getFirst()),
 			"the primary key has no revocation of its own");
 	}
 
@@ -181,9 +180,7 @@ class KeyRevocationsTest
 		List<PGPPublicKey> keys = publicKeysOf(ThrowawayOpenPgpKeys.revoked(key, code, daysAgo(3)));
 
 		assertEquals(List.of(nothing, nothing),
-			keys.stream()
-				.map(publicKey -> KeyRevocations.nothingSignedCounts(publicKey, keys.getFirst()))
-				.toList());
+			keys.stream().map(new KeyRevocations(keys)::nothingSignedCounts).toList());
 	}
 
 	@Test
@@ -194,9 +191,9 @@ class KeyRevocationsTest
 			RevocationReasonTags.KEY_COMPROMISED, daysAgo(3)));
 		List<PGPPublicKey> untouched = publicKeysOf(key);
 
-		assertTrue(KeyRevocations.nothingSignedCounts(keys.getLast(), keys.getFirst()));
-		assertFalse(KeyRevocations.nothingSignedCounts(keys.getFirst(), keys.getFirst()));
-		assertFalse(KeyRevocations.nothingSignedCounts(untouched.getLast(), untouched.getFirst()));
+		assertTrue(new KeyRevocations(keys).nothingSignedCounts(keys.getLast()));
+		assertFalse(new KeyRevocations(keys).nothingSignedCounts(keys.getFirst()));
+		assertFalse(new KeyRevocations(untouched).nothingSignedCounts(untouched.getLast()));
 	}
 
 	@Test
@@ -214,7 +211,7 @@ class KeyRevocationsTest
 	}
 
 	@Test
-	@DisplayName("a revocation another primary key made does not count, of whichever algorithm, and is not checked")
+	@DisplayName("a revocation another primary key made does not count, of whichever algorithm, and nothing is logged")
 	void anotherKeysRevocation_doesNotCount() throws Exception
 	{
 		PGPPublicKey primary = publicKeysOf(key).getFirst();
@@ -229,10 +226,12 @@ class KeyRevocationsTest
 
 		try (LoggedRecords logged = LoggedRecords.of(KeyRevocations.class))
 		{
-			assertEquals(Optional.empty(), KeyRevocations
-				.revokedSince(PGPPublicKey.addCertification(subkey, ofItsSubkey), primary));
-			assertEquals(Optional.empty(), KeyRevocations
-				.revokedSince(PGPPublicKey.addCertification(primary, ofAnRsaKey), primary));
+			PGPPublicKey theSubkey = PGPPublicKey.addCertification(subkey, ofItsSubkey);
+			PGPPublicKey thePrimaryKey = PGPPublicKey.addCertification(primary, ofAnRsaKey);
+			assertEquals(Optional.empty(),
+				new KeyRevocations(List.of(primary, theSubkey)).revokedSince(theSubkey));
+			assertEquals(Optional.empty(),
+				new KeyRevocations(List.of(thePrimaryKey)).revokedSince(thePrimaryKey));
 			assertEquals(List.of(), logged.lines());
 		}
 	}
@@ -255,10 +254,11 @@ class KeyRevocationsTest
 			.filter(one -> one.getKeyID() != theRevoked.getKeyID()).findFirst().orElseThrow();
 		PGPSignature moved = theRevoked.getSignaturesOfType(PGPSignature.SUBKEY_REVOCATION).next();
 
-		assertEquals(Optional.of(daysAgo(1)),
-			KeyRevocations.revokedSince(theRevoked, revoked.getFirst()));
-		assertEquals(Optional.empty(), KeyRevocations
-			.revokedSince(PGPPublicKey.addCertification(theOther, moved), revoked.getFirst()));
+		PGPPublicKey theOtherWithIt = PGPPublicKey.addCertification(theOther, moved);
+		assertEquals(Optional.of(daysAgo(1)), new KeyRevocations(revoked).revokedSince(theRevoked));
+		assertEquals(Optional.empty(),
+			new KeyRevocations(List.of(revoked.getFirst(), theOtherWithIt))
+				.revokedSince(theOtherWithIt));
 	}
 
 	@Test
@@ -267,13 +267,14 @@ class KeyRevocationsTest
 	{
 		PGPPublicKey primary = publicKeysOf(key).getFirst();
 		PGPPublicKey subkey = publicKeysOf(key).getLast();
-		PGPSignature unknown = withAnUnknownDigest(revocationOfTheSubkey(
+		PGPSignature unknown = KeyPackets.withAnUnknownDigest(revocationOfTheSubkey(
 			ThrowawayOpenPgpKeys.withRevokedSigningSubkey(key, SUPERSEDED, daysAgo(1))));
 
 		try (LoggedRecords logged = LoggedRecords.of(KeyRevocations.class))
 		{
-			assertEquals(Optional.empty(), KeyRevocations
-				.revokedSince(PGPPublicKey.addCertification(subkey, unknown), primary));
+			PGPPublicKey theSubkey = PGPPublicKey.addCertification(subkey, unknown);
+			assertEquals(Optional.empty(),
+				new KeyRevocations(List.of(primary, theSubkey)).revokedSince(theSubkey));
 			assertEquals(
 				List.of("WARNING could not check a revocation of the key "
 					+ HexFormat.of().withUpperCase().formatHex(subkey.getFingerprint())),
@@ -281,25 +282,50 @@ class KeyRevocationsTest
 		}
 	}
 
+	@Test
+	@DisplayName("one that cannot be checked and says it is of another key is not logged for this one")
+	void aRevocationThatNamesAnotherMaker_isNotLogged() throws Exception
+	{
+		PGPPublicKey primary = publicKeysOf(key).getFirst();
+		PGPPublicKey subkey = publicKeysOf(key).getLast();
+		PGPSignature ofAnotherKey = KeyPackets.withAnUnknownDigest(
+			revocationOfTheSubkey(ThrowawayOpenPgpKeys.withRevokedSigningSubkey(
+				ThrowawayOpenPgpKeys.ed25519WithSigningSubkey("Other <other@example.org>", MADE),
+				SUPERSEDED, daysAgo(1))));
+
+		try (LoggedRecords logged = LoggedRecords.of(KeyRevocations.class))
+		{
+			PGPPublicKey theSubkey = PGPPublicKey.addCertification(subkey, ofAnotherKey);
+			assertEquals(Optional.empty(),
+				new KeyRevocations(List.of(primary, theSubkey)).revokedSince(theSubkey));
+			assertEquals(List.of(), logged.lines());
+		}
+	}
+
+	@Test
+	@DisplayName("of many revocations that cannot be checked only the first one is logged")
+	void manyRevocationsOfAnUnknownDigest_areLoggedOnce() throws Exception
+	{
+		PGPPublicKey primary = publicKeysOf(key).getFirst();
+		PGPPublicKey subkey = publicKeysOf(key).getLast();
+		for (int days = 1; days <= 3; days++)
+		{
+			subkey = PGPPublicKey.addCertification(subkey,
+				KeyPackets.withAnUnknownDigest(revocationOfTheSubkey(ThrowawayOpenPgpKeys
+					.withRevokedSigningSubkey(key, SUPERSEDED, daysAgo(days)))));
+		}
+
+		try (LoggedRecords logged = LoggedRecords.of(KeyRevocations.class))
+		{
+			assertEquals(Optional.empty(),
+				new KeyRevocations(List.of(primary, subkey)).revokedSince(subkey));
+			assertEquals(1, logged.lines().size(), () -> logged.lines().toString());
+		}
+	}
+
 	private static PGPSignature revocationOfTheSubkey(final OpenPGPKey revoked)
 	{
 		return publicKeysOf(revoked).getLast().getSignaturesOfType(PGPSignature.SUBKEY_REVOCATION)
 			.next();
-	}
-
-	/**
-	 * The signature with a digest algorithm nobody has assigned a number to. The body of a version
-	 * 4 signature packet begins with the version, the type, the algorithm of the key and that of
-	 * the digest (RFC 9580, 5.2.3)
-	 */
-	private static PGPSignature withAnUnknownDigest(final PGPSignature signature) throws IOException
-	{
-		byte[] encoded = signature.getEncoded();
-		int body = 2;
-		assertEquals(4, encoded[body], "a packet header of two octets, then a version 4 signature");
-		assertEquals(PGPSignature.SUBKEY_REVOCATION, encoded[body + 1]);
-		encoded[body + 3] = 99;
-		return ((PGPSignatureList)new PGPObjectFactory(encoded, new BcKeyFingerprintCalculator())
-			.nextObject()).get(0);
 	}
 }

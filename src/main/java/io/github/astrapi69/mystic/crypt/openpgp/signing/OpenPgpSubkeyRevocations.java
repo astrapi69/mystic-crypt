@@ -34,18 +34,19 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
 
+import org.bouncycastle.bcpg.KeyIdentifier;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPPublicKeyRing;
 import org.bouncycastle.openpgp.PGPSignature;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
-import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentSignature;
 import org.bouncycastle.openpgp.api.OpenPGPImplementation;
 import org.bouncycastle.openpgp.api.OpenPGPKey.OpenPGPSecretKey;
 import org.bouncycastle.openpgp.api.bc.BcOpenPGPImplementation;
 
 import io.github.astrapi69.mystic.crypt.io.OwnersFile;
+import io.github.astrapi69.mystic.crypt.openpgp.certificate.KeyRevocations;
 
 /**
  * Revokes a subkey, as the command {@code revkey} of {@code gpg --edit-key} does, without gpg and
@@ -62,6 +63,9 @@ import io.github.astrapi69.mystic.crypt.io.OwnersFile;
  * secret part somebody else may have only the second is right, since a signature can be dated back.
  * It can be given later too: a subkey that was revoked as superseded can still be revoked as
  * compromised, and the second revocation is the one that counts then.
+ * <p>
+ * The certificate is read by itself: a revocation by a designated revoker, another key that may
+ * revoke this one, is not looked for.
  * <p>
  * The passphrase is the caller's: it is read and not cleared here. The copy made of it here is
  * overwritten. Bouncy Castle turns a passphrase into bytes of its own and does not overwrite those,
@@ -171,8 +175,7 @@ public final class OpenPgpSubkeyRevocations
 				revokedBy(primaryKey, primaryFingerprint,
 					certificate.getPrimaryKey().getPGPPublicKey(), subkey.getPGPPublicKey(), reason,
 					now, passphrase, implementation));
-		requireRevoked(new OpenPGPCertificate(withRevocation, implementation), subkey, reason, now,
-			primaryFingerprint);
+		requireRevoked(withRevocation, subkey.getKeyIdentifier(), reason, primaryFingerprint);
 		OwnersFile.writeNew(revokedFile, KeyRingArmor.of(withRevocation));
 		return new OpenPgpSubkeyRevoked(primaryFingerprint, fingerprint, revoked);
 	}
@@ -193,28 +196,21 @@ public final class OpenPgpSubkeyRevocations
 				+ " revoked here");
 		}
 		OpenPGPComponentKey subkey = OpenPgpSecretKeys.keyOf(certificate, fingerprint);
-		OpenPGPComponentSignature revocation = subkey.getRevocation(now);
-		if (revocation != null && endsEverySignature(revocation))
+		KeyRevocations revocations = new KeyRevocations(certificate.getPGPPublicKeyRing());
+		if (revocations.isRevokedForEverythingSigned(subkey.getPGPPublicKey()))
 		{
 			throw new InvalidKeyException("the subkey " + fingerprint
 				+ " is revoked already, and nothing it ever signed counts any more");
 		}
-		if (revocation != null && reason == SubkeyRevocationReason.SUPERSEDED)
+		if (reason == SubkeyRevocationReason.SUPERSEDED
+			&& revocations.ownRevocationOf(subkey.getPGPPublicKey())
+				.filter(since -> !since.isAfter(now.toInstant())).isPresent())
 		{
 			throw new InvalidKeyException("the subkey " + fingerprint + " is revoked already");
 		}
 		OpenPgpSecretKeys.requireLaterThanTheLast(subkey, PGPSignature.SUBKEY_REVOCATION, "revoked",
 			now);
 		return subkey;
-	}
-
-	/**
-	 * Whether a revocation leaves nothing the key signed before it, as one because of a compromise
-	 * and one without a reason do. Of several revocations Bouncy Castle hands out such a one first
-	 */
-	private static boolean endsEverySignature(final OpenPGPComponentSignature revocation)
-	{
-		return revocation.getSignature().isHardRevocation();
 	}
 
 	/** The subkey with the revocation the primary key signed (RFC 9580, 5.2.1.12) */
@@ -242,14 +238,15 @@ public final class OpenPgpSubkeyRevocations
 	 * key's certificate signs one all the same, and nobody would take it for a revocation. An
 	 * earlier revocation of the subkey does not pass for the one signed here
 	 */
-	private static void requireRevoked(final OpenPGPCertificate certificate,
-		final OpenPGPComponentKey subkey, final SubkeyRevocationReason reason, final Date now,
+	private static void requireRevoked(final PGPPublicKeyRing certificate,
+		final KeyIdentifier subkey, final SubkeyRevocationReason reason,
 		final String primaryFingerprint) throws InvalidKeyException
 	{
-		OpenPGPComponentSignature revocation = certificate.getKey(subkey.getKeyIdentifier())
-			.getRevocation(now);
-		if (revocation == null
-			|| endsEverySignature(revocation) != (reason == SubkeyRevocationReason.COMPROMISED))
+		KeyRevocations revocations = new KeyRevocations(certificate);
+		PGPPublicKey revoked = certificate.getPublicKey(subkey);
+		if (reason == SubkeyRevocationReason.COMPROMISED
+			? !revocations.isRevokedForEverythingSigned(revoked)
+			: revocations.ownRevocationOf(revoked).isEmpty())
 		{
 			throw new InvalidKeyException("the secret part of the primary key " + primaryFingerprint
 				+ " does not belong to its certificate: the revocation it signed does not verify"
