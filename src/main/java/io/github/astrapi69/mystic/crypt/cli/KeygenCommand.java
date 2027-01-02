@@ -54,6 +54,7 @@ import picocli.CommandLine.Option;
  * ML-DSA, ...) need neither.
  */
 @Command(name = "keygen", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Generate a key pair and print (or write) its keys as PEM. "
 		+ "Exit code 0 = generated, 2 = error.")
 public class KeygenCommand implements Callable<Integer>

@@ -49,6 +49,7 @@ import picocli.CommandLine.Option;
  * and subject are the same distinguished name (self-signed).
  */
 @Command(name = "cert", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Create a self-signed X.509 certificate and write it as PEM, with basic "
 		+ "constraints, key usage and subject alternative names. Exit code 0 = written, "
 		+ "2 = error.")

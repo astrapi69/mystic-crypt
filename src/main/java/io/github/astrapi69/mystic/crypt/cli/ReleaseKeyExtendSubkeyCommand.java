@@ -48,6 +48,7 @@ import picocli.CommandLine.Option;
  * there already for one.
  */
 @Command(name = "extend-subkey", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Extend the expiry of a subkey and write the public key with the new expiry "
 		+ "into a new file. The subkey stays the same, so a copy of its secret part, on a build "
 		+ "server for one, goes on signing. A subkey that has expired already can be extended "

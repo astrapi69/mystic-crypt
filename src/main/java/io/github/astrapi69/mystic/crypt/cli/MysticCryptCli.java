@@ -41,7 +41,8 @@ import picocli.CommandLine.Command;
  * <p>
  * Run without a subcommand it prints the usage help.
  */
-@Command(name = "mystic-crypt", mixinStandardHelpOptions = true, version = "mystic-crypt CLI 1.0", //
+@Command(name = "mystic-crypt", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Command-line access to mystic-crypt: password hashing, key generation, key "
 		+ "encapsulation (KEM), checksums, DER/PEM conversion, obfuscation, certificates, "
 		+ "key store management, signatures and the state of a release key.", //

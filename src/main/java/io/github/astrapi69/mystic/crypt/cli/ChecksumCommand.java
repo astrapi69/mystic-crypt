@@ -51,6 +51,7 @@ import picocli.CommandLine.Parameters;
  * offer the non-cryptographic digests (CRC32, Adler32).
  */
 @Command(name = "checksum", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Compute the checksum of a file: a plain digest, which answers whether the "
 		+ "file changed, or with --hmac a keyed MAC, which answers whether it changed at the "
 		+ "hands of someone without the key.")

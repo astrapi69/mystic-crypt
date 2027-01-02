@@ -40,6 +40,7 @@ import picocli.CommandLine.Option;
  * at all, or a file that cannot be read, exits with 2.
  */
 @Command(name = "decrypt", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	footer = InputLimit.HELP, //
 	description = "Decrypt a file or a text encrypted by 'encrypt'. Exit code 0 = decrypted, "
 		+ "1 = wrong passphrase or altered data, 2 = error.")

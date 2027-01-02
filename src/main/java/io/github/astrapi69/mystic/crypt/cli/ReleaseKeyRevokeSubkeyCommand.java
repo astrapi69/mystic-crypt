@@ -47,6 +47,7 @@ import picocli.CommandLine.Option;
  * already), 2 something else prevented it, a file that is there already for one.
  */
 @Command(name = "revoke-subkey", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Revoke a subkey and write the public key with the revocation into a new file. "
 		+ "The reason decides about what the subkey signed before: when another one has taken its "
 		+ "place (superseded) it still counts, when somebody else may have its secret part "

@@ -46,6 +46,7 @@ import picocli.CommandLine.Option;
  * and a handshake.
  */
 @Command(name = "keyx", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Exchange a shared secret with another person: 'new' on the recipient's side, "
 		+ "'send' on the sender's, 'receive' back on the recipient's.", //
 	subcommands = { KeyExchangeCommand.NewCommand.class, KeyExchangeCommand.SendCommand.class,
@@ -100,6 +101,7 @@ public class KeyExchangeCommand implements Runnable
 	 * Sets up the recipient's side of an exchange.
 	 */
 	@Command(name = "new", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		description = "Generate this side's key pair. Exit code 0 = generated, 2 = error.")
 	public static class NewCommand implements Callable<Integer>
 	{
@@ -154,6 +156,7 @@ public class KeyExchangeCommand implements Runnable
 	 * The sender's side: encapsulates against the recipient's public half.
 	 */
 	@Command(name = "send", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		footer = InputLimit.HELP, //
 		description = "Take the recipient's public key and produce a handshake and a shared "
 			+ "secret. Exit code 0 = done, 2 = error.")
@@ -233,6 +236,7 @@ public class KeyExchangeCommand implements Runnable
 	 * The recipient's side again: turns the handshake into the same secret.
 	 */
 	@Command(name = "receive", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		footer = InputLimit.HELP, //
 		description = "Take the handshake and arrive at the same shared secret. "
 			+ "Exit code 0 = done, 2 = error.")

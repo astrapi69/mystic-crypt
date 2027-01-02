@@ -43,6 +43,7 @@ import picocli.CommandLine.Option;
  * sharing on the command line.
  */
 @Command(name = "share", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Split a secret into shares and combine them back (Shamir secret sharing).", //
 	subcommands = { ShareCommand.SplitCommand.class, ShareCommand.CombineCommand.class })
 public class ShareCommand implements Runnable
@@ -81,6 +82,7 @@ public class ShareCommand implements Runnable
 	 * Splits a secret into shares, one share per line.
 	 */
 	@Command(name = "split", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		footer = SPLIT_HELP, //
 		description = "Split a secret into shares, one per line. Exit code 0 = split, 2 = error.")
 	public static class SplitCommand implements Callable<Integer>
@@ -162,6 +164,7 @@ public class ShareCommand implements Runnable
 	 * Combines shares back into the secret.
 	 */
 	@Command(name = "combine", mixinStandardHelpOptions = true, //
+		versionProvider = ReleaseVersion.class, //
 		footer = InputLimit.HELP, //
 		description = "Combine shares back into the secret. Exit code 0 = combined, "
 			+ "1 = the shares do not reconstruct a secret, 2 = error.")
