@@ -32,14 +32,20 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.bouncycastle.openpgp.PGPPublicKey;
+import org.bouncycastle.openpgp.PGPPublicKeyRing;
+import org.bouncycastle.openpgp.api.OpenPGPKey;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.astrapi69.mystic.crypt.gnupg.ThrowawayGnuPgHome.ListedKey;
+import io.github.astrapi69.mystic.crypt.openpgp.GpgShapedOpenPgpKey;
+import io.github.astrapi69.mystic.crypt.openpgp.ThrowawayOpenPgpKeys;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.OpenPgpSubkeyRevocations;
 import io.github.astrapi69.mystic.crypt.openpgp.signing.SubkeyRevocationReason;
 
@@ -113,6 +119,26 @@ class RevokedKeysOfAGnuPgHomeTest
 			assertTrue(after.revokedForEverythingSigned());
 			assertFalse(stateOf(keysOf(home), primary).revokedForEverythingSigned());
 			assertTrue(home.isRevoked(subkey));
+		}
+	}
+
+	@Test
+	@DisplayName("a key that revoked itself in the format of version 3, as PGP did before OpenPGP, is revoked for both")
+	void read_agreesWithGpg_onARevocationInTheFormatOfVersion3() throws Exception
+	{
+		OpenPGPKey key = ThrowawayOpenPgpKeys.rsaWithoutSubkey("Pretty Old <old@example.org>",
+			Instant.now().minus(1, ChronoUnit.DAYS));
+		PGPPublicKey primaryKey = key.getPrimaryKey().getPGPPublicKey();
+		PGPPublicKey revoked = PGPPublicKey.addCertification(primaryKey,
+			GpgShapedOpenPgpKey.revocationOfVersion3(key, primaryKey));
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			home.importKeys(new PGPPublicKeyRing(List.of(revoked)).getEncoded());
+
+			KeyState read = keysOf(home).getFirst();
+
+			assertTrue(home.isRevoked(read.fingerprint()));
+			assertTrue(read.revokedForEverythingSigned());
 		}
 	}
 

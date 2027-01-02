@@ -206,6 +206,23 @@ class OtherKeysInTheFileTest
 		assertEquals(List.of(), comparison.differences());
 	}
 
+	/** On either side of the comparison */
+	@Test
+	void aRevocationBehindTheNextKeyOfTheFile_countsWhenTheKeyIsCompared() throws Exception
+	{
+		byte[] revoked = KeyPackets.joined(publicKey,
+			newKey().key().getPGPPublicKeyRing().getEncoded(),
+			revocationOf(history, key).getEncoded());
+		String fingerprint = fingerprintOf(key.getPrimaryKey());
+
+		assertEquals(List.of(new KeyDifference(fingerprint, true,
+			KeyDifferenceKind.REVOKED_ONLY_THERE, null, REVOKED)),
+			PublicKeys.compare(publicKey, revoked).differences());
+		assertEquals(List.of(new KeyDifference(fingerprint, true,
+			KeyDifferenceKind.REVOCATION_NOT_PUBLISHED, REVOKED, null)),
+			PublicKeys.compare(revoked, publicKey).differences());
+	}
+
 	private static PGPSignature revocationOf(final GpgShapedOpenPgpKey history,
 		final OpenPGPKey revoked) throws PGPException
 	{
@@ -228,6 +245,21 @@ class OtherKeysInTheFileTest
 		{
 			String status = whatGpgSays(publicKeys, signature);
 			assertTrue(status.contains("[GNUPG:] REVKEYSIG "), status);
+			assertEquals("the signer's primary key is revoked",
+				files.check(signature, publicKeys).reason());
+		}
+	}
+
+	/** Nobody can use the keys before it, and it counts all the same */
+	@ParameterizedTest(name = "{0}")
+	@EnumSource
+	void aRevocationBehindKeysOfNoUse_counts(final OfNoUse another) throws Exception
+	{
+		Path publicKeys = fileOf(publicKey, another.packets(),
+			revocationOf(history, key).getEncoded());
+
+		for (String signature : signaturesOf(key, NOW.minusSeconds(60)))
+		{
 			assertEquals("the signer's primary key is revoked",
 				files.check(signature, publicKeys).reason());
 		}

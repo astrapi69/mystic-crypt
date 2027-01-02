@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -120,6 +121,14 @@ class DesignatedRevokerTest
 			void happens(final DesignatedRevokerTest to) throws Exception
 			{
 				to.revoked(to.naming(to.revoker), SHA_512);
+			}
+		},
+
+		WITH_SHA_1 {
+			@Override
+			void happens(final DesignatedRevokerTest to) throws Exception
+			{
+				to.revoked(to.naming(to.revoker), SHA_1);
 			}
 		},
 
@@ -407,6 +416,30 @@ class DesignatedRevokerTest
 		assertEquals(List.of("", ""), reasons(publicKeys, signed));
 	}
 
+	/** gpg passes over it there; a revocation by the key itself counts wherever it stands */
+	@Test
+	void aRevocationByTheRevoker_countsWhereverItStands() throws Exception
+	{
+		history = naming(revoker);
+		byte[] key = publicKeyOf(history.key());
+		byte[] theRevoker = publicKeyOf(revoker);
+		byte[] revocation = revocationBy(revoker, REVOKED, SHA_512).getEncoded();
+		Instant signed = NOW.minusSeconds(60);
+		List<String> revoked = List.of(IS_REVOKED, IS_REVOKED);
+
+		assertEquals(revoked, reasons(fileOf(key, revocation, theRevoker), signed));
+		assertEquals(revoked, reasons(fileOf(key, theRevoker, revocation), signed));
+		assertEquals(revoked, reasons(fileOf(PublicKeys.armored(key),
+			PublicKeys.armored(theRevoker), inABlockOfItsOwn(revocation)), signed));
+	}
+
+	/** As gpg writes a revocation certificate */
+	private static byte[] inABlockOfItsOwn(final byte[] revocation) throws IOException
+	{
+		return new String(PublicKeys.armored(revocation), StandardCharsets.US_ASCII)
+			.replace("PGP SIGNATURE", "PGP PUBLIC KEY BLOCK").getBytes(StandardCharsets.US_ASCII);
+	}
+
 	/** RFC 9580, 5.2.1.12: gpg does not read it */
 	@Test
 	void aSubkeyTheDesignatedRevokerRevoked_isRevoked() throws Exception
@@ -473,6 +506,25 @@ class DesignatedRevokerTest
 
 		assertGpgSays("GOODSIG", publicKeys, signed);
 		assertEquals(List.of("", ""), reasons(publicKeys, signed));
+	}
+
+	/**
+	 * gpg reads a revocation only with the key it stands with, and says "Good signature" of both
+	 */
+	@Test
+	void aRevocationNobodyCanCheck_isFoundWhereverItStands() throws Exception
+	{
+		history = naming(revoker);
+		byte[] key = publicKeyOf(history.key());
+		byte[] revocation = revocationBy(revoker, REVOKED, SHA_512).getEncoded();
+		byte[] another = publicKeyOf(naming(revoker).key());
+		Instant signed = NOW.minusSeconds(60);
+		List<String> mayBeRevoked = List.of(mayBeRevoked("the signer's primary key"),
+			mayBeRevoked("the signer's primary key"));
+
+		assertEquals(mayBeRevoked, reasons(fileOf(key, another, revocation), signed));
+		assertEquals(mayBeRevoked, reasons(fileOf(PublicKeys.armored(key),
+			PublicKeys.armored(another), inABlockOfItsOwn(revocation)), signed));
 	}
 
 	/**
@@ -569,6 +621,23 @@ class DesignatedRevokerTest
 		return new PGPPublicKeyRing(
 			PGPUtil.getDecoderStream(new ByteArrayInputStream(publicKey)).readAllBytes(),
 			new BcKeyFingerprintCalculator()).getPublicKey();
+	}
+
+	/** As PGP made them before OpenPGP; gpg still reads such a signature */
+	@Test
+	void aRevocationInTheFormatOfVersion3_counts() throws Exception
+	{
+		revoker = ThrowawayOpenPgpKeys.rsaWithoutSubkey("Revoker <revoker@example.org>", MADE);
+		history = naming(revoker);
+		history.with(history.revocationOfVersion3By(revoker));
+		byte[] key = publicKeyOf(history.key());
+		Path publicKeys = fileOf(key, publicKeyOf(revoker));
+		Instant signed = NOW.minusSeconds(60);
+
+		assertGpgSays("REVKEYSIG", publicKeys, signed);
+		assertEquals(List.of(IS_REVOKED, IS_REVOKED), reasons(publicKeys, signed));
+		assertEquals(List.of(mayBeRevoked("the signer's primary key"),
+			mayBeRevoked("the signer's primary key")), reasons(fileOf(key), signed));
 	}
 
 	/** Which gpg does not read, whichever of the two is one */

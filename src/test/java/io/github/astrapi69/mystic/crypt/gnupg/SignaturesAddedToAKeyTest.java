@@ -47,15 +47,21 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 
 import org.bouncycastle.bcpg.HashAlgorithmTags;
+import org.bouncycastle.bcpg.PublicKeyPacket;
+import org.bouncycastle.bcpg.UserIDPacket;
+import org.bouncycastle.bcpg.sig.KeyFlags;
 import org.bouncycastle.bcpg.sig.RevocationReasonTags;
 import org.bouncycastle.openpgp.PGPException;
 import org.bouncycastle.openpgp.PGPPublicKey;
 import org.bouncycastle.openpgp.PGPSignature;
+import org.bouncycastle.openpgp.PGPSignatureSubpacketGenerator;
 import org.bouncycastle.openpgp.api.OpenPGPCertificate.OpenPGPComponentKey;
 import org.bouncycastle.openpgp.api.OpenPGPKey;
+import org.bouncycastle.openpgp.api.bc.BcOpenPGPApi;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
@@ -200,27 +206,35 @@ class SignaturesAddedToAKeyTest
 	}
 
 	/**
-	 * A revoked key: nothing it signs since counts, and its owner can do nothing with it
+	 * A key that was revoked, and one of its user IDs certified since: that takes nothing back
 	 *
 	 * @param revoked
 	 *            which key was revoked
 	 * @param place
-	 *            where the revocation stands
+	 *            where the revocation stands. {@code gpg --dearmor} of a revocation certificate,
+	 *            appended to the file of a key, puts it behind the last packet
 	 * @param reason
 	 *            why it was revoked
+	 * @param hash
+	 *            the hash of the revocation. gpg makes one with SHA-1 no more, but the revocation
+	 *            certificates it once wrote stay good
 	 */
-	@ParameterizedTest(name = "{0}, {1}, reason {2}")
-	@CsvSource({ "PRIMARY_KEY, BEHIND_THE_PRIMARY_KEY, 1", "PRIMARY_KEY, BEHIND_THE_PRIMARY_KEY, 2",
-			"PRIMARY_KEY, BEHIND_THE_PRIMARY_KEY, 3", "PRIMARY_KEY, BEHIND_THE_USER_IDS, 2",
-			"PRIMARY_KEY, BEHIND_THE_USER_IDS, 3", "SUBKEY, AT_THE_END, 1",
-			"SUBKEY, AT_THE_END, 2" })
-	void aRevokedKey_isRefused_andItsOwnerCannotUseIt(final Revoked revoked, final Place place,
-		final byte reason) throws Exception
+	@ParameterizedTest(name = "{0}, {1}, reason {2}, hash {3}")
+	@CsvSource({ "PRIMARY_KEY, BEHIND_THE_PRIMARY_KEY, 1, 10",
+			"PRIMARY_KEY, BEHIND_THE_PRIMARY_KEY, 2, 10",
+			"PRIMARY_KEY, BEHIND_THE_PRIMARY_KEY, 3, 10",
+			"PRIMARY_KEY, BEHIND_THE_PRIMARY_KEY, 2, 2",
+			"PRIMARY_KEY, BEHIND_THE_PRIMARY_KEY, 3, 2", "PRIMARY_KEY, BEHIND_THE_USER_IDS, 2, 10",
+			"PRIMARY_KEY, BEHIND_THE_USER_IDS, 3, 10", "PRIMARY_KEY, AT_THE_END, 2, 10",
+			"PRIMARY_KEY, AT_THE_END, 3, 10", "SUBKEY, AT_THE_END, 1, 10",
+			"SUBKEY, AT_THE_END, 2, 10", "SUBKEY, AT_THE_END, 2, 2", "SUBKEY, AT_THE_END, 3, 2" })
+	void aRevokedKey_staysRevoked_whateverWasSignedSince(final Revoked revoked, final Place place,
+		final byte reason, final int hash) throws Exception
 	{
 		GpgShapedOpenPgpKey history = certifiedSince();
 		OpenPGPKey key = history.key();
-		byte[] revocation = history.revocationOf(revoked.of(key).getPGPPublicKey(), REVOKED, reason,
-			HashAlgorithmTags.SHA512).getEncoded();
+		byte[] revocation = history
+			.revocationOf(revoked.of(key).getPGPPublicKey(), REVOKED, reason, hash).getEncoded();
 
 		assertRevoked(key, revoked, fileOf(KeyPackets.publicKeyWith(key, revocation, place)));
 		assertItsOwnerCannotUseIt(KeyPackets.keyWith(key, revocation, place), revoked, reason, key);
@@ -262,7 +276,7 @@ class SignaturesAddedToAKeyTest
 
 	/** What a signature names in its unsigned part anybody can change, and nothing depends on it */
 	@ParameterizedTest(name = "{0}, reason {1}")
-	@CsvSource({ "PRIMARY_KEY, 2", "PRIMARY_KEY, 3" })
+	@CsvSource({ "PRIMARY_KEY, 2", "PRIMARY_KEY, 3", "SUBKEY, 2", "SUBKEY, 3" })
 	void aRevocationWhoseUnsignedPartNamesAnotherMaker_counts(final Revoked revoked,
 		final byte reason) throws Exception
 	{
@@ -338,6 +352,29 @@ class SignaturesAddedToAKeyTest
 		}
 	}
 
+	/** Two subkeys, and the revocation of the one stands behind the other */
+	@ParameterizedTest(name = "reason {0}")
+	@CsvSource({ "2", "3" })
+	void theRevocationOfASubkeyBehindAnotherOne_counts(final byte reason) throws Exception
+	{
+		GpgShapedOpenPgpKey history = GpgShapedOpenPgpKey
+			.anotherCopyOf(
+				new BcOpenPGPApi().generateKey(PublicKeyPacket.VERSION_4, Date.from(MADE))
+					.withPrimaryKey(generator -> generator.generateLegacyEd25519KeyPair())
+					.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
+					.addSigningSubkey(generator -> generator.generateLegacyEd25519KeyPair())
+					.addUserId("Replaced <replaced@example.org>").build())
+			.certified(FIRST, MADE, null, false);
+		OpenPGPKey key = history.key();
+		OpenPGPComponentKey first = subkeyOf(key);
+		assertEquals(2, key.getSubkeys().size());
+
+		assertRevoked(key, Revoked.SUBKEY,
+			fileOf(KeyPackets.publicKeyWith(key, history
+				.revocationOf(first.getPGPPublicKey(), REVOKED, reason, HashAlgorithmTags.SHA512)
+				.getEncoded(), Place.AT_THE_END)));
+	}
+
 	/**
 	 * A file that holds the subkey a second time, with fewer signatures behind it: what the first
 	 * one says still counts
@@ -352,6 +389,8 @@ class SignaturesAddedToAKeyTest
 		byte[] again = withItsBinding
 			? subkey.getEncoded()
 			: subkey.getPublicKeyPacket().getEncoded();
+		byte[] shortened = history
+			.bindingOfTheSubkey(REVOKED, history.saying(KeyFlags.SIGN_DATA, PASSED)).getEncoded();
 		KeyOnDisk files = new KeyOnDisk(directory, key);
 		String bySubkey = signatureOf(key, subkeyOf(key), NOW.minusSeconds(60));
 
@@ -359,6 +398,52 @@ class SignaturesAddedToAKeyTest
 		String goodStatus = whatGpgSays(files, unchanged, bySubkey);
 		assertTrue(goodStatus.contains("[GNUPG:] GOODSIG "), goodStatus);
 		assertEquals("", files.check(bySubkey, unchanged).reason());
+
+		Path expired = fileOf(
+			KeyPackets.publicKeyWith(key, KeyPackets.joined(shortened, again), Place.AT_THE_END));
+		String expiredStatus = whatGpgSays(files, expired, bySubkey);
+		assertTrue(expiredStatus.contains("[GNUPG:] EXPKEYSIG "), expiredStatus);
+		assertEquals(
+			"the subkey that signed had expired on " + PASSED + ", before the signature was made",
+			files.check(bySubkey, expired).reason());
+	}
+
+	/** Two copies of a key, and the second holds the revoked subkey twice */
+	@ParameterizedTest(name = "reason {0}")
+	@CsvSource({ "2", "3" })
+	void aRevocationBehindTheSecondOfTwoEqualSubkeys_countsInTheSecondCopy(final byte reason)
+		throws Exception
+	{
+		GpgShapedOpenPgpKey history = certifiedSince();
+		OpenPGPKey key = history.key();
+		PGPPublicKey subkey = subkeyOf(key).getPGPPublicKey();
+		byte[] revocation = history.revocationOf(subkey, REVOKED, reason, HashAlgorithmTags.SHA512)
+			.getEncoded();
+
+		assertRevoked(key, Revoked.SUBKEY, fileOf(
+			KeyPackets.joined(key.getPGPPublicKeyRing().getEncoded(), KeyPackets.publicKeyWith(key,
+				KeyPackets.joined(subkey.getEncoded(), revocation), Place.AT_THE_END))));
+	}
+
+	/** {@code gpg --dearmor} of a revocation certificate, appended to a file of several keys */
+	@ParameterizedTest(name = "{0}, reason {1}")
+	@CsvSource({ "PRIMARY_KEY, 2", "PRIMARY_KEY, 3" })
+	void aRevocationBehindTheNextKeyOfTheFile_counts(final Revoked revoked, final byte reason)
+		throws Exception
+	{
+		GpgShapedOpenPgpKey history = certifiedSince();
+		OpenPGPKey key = history.key();
+		OpenPGPKey next = certifiedSince().key();
+		byte[] revocation = history.revocationOf(revoked.of(key).getPGPPublicKey(), REVOKED, reason,
+			HashAlgorithmTags.SHA512).getEncoded();
+		Path publicKeys = fileOf(KeyPackets.joined(key.getPGPPublicKeyRing().getEncoded(),
+			next.getPGPPublicKeyRing().getEncoded(), revocation));
+
+		assertRevoked(key, revoked, publicKeys);
+		for (String signature : signaturesOf(next, NOW.minusSeconds(60)))
+		{
+			assertEquals("", new KeyOnDisk(directory, next).check(signature, publicKeys).reason());
+		}
 	}
 
 	/** One that names no key of the file says nothing, and one of a subkey counts for it */
@@ -410,6 +495,22 @@ class SignaturesAddedToAKeyTest
 		}
 	}
 
+	/** The copy a key server hands out, once as it was and once revoked */
+	@Test
+	void aPublishedFileThatHoldsTheKeyTwice_isReadAsOne() throws Exception
+	{
+		GpgShapedOpenPgpKey history = certifiedSince();
+		OpenPGPKey key = history.key();
+		byte[] asItWas = key.getPGPPublicKeyRing().getEncoded();
+		byte[] revoked = history.keyRevoked(REVOKED, RevocationReasonTags.KEY_SUPERSEDED).key()
+			.getPGPPublicKeyRing().getEncoded();
+
+		assertEquals(
+			List.of(new KeyDifference(fingerprintOf(key.getPrimaryKey()), true,
+				KeyDifferenceKind.REVOKED_ONLY_THERE, null, REVOKED)),
+			PublicKeys.compare(asItWas, KeyPackets.joined(asItWas, revoked)).differences());
+	}
+
 	/** The public key, and a block that holds a signature only, as gpg writes a revocation */
 	private static Path fileWithTheBlock(final KeyOnDisk files, final PGPSignature signature)
 		throws IOException
@@ -424,6 +525,45 @@ class SignaturesAddedToAKeyTest
 	{
 		return new String(PublicKeys.armored(signature.getEncoded()), StandardCharsets.US_ASCII)
 			.replace("PGP SIGNATURE", "PGP PUBLIC KEY BLOCK").getBytes(StandardCharsets.US_ASCII);
+	}
+
+	/** gpg goes back to no earlier binding, and does not know the subkey then */
+	@Test
+	void aSubkeyWhoseLastBindingHeldForTenDays_doesNotCount() throws Exception
+	{
+		GpgShapedOpenPgpKey history = certifiedSince();
+		OpenPGPKey key = history.key();
+		PGPSignatureSubpacketGenerator says = history.saying(KeyFlags.SIGN_DATA, null);
+		says.setSignatureExpirationTime(false, Duration.ofDays(10).toSeconds());
+		Path publicKeys = fileOf(KeyPackets.publicKeyWith(key,
+			history.bindingOfTheSubkey(REVOKED, says).getEncoded(), Place.AT_THE_END));
+		KeyOnDisk files = new KeyOnDisk(directory, key);
+		String byTheSubkey = signatureOf(key, subkeyOf(key), NOW.minusSeconds(60));
+
+		assertThrows(IOException.class, () -> whatGpgSays(files, publicKeys, byTheSubkey));
+		assertEquals("the subkey that signed was not validly bound when the signature was made",
+			files.check(byTheSubkey, publicKeys).reason());
+		assertEquals("", files.check(byTheSubkey).reason());
+		assertEquals("", files
+			.check(signatureOf(key, subkeyOf(key), REVOKED.plus(9, ChronoUnit.DAYS)), publicKeys)
+			.reason());
+		assertEquals("",
+			files.check(signatureOf(key, key.getPrimaryKey(), NOW.minusSeconds(60)), publicKeys)
+				.reason());
+	}
+
+	/** gpg reads a signature over the key wherever it stands, and so is it read here */
+	@Test
+	void aSignatureOverTheKeyBehindTheSubkey_saysWhenTheKeyExpires() throws Exception
+	{
+		GpgShapedOpenPgpKey history = certifiedSince();
+		OpenPGPKey key = history.key();
+		PGPSignature overTheKey = GpgShapedOpenPgpKey.anotherCopyOf(key)
+			.signedAlone(REVOKED, SIGNS, PASSED).key().getPrimaryKey().getPGPPublicKey()
+			.getSignaturesOfType(PGPSignature.DIRECT_KEY).next();
+
+		assertExpired(key,
+			fileOf(KeyPackets.publicKeyWith(key, overTheKey.getEncoded(), Place.AT_THE_END)));
 	}
 
 	/** The last word on a user ID, with another maker in its unsigned part */
@@ -473,6 +613,28 @@ class SignaturesAddedToAKeyTest
 					+ ", before the signature was made",
 				files.check(signature, publicKeys).reason());
 		}
+	}
+
+	/**
+	 * A signature the key made over itself, copied behind an address it never certified: anybody
+	 * can do that with the public key of somebody else. gpg does not take the address in
+	 */
+	@Test
+	void anAddressTheKeyNeverCertified_isNotNamed() throws Exception
+	{
+		OpenPGPKey key = GpgShapedOpenPgpKey.madeAt(MADE).signedAlone(MADE, SIGNS, null)
+			.certified(FIRST, MADE, null, false).key();
+		PGPPublicKey primaryKey = key.getPrimaryKey().getPGPPublicKey();
+		ByteArrayOutputStream address = new ByteArrayOutputStream();
+		address.write(new UserIDPacket("Somebody Else <else@example.org>").getEncoded());
+		address.write(primaryKey.getSignaturesOfType(PGPSignature.DIRECT_KEY).next().getEncoded());
+
+		OpenPgpSignatureCheck check = new KeyOnDisk(directory, key)
+			.check(ThrowawayOpenPgpKeys.sign(key, RELEASE, NOW.minusSeconds(60)), fileOf(
+				KeyPackets.publicKeyWith(key, address.toByteArray(), Place.BEHIND_THE_USER_IDS)));
+
+		assertTrue(check.valid(), check.reason());
+		assertEquals(List.of(FIRST), check.userIds());
 	}
 
 	/** A key put together from several copies can hold its user IDs more than once */
