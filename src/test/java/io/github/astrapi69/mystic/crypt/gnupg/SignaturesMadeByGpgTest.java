@@ -114,6 +114,30 @@ class SignaturesMadeByGpgTest
 		}
 	}
 
+	/**
+	 * gpg writes version 5 for an Ed448 key and hashes six more bytes for a detached signature of
+	 * that version, which Bouncy Castle leaves out: the two never come to the same hash. The answer
+	 * must not say that the file was changed
+	 */
+	@Test
+	void whatGpgSignsWithAnEd448Key_isNotCheckedHere_andTheReasonSaysSo() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			String fingerprint = home.generate(SIGNER, "ed448", "sign,cert", "0");
+			Path signature = file("release.bin.asc", home.detachSign(fingerprint, RELEASE));
+			Path key = file("signer.asc", home.exportArmoredPublicKey(fingerprint));
+
+			OpenPgpSignatureCheck check = OpenPgpSignatures
+				.verifyDetached(file("release.bin", RELEASE), signature, key);
+
+			assertFalse(check.valid());
+			assertEquals("it has version 5, as gpg writes it for an Ed448 key, and such a "
+				+ "signature over a file cannot be checked here; gpg --verify checks it",
+				check.reason());
+		}
+	}
+
 	@Test
 	void theRevocationCertificateGpgKeepsForAKey_revokesIt_whenItStandsBesideTheKey()
 		throws Exception
