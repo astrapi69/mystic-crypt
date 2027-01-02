@@ -69,6 +69,14 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	 */
 	private static final String CORRUPTED_PROTECTION = "Corrupted protection";
 
+	/**
+	 * What gpg answers when it does not find the secret key it has just made. With gpg 2.4.4 it
+	 * answered 31 of 3200 generations of an Ed448 key so and none of 1000 of an Ed25519 key. The
+	 * public point of all 31 begins with the byte 02, 03 or 40, which also marks the form a point
+	 * is written in
+	 */
+	private static final String SECRET_KEY_NOT_FOUND = "key generation failed: No secret key";
+
 	private final Path directory;
 
 	private final Path log;
@@ -165,7 +173,7 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 		throws IOException
 	{
 		// gpg's own default, which Ubuntu's gpg 2.4.8 asks for before it makes an Ed448 key
-		gpg("", "--compliance=gnupg", "--quick-gen-key", userId, algorithm, usage, "0");
+		generating("", "--compliance=gnupg", "--quick-gen-key", userId, algorithm, usage, "0");
 		return primaryFingerprintOf(userId);
 	}
 
@@ -177,9 +185,10 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	}
 
 	/**
-	 * Generates a protected key as gpg does, and once more when gpg could not read the key file it
-	 * had just written ({@link #CORRUPTED_PROTECTION}). gpg then saved nothing of the key but that
-	 * file, which is removed first, so the home holds what one generation leaves
+	 * Generates a key as gpg does, and once more when gpg could not read the key file it had just
+	 * written ({@link #CORRUPTED_PROTECTION}) or did not find the key in it
+	 * ({@link #SECRET_KEY_NOT_FOUND}). gpg then saved nothing of the key but that file, which is
+	 * removed first, so the home holds what one generation leaves
 	 */
 	private void generating(final String passphraseToUse, final String... command)
 		throws IOException
@@ -192,7 +201,8 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 		}
 		catch (IOException refused)
 		{
-			if (!refused.getMessage().contains(CORRUPTED_PROTECTION))
+			if (Stream.of(CORRUPTED_PROTECTION, SECRET_KEY_NOT_FOUND)
+				.noneMatch(refused.getMessage()::contains))
 			{
 				throw refused;
 			}

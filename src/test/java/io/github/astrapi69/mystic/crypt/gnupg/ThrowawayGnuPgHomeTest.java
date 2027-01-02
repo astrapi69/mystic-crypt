@@ -37,6 +37,9 @@ import java.nio.file.attribute.PosixFilePermissions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * What a failed gpg call in the GnuPG tests leaves to read (#309, as
@@ -49,9 +52,9 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>
  * Now the message carries what gpg wrote to standard error for that one call.
  * <p>
- * And a key generation that gpg answers with a key file it cannot read again is made once more,
- * while any other failure is reported as it is: a stand-in for gpg, written for the test, answers
- * the first call either way and runs gpg from then on.
+ * And a key generation in which gpg refuses the key file it has just written itself is made once
+ * more, while any other failure is reported as it is: a stand-in for gpg, written for the test,
+ * answers the first call either way and runs gpg from then on.
  */
 class ThrowawayGnuPgHomeTest
 {
@@ -64,22 +67,47 @@ class ThrowawayGnuPgHomeTest
 	/** The file a failed key generation leaves in the home, as gpg's agent writes one */
 	private static final String LEFT_BEHIND = "0123456789ABCDEF0123456789ABCDEF01234567.key";
 
+	/** How a key is made in a throwaway home */
+	enum Generation
+	{
+		PROTECTED {
+			@Override
+			String of(final ThrowawayGnuPgHome home) throws IOException
+			{
+				return home.generate(SIGNER, "ed25519", "sign,cert", "0");
+			}
+		},
+
+		UNPROTECTED {
+			@Override
+			String of(final ThrowawayGnuPgHome home) throws IOException
+			{
+				return home.generateUnprotected(SIGNER, "ed25519", "sign,cert");
+			}
+		};
+
+		abstract String of(ThrowawayGnuPgHome home) throws IOException;
+	}
+
 	/**
 	 * gpg answers a key generation now and then with a key file it cannot read again (GnuPG's
-	 * {@code nvc_set_private_key}); this stand-in for gpg answers so once, leaving such a file
+	 * {@code nvc_set_private_key}), and about every hundredth generation of an Ed448 key with a
+	 * secret key it does not find; this stand-in for gpg answers so once, leaving such a file
 	 * behind, and is gpg itself from then on
 	 */
-	@Test
-	@DisplayName("a key generation gpg answers with corrupted protection is made once more, without the file it left")
-	void aKeyFileGpgCannotReadAgain_isGeneratedOnceMore(@TempDir final Path directory)
-		throws IOException
+	@ParameterizedTest(name = "{0}: {1}")
+	@CsvSource({ //
+			"PROTECTED, gpg: make_keysig_packet failed for backsig: Corrupted protection",
+			"UNPROTECTED, gpg: key generation failed: No secret key" })
+	@DisplayName("a key generation in which gpg refuses its own key file is made once more, without the file it left")
+	void aKeyFileGpgRefuses_isGeneratedOnceMore(final Generation generation, final String answer,
+		@TempDir final Path directory) throws IOException
 	{
-		Path gpg = gpgThatFailsOnce(directory,
-			"gpg: make_keysig_packet failed for backsig: Corrupted protection");
+		Path gpg = gpgThatFailsOnce(directory, answer);
 		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home"),
 			gpg.toString()))
 		{
-			String primary = home.generate(SIGNER, "ed25519", "sign,cert", "0");
+			String primary = generation.of(home);
 
 			assertTrue(Files.exists(failedOnce(gpg)), "the first generation was answered so");
 			assertFalse(
@@ -90,17 +118,17 @@ class ThrowawayGnuPgHomeTest
 		}
 	}
 
-	@Test
+	@ParameterizedTest
+	@EnumSource(Generation.class)
 	@DisplayName("a key generation that fails for another reason is not made again")
-	void aKeyGenerationThatFailsForAnotherReason_isNotMadeAgain(@TempDir final Path directory)
-		throws IOException
+	void aKeyGenerationThatFailsForAnotherReason_isNotMadeAgain(final Generation generation,
+		@TempDir final Path directory) throws IOException
 	{
 		Path gpg = gpgThatFailsOnce(directory, "gpg: agent_genkey failed: No pinentry");
 		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home"),
 			gpg.toString()))
 		{
-			IOException failure = assertThrows(IOException.class,
-				() -> home.generate(SIGNER, "ed25519", "sign,cert", "0"));
+			IOException failure = assertThrows(IOException.class, () -> generation.of(home));
 
 			assertTrue(failure.getMessage().contains("No pinentry"), failure.getMessage());
 		}
