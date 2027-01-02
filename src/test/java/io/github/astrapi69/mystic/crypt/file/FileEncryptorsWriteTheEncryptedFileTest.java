@@ -99,7 +99,8 @@ class FileEncryptorsWriteTheEncryptedFileTest
 				(toEncrypt, target) -> new PBEFileEncryptor(newCryptModel(), target)
 					.encrypt(toEncrypt)),
 			named("PasswordFileEncryptor",
-				(toEncrypt, target) -> new PasswordFileEncryptor(KEY, target).encrypt(toEncrypt)));
+				(toEncrypt, target) -> new PasswordFileEncryptor(KEY.toCharArray(), target)
+					.encrypt(toEncrypt)));
 	}
 
 	private List<Path> files() throws IOException

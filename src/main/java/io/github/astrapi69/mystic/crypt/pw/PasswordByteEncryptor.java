@@ -24,7 +24,6 @@
  */
 package io.github.astrapi69.mystic.crypt.pw;
 
-import java.text.Normalizer;
 import java.util.Objects;
 
 import javax.crypto.Cipher;
@@ -43,21 +42,33 @@ import io.github.astrapi69.crypt.api.Cryptor;
 public class PasswordByteEncryptor implements ByteArrayEncryptor, Cryptor
 {
 
-	/**
-	 * The normalized password.
-	 */
-	private String normalizedPassword;
+	/** The password, kept until it is reset */
+	private final HeldPassword heldPassword;
 
 	/**
 	 * Instantiates a new {@link PasswordByteEncryptor} with the given password
 	 *
 	 * @param password
 	 *            The password
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #PasswordByteEncryptor(char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public PasswordByteEncryptor(final String password)
 	{
-		Objects.requireNonNull(password);
-		this.normalizedPassword = Normalizer.normalize(password, Normalizer.Form.NFC);
+		this(Objects.requireNonNull(password).toCharArray());
+	}
+
+	/**
+	 * Instantiates a new {@link PasswordByteEncryptor} with the given password
+	 *
+	 * @param password
+	 *            the password, zeroed before this constructor returns; what this object keeps of it
+	 *            is overwritten by {@link #resetPassword()}
+	 */
+	public PasswordByteEncryptor(final char[] password)
+	{
+		this.heldPassword = new HeldPassword(password);
 	}
 
 	/**
@@ -71,7 +82,7 @@ public class PasswordByteEncryptor implements ByteArrayEncryptor, Cryptor
 	{
 		Objects.requireNonNull(toEncrypt);
 		byte[] salt = PbeCipherSupport.newSalt();
-		Cipher cipher = PbeCipherSupport.newCipher(normalizedPassword, newOperationMode(), salt);
+		Cipher cipher = heldPassword.newCipher(newOperationMode(), salt);
 		byte[] encryptedBytes;
 		synchronized (this)
 		{
@@ -87,7 +98,7 @@ public class PasswordByteEncryptor implements ByteArrayEncryptor, Cryptor
 	 */
 	public synchronized void resetPassword()
 	{
-		this.normalizedPassword = null;
+		heldPassword.reset();
 	}
 
 	/**

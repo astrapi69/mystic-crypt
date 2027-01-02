@@ -116,9 +116,9 @@ class FileDecryptorsWhenTheCipherRefusesTest
 				return new PBEFileDecryptor(model(KEY), target).decrypt(encrypted);
 			}), new Refused("PasswordFileDecryptor, last block damaged",
 				(source, encrypted, target) -> {
-					new PasswordFileEncryptor(KEY, encrypted).encrypt(source);
+					new PasswordFileEncryptor(KEY.toCharArray(), encrypted).encrypt(source);
 					spoilThePadding(encrypted, AES_BLOCK);
-					return new PasswordFileDecryptor(KEY, target).decrypt(encrypted);
+					return new PasswordFileDecryptor(KEY.toCharArray(), target).decrypt(encrypted);
 				}), new Refused("FileDecryptor, another key", (source, encrypted, target) -> {
 					new FileEncryptor(model(KEY), encrypted).encrypt(source);
 					return new FileDecryptor(model(ANOTHER_KEY), target).decrypt(encrypted);

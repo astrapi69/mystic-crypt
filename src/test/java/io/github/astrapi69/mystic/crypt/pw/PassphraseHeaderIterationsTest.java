@@ -112,6 +112,7 @@ class PassphraseHeaderIterationsTest
 			.put(salt()).put(payload).array();
 	}
 
+	@SuppressWarnings("deprecation")
 	private static Stream<Named> entrances()
 	{
 		return Stream.of(
@@ -170,6 +171,7 @@ class PassphraseHeaderIterationsTest
 		assertEquals(2_000_000, PassphraseEnvelope.MAXIMUM_ITERATIONS);
 	}
 
+	@SuppressWarnings("deprecation")
 	@ParameterizedTest(name = "a file of {0} iterations opens")
 	@MethodSource("acceptedCounts")
 	void theLowestCountTheBoundAndTodaysCount_openAValidFile(final int iterations) throws Exception

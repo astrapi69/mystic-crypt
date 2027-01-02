@@ -91,23 +91,25 @@ class FileEncryptorsLinkTest
 
 	static Stream<Arguments> encryptions()
 	{
-		return Stream.of(
-			named("FileEncryptor, its own name",
+		return Stream
+			.of(named("FileEncryptor, its own name",
 				message -> new FileEncryptor(newCryptModel()).encrypt(message)),
-			named("FileEncryptor, a given name",
-				message -> new FileEncryptor(newCryptModel(), targetOf(message)).encrypt(message)),
-			named("PBEFileEncryptor, its own name",
-				message -> new PBEFileEncryptor(newCryptModel()).encrypt(message)),
-			named("PBEFileEncryptor, a given name",
-				message -> new PBEFileEncryptor(newCryptModel(), targetOf(message))
-					.encrypt(message)),
-			named("PasswordFileEncryptor, its own name",
-				message -> new PasswordFileEncryptor(KEY).encrypt(message)),
-			named("PasswordFileEncryptor, a given name",
-				message -> new PasswordFileEncryptor(KEY, targetOf(message)).encrypt(message)),
-			named("GenericObjectEncryptor, a given name",
-				message -> new GenericObjectEncryptor<String, String>(newCryptModel(),
-					targetOf(message)).encrypt("an object")));
+				named("FileEncryptor, a given name",
+					message -> new FileEncryptor(newCryptModel(), targetOf(message))
+						.encrypt(message)),
+				named("PBEFileEncryptor, its own name",
+					message -> new PBEFileEncryptor(newCryptModel()).encrypt(message)),
+				named("PBEFileEncryptor, a given name",
+					message -> new PBEFileEncryptor(newCryptModel(), targetOf(message))
+						.encrypt(message)),
+				named("PasswordFileEncryptor, its own name",
+					message -> new PasswordFileEncryptor(KEY.toCharArray()).encrypt(message)),
+				named("PasswordFileEncryptor, a given name",
+					message -> new PasswordFileEncryptor(KEY.toCharArray(), targetOf(message))
+						.encrypt(message)),
+				named("GenericObjectEncryptor, a given name",
+					message -> new GenericObjectEncryptor<String, String>(newCryptModel(),
+						targetOf(message)).encrypt("an object")));
 	}
 
 	@ParameterizedTest

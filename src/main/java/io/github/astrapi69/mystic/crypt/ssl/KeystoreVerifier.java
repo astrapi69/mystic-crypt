@@ -32,6 +32,8 @@ import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
 
+import io.github.astrapi69.mystic.crypt.secret.SecretCopies;
+
 /**
  * This class provides methods to check and verify if a file is a valid Java keystore.
  */
@@ -59,10 +61,16 @@ public class KeystoreVerifier
 	 * @param password
 	 *            the password to access the keystore
 	 * @return true if the file is a valid keystore, false otherwise
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #isKeystoreFile(String, char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public static boolean isKeystoreFile(String filePath, String password)
 	{
-		return isKeystoreFile(filePath, password.toCharArray());
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			return isKeystoreFile(filePath, copies.hold(password.toCharArray()));
+		}
 	}
 
 	/**
@@ -89,10 +97,17 @@ public class KeystoreVerifier
 	 * @param type
 	 *            The type to check against
 	 * @return true if the file is a valid keystore, false otherwise
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #isKeystoreFile(String, char[], String)}, which takes the password as
+	 *             characters
 	 */
+	@Deprecated(since = "14.3")
 	public static boolean isKeystoreFile(String filePath, String password, String type)
 	{
-		return isKeystoreFile(filePath, password.toCharArray(), type);
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			return isKeystoreFile(filePath, copies.hold(password.toCharArray()), type);
+		}
 	}
 
 	/**
@@ -131,10 +146,17 @@ public class KeystoreVerifier
 	 * @param types
 	 *            an array of keystore types to check against
 	 * @return true if the file is a valid keystore for any of the specified types, false otherwise
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #isKeystoreFile(String, char[], String[])}, which takes the password as
+	 *             characters
 	 */
+	@Deprecated(since = "14.3")
 	public static boolean isKeystoreFile(String filePath, String password, String[] types)
 	{
-		return isKeystoreFile(filePath, password.toCharArray(), types);
+		try (SecretCopies copies = SecretCopies.open())
+		{
+			return isKeystoreFile(filePath, copies.hold(password.toCharArray()), types);
+		}
 	}
 
 	/**
@@ -199,10 +221,14 @@ public class KeystoreVerifier
 	 * @param type
 	 *            The type to check against
 	 * @return true if the file is a valid keystore, false otherwise
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #isKeystoreFile(File, char[], String)}, which takes the password as
+	 *             characters
 	 */
+	@Deprecated(since = "14.3")
 	public static boolean isKeystoreFile(File file, String password, String type)
 	{
-		return isKeystoreFile(file.getAbsolutePath(), password.toCharArray(), type);
+		return isKeystoreFile(file.getAbsolutePath(), password, type);
 	}
 
 	/**
@@ -213,7 +239,10 @@ public class KeystoreVerifier
 	 * @param password
 	 *            the password to access the keystore
 	 * @return true if the file is a valid keystore, false otherwise
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #isKeystoreFile(File, char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public static boolean isKeystoreFile(File file, String password)
 	{
 		return isKeystoreFile(file.getAbsolutePath(), password);
@@ -230,7 +259,11 @@ public class KeystoreVerifier
 	 * @param types
 	 *            an array of keystore types to check against
 	 * @return true if the file is a valid keystore for any of the specified types, false otherwise
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #isKeystoreFile(File, char[], String[])}, which takes the password as
+	 *             characters
 	 */
+	@Deprecated(since = "14.3")
 	public static boolean isKeystoreFile(File file, String password, String[] types)
 	{
 		return isKeystoreFile(file.getAbsolutePath(), password, types);

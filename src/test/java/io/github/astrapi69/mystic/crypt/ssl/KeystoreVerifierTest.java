@@ -64,6 +64,7 @@ import io.github.astrapi69.random.number.RandomBigIntegerFactory;
  * This class contains JUnit 5 tests for the KeystoreChecker class. It aims to cover all methods
  * under various scenarios to ensure high code coverage and correct functionality.
  */
+@SuppressWarnings("deprecation")
 class KeystoreVerifierTest
 {
 

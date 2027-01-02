@@ -26,6 +26,7 @@ package io.github.astrapi69.mystic.crypt.pw;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Objects;
 
 /**
  * The class {@link PasswordStringEncryptor} can encrypt String objects with the given password.
@@ -46,10 +47,35 @@ public class PasswordStringEncryptor
 	 *
 	 * @param password
 	 *            The password
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #PasswordStringEncryptor(char[])}, which takes the password as characters
 	 */
+	@Deprecated(since = "14.3")
 	public PasswordStringEncryptor(final String password)
 	{
+		this(Objects.requireNonNull(password).toCharArray());
+	}
+
+	/**
+	 * Instantiates a new {@link PasswordStringEncryptor} with the given password
+	 *
+	 * @param password
+	 *            the password, zeroed before this constructor returns; what this object keeps of it
+	 *            is overwritten by {@link #resetPassword()}
+	 */
+	public PasswordStringEncryptor(final char[] password)
+	{
 		this.encryptor = new PasswordByteEncryptor(password);
+	}
+
+	/**
+	 * Resets the password, wiping it from memory. The password is needed on every
+	 * {@link #encrypt(String)} call, so calling this makes any subsequent {@code encrypt} call
+	 * fail.
+	 */
+	public void resetPassword()
+	{
+		encryptor.resetPassword();
 	}
 
 	/**

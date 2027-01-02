@@ -50,6 +50,7 @@ import io.github.astrapi69.test.base.AbstractTestCase;
  * @author Asterios Raptis
  * @version 1.0
  */
+@SuppressWarnings("deprecation")
 public class PasswordFileDecryptorTest extends AbstractTestCase<String, String>
 {
 

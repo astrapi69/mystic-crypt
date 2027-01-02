@@ -72,6 +72,7 @@ class EmptyPassphraseTest
 		assertRefusedAsNull(() -> PassphraseEnvelope.encrypt(MAGIC, PLAINTEXT, (char[])null));
 	}
 
+	@SuppressWarnings("deprecation")
 	@Test
 	@DisplayName("the envelope refuses to seal under an empty string, and says why")
 	void envelope_refusesAnEmptyString()
@@ -79,6 +80,7 @@ class EmptyPassphraseTest
 		assertRefusedAsEmpty(() -> PassphraseEnvelope.encrypt(MAGIC, PLAINTEXT, ""));
 	}
 
+	@SuppressWarnings("deprecation")
 	@Test
 	@DisplayName("the envelope refuses to seal under a null string, with a message")
 	void envelope_refusesANullString()
@@ -100,6 +102,7 @@ class EmptyPassphraseTest
 		assertRefusedAsNull(() -> PassphraseCryptor.encrypt(null, PLAINTEXT));
 	}
 
+	@SuppressWarnings("deprecation")
 	@Test
 	@DisplayName("what 13.10 sealed in the envelope under the empty passphrase still opens with it")
 	void envelope_stillOpensWhatWasSealedUnderTheEmptyPassphrase() throws Exception
@@ -121,6 +124,7 @@ class EmptyPassphraseTest
 		assertArrayEquals(PLAINTEXT, PassphraseFileFormat.open(sealed, new char[0]));
 	}
 
+	@SuppressWarnings("deprecation")
 	@Test
 	@DisplayName("opening refuses a null passphrase, which used to open as the empty one")
 	void opening_refusesANullPassphrase()

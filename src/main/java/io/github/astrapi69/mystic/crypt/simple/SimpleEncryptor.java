@@ -68,7 +68,7 @@ public class SimpleEncryptor implements StringEncryptor, Cryptor
 	{
 		Objects.requireNonNull(privateKey);
 		this.privateKey = privateKey;
-		this.encryptor = new PasswordByteEncryptor(privateKey);
+		this.encryptor = new PasswordByteEncryptor(privateKey.toCharArray());
 	}
 
 	/**

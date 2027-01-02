@@ -199,7 +199,10 @@ public final class PassphraseEnvelope
 	 * @return the derived key
 	 * @throws GeneralSecurityException
 	 *             if the key cannot be derived
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #deriveKey(char[], byte[], int)}, which takes the passphrase as characters
 	 */
+	@Deprecated(since = "14.3")
 	public static SecretKey deriveKey(final String passphrase, final byte[] salt,
 		final int iterations) throws GeneralSecurityException
 	{
@@ -258,7 +261,11 @@ public final class PassphraseEnvelope
 	 *             if the passphrase is null
 	 * @throws GeneralSecurityException
 	 *             if sealing fails
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #encrypt(byte[], byte[], char[])}, which takes the passphrase as
+	 *             characters
 	 */
+	@Deprecated(since = "14.3")
 	public static byte[] encrypt(final byte[] magic, final byte[] plaintext,
 		final String passphrase) throws GeneralSecurityException
 	{
@@ -318,7 +325,11 @@ public final class PassphraseEnvelope
 	 *             if the passphrase is null; the empty passphrase opens what was sealed under it
 	 * @throws GeneralSecurityException
 	 *             if the key cannot be derived
+	 * @deprecated a {@link String} cannot be overwritten once it is not needed any more; use
+	 *             {@link #decrypt(byte[], byte[], char[])}, which takes the passphrase as
+	 *             characters
 	 */
+	@Deprecated(since = "14.3")
 	public static byte[] decrypt(final byte[] magic, final byte[] content, final String passphrase)
 		throws GeneralSecurityException
 	{
