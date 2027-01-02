@@ -53,6 +53,7 @@ import picocli.CommandLine.Option;
  * is not in the home, 2 the home cannot be read.
  */
 @Command(name = "status", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Show the keys of a GnuPG home: use, expiry, whether each secret part is here "
 		+ "or offline and since when a key is revoked, and the revocation certificate; with "
 		+ "--medium also what an offline medium "

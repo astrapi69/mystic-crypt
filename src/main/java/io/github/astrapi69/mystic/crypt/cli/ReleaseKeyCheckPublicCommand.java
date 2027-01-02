@@ -49,6 +49,7 @@ import picocli.CommandLine.Option;
  * or the copy cannot be read.
  */
 @Command(name = "check-public", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Compare the public key a GnuPG home holds with the copy others get, the "
 		+ "answer of a key server for one: its subkeys, their expiry, their revocation and the "
 		+ "user IDs. Connects to nothing. Exit codes: 0 the copy is up to date, 1 it differs or "

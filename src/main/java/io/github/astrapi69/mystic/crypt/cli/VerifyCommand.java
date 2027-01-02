@@ -38,6 +38,7 @@ import picocli.CommandLine.Option;
  * algorithm this tool knows.
  */
 @Command(name = "verify", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Verify a password against an encoded hash. The algorithm is read from "
 		+ "the hash itself. Exit code 0 = matches, 1 = does not match, 2 = the hash is not of a "
 		+ "known algorithm.")

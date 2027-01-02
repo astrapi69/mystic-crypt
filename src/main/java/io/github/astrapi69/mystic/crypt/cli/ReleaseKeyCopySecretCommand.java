@@ -46,6 +46,7 @@ import picocli.CommandLine.Option;
  * is there already for one.
  */
 @Command(name = "copy-secret", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Copy the named keys of a secret key file into a new file under a passphrase of "
 		+ "its own: the primary key for an offline medium, or one signing subkey for a build "
 		+ "server. A primary key that is not named is only a stub in the copy, and a subkey that "

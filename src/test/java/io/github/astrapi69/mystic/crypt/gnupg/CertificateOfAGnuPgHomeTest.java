@@ -25,6 +25,7 @@
 package io.github.astrapi69.mystic.crypt.gnupg;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -38,6 +39,8 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.bouncycastle.bcpg.BCPGInputStream;
@@ -108,6 +111,28 @@ class CertificateOfAGnuPgHomeTest
 			byte[] certificate = GnuPgHome.certificateOf(home.directory(), primary).orElseThrow();
 
 			assertArrayEquals(home.exportPublicKey(primary), certificate);
+		}
+	}
+
+	@Test
+	@DisplayName("one certificate read alone is the one the whole home is read with, found by any of its keys")
+	void readCertificateOf_isTheOneOfTheWholeHome() throws Exception
+	{
+		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome.create(directory.resolve("home")))
+		{
+			home.generate("Other <other@example.org>", "ed25519", "sign,cert", "0");
+			String primary = home.generate(OWNER, "ed25519", "sign,cert", "0");
+			home.addSubkey(primary, "ed25519", "sign", "1y");
+			KeyRingState expected = GnuPgHome.read(home.directory()).getLast();
+			String subkey = expected.keys().getLast().fingerprint();
+
+			assertEquals(primary, expected.fingerprint());
+			assertEquals(Optional.of(expected),
+				GnuPgHome.readCertificateOf(home.directory(), primary));
+			assertEquals(Optional.of(expected), GnuPgHome.readCertificateOf(home.directory(),
+				subkey.toLowerCase(Locale.ROOT).replaceAll("(.{4})", "$1 ")));
+			assertEquals(Optional.empty(),
+				GnuPgHome.readCertificateOf(home.directory(), "0".repeat(subkey.length())));
 		}
 	}
 

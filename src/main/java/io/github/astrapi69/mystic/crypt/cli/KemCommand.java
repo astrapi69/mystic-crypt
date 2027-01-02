@@ -45,6 +45,7 @@ import picocli.CommandLine.Option;
  * Exit code 0 means the secrets matched.
  */
 @Command(name = "kem", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Run a two-party ML-KEM or hybrid X25519+ML-KEM key encapsulation and show that "
 		+ "both sides derive the same shared secret.")
 public class KemCommand implements Callable<Integer>

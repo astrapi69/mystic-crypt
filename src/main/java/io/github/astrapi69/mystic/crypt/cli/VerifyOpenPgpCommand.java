@@ -44,6 +44,7 @@ import picocli.CommandLine.Option;
  * choice of whoever names the key file.
  */
 @Command(name = "verify-openpgp", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	description = "Verify a detached OpenPGP signature (.asc) over a file against a public key or "
 		+ "a KEYS file; exit code 0 means valid, 1 not valid, 2 an error before verification. "
 		+ "It says which key signed, never whether that key is to be trusted.")

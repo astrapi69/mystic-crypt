@@ -45,6 +45,7 @@ import picocli.CommandLine.Option;
  * algorithm - exits with 2, so it can never be mistaken for an invalid signature.
  */
 @Command(name = "verify-signature", mixinStandardHelpOptions = true, //
+	versionProvider = ReleaseVersion.class, //
 	footer = InputLimit.HELP_SIGNATURE, //
 	description = "Verify an RSA, ECDSA, DSA, Ed25519, ML-DSA or SLH-DSA signature; exit code 0 "
 		+ "means valid, 1 invalid, 2 an error before verification.")

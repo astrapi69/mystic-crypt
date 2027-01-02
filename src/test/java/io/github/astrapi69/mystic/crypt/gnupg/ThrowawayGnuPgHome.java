@@ -56,6 +56,9 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	/** How long one gpg call may take; generating an RSA key is the slowest, a few seconds */
 	private static final long TIMEOUT_SECONDS = 120;
 
+	/** gpg's own default, which Ubuntu's gpg 2.4.8 asks for before it makes an Ed448 key */
+	private static final String GPGS_OWN_COMPLIANCE = "--compliance=gnupg";
+
 	/**
 	 * What gpg answers when it cannot read the key file it has just written itself. GnuPG writes a
 	 * key file through {@code nvc_set_private_key} ({@code common/name-value.c}, unchanged from
@@ -159,7 +162,15 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	public String generate(final String userId, final String algorithm, final String usage,
 		final String expiry) throws IOException
 	{
-		generating(passphrase, "--quick-gen-key", userId, algorithm, usage, expiry);
+		if ("ed448".equals(algorithm))
+		{
+			generating(passphrase, GPGS_OWN_COMPLIANCE, "--quick-gen-key", userId, algorithm, usage,
+				expiry);
+		}
+		else
+		{
+			generating(passphrase, "--quick-gen-key", userId, algorithm, usage, expiry);
+		}
 		return primaryFingerprintOf(userId);
 	}
 
@@ -172,8 +183,21 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	String generateUnprotected(final String userId, final String algorithm, final String usage)
 		throws IOException
 	{
-		// gpg's own default, which Ubuntu's gpg 2.4.8 asks for before it makes an Ed448 key
-		generating("", "--compliance=gnupg", "--quick-gen-key", userId, algorithm, usage, "0");
+		generating("", GPGS_OWN_COMPLIANCE, "--quick-gen-key", userId, algorithm, usage, "0");
+		return primaryFingerprintOf(userId);
+	}
+
+	/**
+	 * Generates a primary key that never expires and names another key of this home as its
+	 * designated revoker, the one that may revoke it
+	 *
+	 * @return the fingerprint of the new primary key
+	 */
+	String generateNaming(final String revoker, final String userId, final String algorithm,
+		final String usage) throws IOException
+	{
+		generating(passphrase, "--add-desig-revoker", revoker, "--quick-gen-key", userId, algorithm,
+			usage, "0");
 		return primaryFingerprintOf(userId);
 	}
 
@@ -279,6 +303,27 @@ public final class ThrowawayGnuPgHome implements AutoCloseable
 	{
 		return run("y\n1\n\ny\n".getBytes(StandardCharsets.UTF_8), "--no-batch", "--command-fd",
 			"0", "--desig-revoke", fingerprint);
+	}
+
+	/**
+	 * Has the designated revoker of a key revoke it and takes the revocation into this home. gpg
+	 * adds it, and then ends with an error all the same: it takes the file it wrote itself for an
+	 * invalid revocation of the revoker as well. So the key listing says whether it arrived
+	 */
+	void revokeWithItsDesignatedRevoker(final String fingerprint) throws IOException
+	{
+		byte[] revoked = revokeAsItsDesignatedRevoker(fingerprint);
+		try
+		{
+			importKeys(revoked);
+		}
+		catch (IOException exception)
+		{
+			if (!isRevoked(fingerprint))
+			{
+				throw exception;
+			}
+		}
 	}
 
 	/**
