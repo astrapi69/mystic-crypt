@@ -37,6 +37,7 @@ import java.util.Date;
 import org.bouncycastle.bcpg.BCPGInputStream;
 import org.bouncycastle.bcpg.ElGamalPublicBCPGKey;
 import org.bouncycastle.bcpg.HashAlgorithmTags;
+import org.bouncycastle.bcpg.Packet;
 import org.bouncycastle.bcpg.PublicKeyAlgorithmTags;
 import org.bouncycastle.bcpg.PublicKeyPacket;
 import org.bouncycastle.bcpg.PublicSubkeyPacket;
@@ -218,6 +219,31 @@ public final class KeyPackets
 		ByteArrayOutputStream whole = new ByteArrayOutputStream();
 		Arrays.stream(parts).forEach(whole::writeBytes);
 		return whole.toByteArray();
+	}
+
+	/**
+	 * The first signature among the packets of a key, byte for byte as it stands there. Read and
+	 * written anew by Bouncy Castle, a number that begins with a zero byte loses that byte
+	 *
+	 * @param packets
+	 *            the packets, without armor
+	 * @return the encoded packet
+	 */
+	public static byte[] firstSignatureIn(final byte[] packets) throws IOException
+	{
+		ByteArrayInputStream rest = new ByteArrayInputStream(packets);
+		BCPGInputStream reader = new BCPGInputStream(rest);
+		int begins = 0;
+		for (Packet packet = reader.readPacket(); packet != null; packet = reader.readPacket())
+		{
+			int ends = packets.length - rest.available();
+			if (packet instanceof SignaturePacket)
+			{
+				return Arrays.copyOfRange(packets, begins, ends);
+			}
+			begins = ends;
+		}
+		throw new IOException("no signature among " + packets.length + " bytes of packets");
 	}
 
 	/**

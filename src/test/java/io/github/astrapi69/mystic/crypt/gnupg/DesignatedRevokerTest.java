@@ -42,6 +42,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 
 import org.bouncycastle.bcpg.HashAlgorithmTags;
@@ -590,7 +591,12 @@ class DesignatedRevokerTest
 			reasons(fileOf(publicKeyOf(history.key())), NOW.minusSeconds(60)));
 	}
 
-	/** gpg makes an Ed448 key in the format of version 5, and its revocation of any key as well */
+	/**
+	 * gpg makes an Ed448 key in the format of version 5, and its revocation of any key as well. The
+	 * revocation stands in the file as gpg wrote it: Bouncy Castle leaves out a zero byte a number
+	 * of the signature begins with, and gpg does not take the shorter number of an Ed448 signature
+	 * for what it wrote itself
+	 */
 	@ParameterizedTest(name = "{0}")
 	@ValueSource(strings = { "ed448", "ed25519", "nistp256", "rsa2048" })
 	void aRevocationMadeByGpg_counts(final String algorithm) throws Exception
@@ -598,16 +604,15 @@ class DesignatedRevokerTest
 		try (ThrowawayGnuPgHome home = ThrowawayGnuPgHome
 			.create(Files.createTempDirectory(directory, "home")))
 		{
-			byte[] theRevoker = home.exportPublicKey(
-				home.generateUnprotected("Revoker <revoker@example.org>", algorithm, "sign"));
+			byte[] theRevoker = aRevokerBothKnowByOneFingerprint(home, algorithm);
 			PGPSignatureSubpacketGenerator says = new PGPSignatureSubpacketGenerator();
 			says.addCustomSubpacket(subpacketNaming(primaryKeyOf(theRevoker), NAMES_A_REVOKER));
 			history = newKey().signedAlone(MADE, says);
 			home.importKeys(publicKeyOf(history.key()));
-			history.with(primaryKeyOf(
-				home.revokeAsItsDesignatedRevoker(fingerprintOf(history.key().getPrimaryKey())))
-					.getSignaturesOfType(PGPSignature.KEY_REVOCATION).next());
-			byte[] key = publicKeyOf(history.key());
+			byte[] revocation = KeyPackets.firstSignatureIn(dearmored(
+				home.revokeAsItsDesignatedRevoker(fingerprintOf(history.key().getPrimaryKey()))));
+			byte[] key = KeyPackets.publicKeyWith(history.key(), revocation,
+				KeyPackets.Place.BEHIND_THE_PRIMARY_KEY);
 			Instant signed = NOW.minusSeconds(60);
 
 			assertGpgSays("REVKEYSIG", fileOf(key, theRevoker), signed);
@@ -616,11 +621,38 @@ class DesignatedRevokerTest
 		}
 	}
 
+	/**
+	 * Has gpg make the key of a revoker. Bouncy Castle leaves out a zero byte the public point of
+	 * an Ed448 key begins with, as one in 256 does, and then computes another fingerprint than gpg,
+	 * so gpg does not find the revoker that is named by it. Such a key is followed by another
+	 */
+	private static byte[] aRevokerBothKnowByOneFingerprint(final ThrowawayGnuPgHome home,
+		final String algorithm) throws IOException
+	{
+		for (int number = 1; number <= 5; number++)
+		{
+			String fingerprint = home.generateUnprotected(
+				"Revoker %1$d <revoker-%1$d@example.org>".formatted(number), algorithm, "sign");
+			byte[] publicKey = home.exportPublicKey(fingerprint);
+			if (fingerprint.equals(
+				HexFormat.of().withUpperCase().formatHex(primaryKeyOf(publicKey).getFingerprint())))
+			{
+				return publicKey;
+			}
+		}
+		throw new IOException("gpg made five " + algorithm
+			+ " keys, and Bouncy Castle computes another fingerprint for each");
+	}
+
 	private static PGPPublicKey primaryKeyOf(final byte[] publicKey) throws IOException
 	{
-		return new PGPPublicKeyRing(
-			PGPUtil.getDecoderStream(new ByteArrayInputStream(publicKey)).readAllBytes(),
-			new BcKeyFingerprintCalculator()).getPublicKey();
+		return new PGPPublicKeyRing(dearmored(publicKey), new BcKeyFingerprintCalculator())
+			.getPublicKey();
+	}
+
+	private static byte[] dearmored(final byte[] written) throws IOException
+	{
+		return PGPUtil.getDecoderStream(new ByteArrayInputStream(written)).readAllBytes();
 	}
 
 	/** As PGP made them before OpenPGP; gpg still reads such a signature */
